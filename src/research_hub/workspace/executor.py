@@ -198,7 +198,13 @@ def _load_skill_material(adapter, skill: str) -> dict[str, str]:
     skill_md = skill_root / "SKILL.md"
     if not skill_md.is_file():
         raise WorkspaceError(f"Missing bundled skill instructions for {skill}", "executor_unavailable")
-    return {f"skills/{skill}/SKILL.md": skill_md.read_text(encoding="utf-8")}
+    material = {f"skills/{skill}/SKILL.md": skill_md.read_text(encoding="utf-8")}
+    refs_dir = skill_root / "references"
+    if refs_dir.is_dir():
+        for ref_path in sorted(refs_dir.rglob("*.md")):
+            rel = ref_path.relative_to(skill_root).as_posix()
+            material[f"skills/{skill}/{rel}"] = ref_path.read_text(encoding="utf-8")
+    return material
 
 
 def run_codex(workspace, task: dict, adapter, *, timeout: int = 300, cancelled=lambda: False) -> dict:

@@ -740,7 +740,9 @@ def record_external_result(path: str | Path, *, action_hash: str, result_ref: st
     destination = Path(path).expanduser().resolve()
     with file_lock(destination):
         document = load_state(destination)
-        _require_valid(document, state_path=destination)
+        # Reconcile/record already-executed external writes even if design_brief.md
+        # was edited mid-flight; new work still checks disk readiness in prepare/resume.
+        _require_valid(document)
         pending = document.get("pending_external_action")
         if not isinstance(pending, dict) or pending.get("action_hash") != action_hash:
             raise WorkflowContractError("external result does not match the pending action")
@@ -752,6 +754,6 @@ def record_external_result(path: str | Path, *, action_hash: str, result_ref: st
             recovery_status="clean",
             updated_at=_now(),
         )
-        _require_valid(document, state_path=destination)
+        _require_valid(document)
         _atomic_write_yaml(destination, document)
     return {"ok": True, "duplicate_prevented": True, "state": document}

@@ -261,6 +261,13 @@ def context_audit(args, cfg) -> int:
                 f"{brief['placeholder_segments']}"
             )
             issues += 1
+        for reason in brief["blocking_reasons"]:
+            if brief["placeholder_segments"] and reason.startswith(
+                "brief still contains placeholder_segments:"
+            ):
+                continue
+            print(f"  [WARN] design_brief.md not ready: {reason}")
+            issues += 1
         if recorded_from_gap and recorded_from_gap != brief["source"]:
             print(
                 "  [WARN] project_manifest.yml provenance.from_gap "

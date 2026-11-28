@@ -227,6 +227,8 @@ def test_workspace_supports_all_seven_archetypes_and_routes_frame_to_gap_to_topi
     mat = _load_skill_material(None, "gap-to-topic")
     assert "skills/gap-to-topic/SKILL.md" in mat
     assert "gap-to-topic" in mat["skills/gap-to-topic/SKILL.md"]
+    assert "skills/gap-to-topic/references/contribution-typing.md" in mat
+    assert "skills/gap-to-topic/references/dossier-template.md" in mat
 
 
 def test_brief_to_docx_strips_frontmatter_keeps_risk_cells_unshaded_and_places_toc_early(tmp_path: Path) -> None:
@@ -893,6 +895,76 @@ def test_mcp_rejects_nested_yaml_and_context_audit_catches_from_gap_status_skew_
     out8 = capsys.readouterr().out
     assert "is missing" in out8
     assert "all checks passed" not in out8
+
+    # Draft brief with empty placeholder_segments and matching status/hash still warns in audit
+    import hashlib
+    from research_hub.workflow_runtime import record_external_result
+
+    brief.write_text(
+        "---\nproject: P\nstage: design\nstatus: draft\nsource: \"\"\nplaceholder_segments: []\n---\n\n"
+        "## 1. Research question\n\n**Sharpened RQ**:\nSolid RQ\n\n",
+        encoding="utf-8",
+    )
+    manifest.write_text(
+        yaml.safe_dump(
+            {
+                "project_name": "P",
+                "research_area": "IR",
+                "research_question": "Solid RQ",
+                "current_stage": "design",
+                "last_updated": datetime.now(timezone.utc).date().isoformat(),
+                "provenance": {
+                    "brief_status": "draft",
+                    "brief_sha256": hashlib.sha256(brief.read_bytes()).hexdigest(),
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    assert context_audit(SimpleNamespace(vault=str(tmp_path / "ctx")), None) == 0
+    out9 = capsys.readouterr().out
+    assert "design_brief.md not ready:" in out9
+    assert "all checks passed" not in out9
+
+    # Completed external action reconciliation must still succeed if brief changed mid-flight
+    ext_proj = tmp_path / "ext_proj"
+    (ext_proj / ".research").mkdir(parents=True)
+    ext_brief = ext_proj / ".research" / "design_brief.md"
+    _write_brief(ext_brief, status="reviewed", placeholders=[], rq="Solid RQ")
+    ext_init = initialize_workflow(ext_proj, workflow_id="wf-reconcile")
+    ext_state = Path(ext_init["state_path"])
+    ext_doc = yaml.safe_load(ext_state.read_text(encoding="utf-8"))
+    ext_doc["current_stage"] = "execute"
+    ext_doc["decisions"] = [
+        {
+            "action_id": "approve-brief",
+            "action_hash": "a" * 64,
+            "gate": "scope_commitment",
+            "outcome": "accept",
+            "scope": [".research/design_brief.md"],
+            "parameters_hash": "b" * 64,
+            "resource_bounds": {},
+            "decided_at": "2026-11-28T00:00:00Z",
+            "decided_by": "human:advisor",
+            "rationale": "Proceed",
+            "authorization_source": "local_tty",
+        }
+    ]
+    ext_doc["artifacts"] = [
+        {
+            "path": ".research/design_brief.md",
+            "stage": "design",
+            "sha256": hashlib.sha256(ext_brief.read_bytes()).hexdigest(),
+            "created_at": "2026-11-28T00:00:00Z",
+        }
+    ]
+    ext_state.write_text(yaml.safe_dump(ext_doc, sort_keys=False), encoding="utf-8")
+    prepared = prepare_external_action(ext_state, {"action_id": "write-zotero", "payload": {"k": "v"}})
+    _write_brief(ext_brief, status="draft", placeholders=[2], rq="Edited after write")
+    recorded = record_external_result(ext_state, action_hash=prepared["action_hash"], result_ref="zotero:1")
+    assert recorded["ok"] is True
+    assert recorded["state"]["pending_external_action"] is None
 
 
 def test_adversarial_screened_search_reports_true_pre_limit_total_across_variants(
