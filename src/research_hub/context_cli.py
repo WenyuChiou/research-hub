@@ -15,7 +15,9 @@ performed by the `research-context-compressor` skill, not by this module.
 
 from __future__ import annotations
 
+import glob as _glob
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -74,8 +76,12 @@ Compress this project context for future agents.
 
 Read .research/project_manifest.yml first if it exists, then inspect:
 - README.md
+- .research/design_brief.md (if it exists: read frontmatter `status`, `source`,
+  `placeholder_segments`, §1 Sharpened RQ and explicit nonclaims; record
+  `provenance.from_gap`, `provenance.brief_status`, and `provenance.brief_sha256`
+  in project_manifest.yml when design_brief.md exists)
 - pyproject.toml / package.json / requirements.txt
-- docs/, scripts/, notebooks/
+- docs/, scripts/, notebooks/, notes/, drafts/, sources/
 - data/ and outputs/ directory listings (don't read every file)
 - git log --oneline -20
 
@@ -87,11 +93,13 @@ Then write or refresh the .research/ files:
 
 Append a single-paragraph entry to .research/run_log.md describing what
 you did. Update existing files in place; do NOT overwrite human-edited
-fields. If a required field is unknown, leave it empty and add an entry
-to .research/open_questions.md.
+fields. If design_brief.md has non-empty placeholder_segments, note that
+it is not yet advisor-ready. If a required field is unknown, leave it empty
+and add an entry to .research/open_questions.md.
 
 Print a 5-line summary at the end: which files were written, how many
-experiments and datasets you found, and any questions surfaced.
+experiments and datasets you found, brief provenance/readiness status, and
+any questions surfaced.
 """
 
 
@@ -144,26 +152,40 @@ def context_init(args, cfg) -> int:
     return 0
 
 
-def _load_yaml_safe(path: Path) -> dict:
+_REMOTE_URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+
+def _load_yaml_checked(path: Path) -> tuple[dict | None, str | None]:
     if not path.exists():
-        return {}
+        return None, None
     text = path.read_text(encoding="utf-8")
     try:
         import yaml  # type: ignore[import-not-found]
-        loaded = yaml.safe_load(text) or {}
-        return loaded if isinstance(loaded, dict) else {}
-    except Exception:
-        # Tolerate yaml errors during audit; we want the audit to keep
-        # going and report which file failed rather than crash.
-        return {}
+        loaded = yaml.safe_load(text)
+    except Exception as exc:
+        from research_hub.design_brief import format_yaml_error
+
+        return None, format_yaml_error(exc)
+    if loaded is None:
+        return {}, None
+    if not isinstance(loaded, dict):
+        return None, "top-level YAML value must be a mapping"
+    return loaded, None
+
+
+def _load_yaml_safe(path: Path) -> dict:
+    loaded, _err = _load_yaml_checked(path)
+    return loaded if loaded is not None else {}
 
 
 def context_audit(args, cfg) -> int:
-    """Audit `.research/` for schema correctness and freshness.
+    """Audit `.research/` for schema correctness, freshness, and upstream staleness.
 
     Prints `[OK]` / `[WARN]` lines, exits 0 unless any FAIL appears
     (audit currently does not produce FAILs — only OK / WARN / INFO).
     """
+    from research_hub.design_brief import check_design_brief_readiness
+
     root = _project_root_from_args(args, cfg)
     research_dir = root / ".research"
 
@@ -174,65 +196,219 @@ def context_audit(args, cfg) -> int:
 
     print(f"[context audit] root: {root}")
     issues = 0
-
+    manifest: dict | None = None
     manifest_path = research_dir / "project_manifest.yml"
     if not manifest_path.exists():
         print("  [WARN] project_manifest.yml is missing")
         issues += 1
     else:
-        manifest = _load_yaml_safe(manifest_path)
-        required = ("project_name", "research_area", "research_question",
-                    "current_stage", "last_updated")
-        missing = [f for f in required if not str(manifest.get(f, "") or "").strip()]
-        if missing:
-            print(f"  [WARN] project_manifest.yml missing required fields: {missing}")
+        manifest, manifest_err = _load_yaml_checked(manifest_path)
+        if manifest_err or manifest is None:
+            print(f"  [WARN] project_manifest.yml invalid: {manifest_err}")
             issues += 1
         else:
-            print("  [OK]   project_manifest.yml has all required fields")
-        last_updated = str(manifest.get("last_updated", "") or "").strip()
-        if last_updated:
-            try:
-                dt = datetime.fromisoformat(last_updated)
-                age_days = (datetime.now() - dt).days
-                if age_days > 90:
-                    print(f"  [WARN] project_manifest.yml last_updated is {age_days} days old (>90)")
-                    issues += 1
-                else:
-                    print(f"  [OK]   last_updated {age_days} days ago")
-            except ValueError:
-                print(f"  [WARN] last_updated {last_updated!r} is not ISO date format")
+            required = ("project_name", "research_area", "research_question",
+                        "current_stage", "last_updated")
+            missing = [f for f in required if not str(manifest.get(f, "") or "").strip()]
+            if missing:
+                print(f"  [WARN] project_manifest.yml missing required fields: {missing}")
                 issues += 1
+            else:
+                print("  [OK]   project_manifest.yml has all required fields")
+            last_updated = str(manifest.get("last_updated", "") or "").strip()
+            if last_updated:
+                try:
+                    dt = datetime.fromisoformat(last_updated.replace("Z", "+00:00"))
+                    now_dt = (
+                        datetime.now(timezone.utc)
+                        if dt.tzinfo is not None
+                        else datetime.now()
+                    )
+                    base_dt = dt.astimezone(timezone.utc) if dt.tzinfo is not None else dt
+                    age_days = (now_dt - base_dt).days
+                    if age_days > 90:
+                        print(f"  [WARN] project_manifest.yml last_updated is {age_days} days old (>90)")
+                        issues += 1
+                    else:
+                        print(f"  [OK]   last_updated {age_days} days ago")
+                except ValueError:
+                    print(f"  [WARN] last_updated {last_updated!r} is not ISO date format")
+                    issues += 1
+
+    brief_path = research_dir / "design_brief.md"
+    provenance = manifest.get("provenance") if isinstance(manifest, dict) else None
+    recorded_brief_sha = (
+        str(provenance.get("brief_sha256") or "").strip()
+        if isinstance(provenance, dict)
+        else ""
+    )
+    recorded_brief_status = (
+        str(provenance.get("brief_status") or "").strip()
+        if isinstance(provenance, dict)
+        else ""
+    )
+    recorded_from_gap = (
+        str(provenance.get("from_gap") or "").strip()
+        if isinstance(provenance, dict)
+        else ""
+    )
+    gaps_warnings_emitted: set[str] = set()
+    if brief_path.exists():
+        brief = check_design_brief_readiness(
+            brief_path, dossier_gaps_path=research_dir / "topic_dossier.gaps.yml"
+        )
+        if brief["placeholder_segments"]:
+            print(
+                "  [WARN] design_brief.md contains placeholder_segments: "
+                f"{brief['placeholder_segments']}"
+            )
+            issues += 1
+        for reason in brief["blocking_reasons"]:
+            if brief["placeholder_segments"] and reason.startswith(
+                "brief still contains placeholder_segments:"
+            ):
+                continue
+            print(f"  [WARN] design_brief.md not ready: {reason}")
+            issues += 1
+        if recorded_from_gap and recorded_from_gap != brief["source"]:
+            print(
+                "  [WARN] project_manifest.yml provenance.from_gap "
+                f"({recorded_from_gap!r}) disagrees with design_brief.md "
+                f"source ({brief['source']!r})"
+            )
+            issues += 1
+        if (
+            recorded_brief_status
+            and recorded_brief_status.lower() != str(brief["status"]).lower()
+        ):
+            print(
+                "  [WARN] project_manifest.yml provenance.brief_status "
+                f"({recorded_brief_status!r}) disagrees with design_brief.md "
+                f"status ({brief['status']!r})"
+            )
+            issues += 1
+        for warning in brief["advisory_warnings"]:
+            if warning.startswith(("upstream gaps file", "could not inspect upstream gaps file")):
+                print(f"  [WARN] {warning}")
+                gaps_warnings_emitted.add(warning)
+                issues += 1
+        if recorded_brief_sha and brief["sha256"] and recorded_brief_sha != brief["sha256"]:
+            print(
+                "  [WARN] project_manifest.yml provenance.brief_sha256 is stale "
+                "relative to design_brief.md"
+            )
+            issues += 1
+        elif (
+            not recorded_brief_sha
+            and manifest_path.exists()
+            and brief_path.stat().st_mtime > manifest_path.stat().st_mtime
+        ):
+            print(
+                "  [WARN] design_brief.md is newer than project_manifest.yml "
+                "(refresh manifest provenance)"
+            )
+            issues += 1
+    elif recorded_brief_sha or recorded_brief_status or recorded_from_gap:
+        print(
+            "  [WARN] project_manifest.yml records design_brief provenance, "
+            "but design_brief.md is missing"
+        )
+        issues += 1
+
+    gaps_path = research_dir / "topic_dossier.gaps.yml"
+    if gaps_path.exists():
+        gaps_doc, gaps_err = _load_yaml_checked(gaps_path)
+        gaps_msg: str | None = None
+        if gaps_err or gaps_doc is None:
+            gaps_msg = f"topic_dossier.gaps.yml invalid: {gaps_err}"
+        elif "gaps" in gaps_doc and gaps_doc.get("gaps") is not None and not isinstance(gaps_doc.get("gaps"), list):
+            gaps_msg = "upstream gaps file topic_dossier.gaps.yml `gaps` field must be a YAML list"
+        if gaps_msg and gaps_msg not in gaps_warnings_emitted and (
+            not gaps_warnings_emitted
+        ):
+            print(f"  [WARN] {gaps_msg}")
+            issues += 1
+
+    sqlite_path = research_dir / "workspace.sqlite3"
+    if sqlite_path.exists():
+        sqlite_mtime = sqlite_path.stat().st_mtime
+        if manifest_path.exists() and sqlite_mtime > manifest_path.stat().st_mtime + 1.0:
+            print(
+                "  [WARN] workspace.sqlite3 is newer than project_manifest.yml "
+                "(curation/screening may have changed)"
+            )
+            issues += 1
 
     em_path = research_dir / "experiment_matrix.yml"
     if em_path.exists():
-        em = _load_yaml_safe(em_path)
-        experiments = em.get("experiments") or []
-        ids = [str(e.get("id", "")).strip() for e in experiments if isinstance(e, dict)]
-        dup_ids = [i for i in ids if i and ids.count(i) > 1]
-        if dup_ids:
-            print(f"  [WARN] experiment_matrix.yml has duplicate IDs: {sorted(set(dup_ids))}")
+        em, em_err = _load_yaml_checked(em_path)
+        if em_err or em is None:
+            print(f"  [WARN] experiment_matrix.yml invalid: {em_err}")
             issues += 1
         else:
-            print(f"  [OK]   experiment_matrix.yml: {len(experiments)} experiment(s), unique IDs")
+            raw_experiments = em.get("experiments")
+            if raw_experiments is None:
+                experiments: list = []
+            elif not isinstance(raw_experiments, list):
+                print("  [WARN] experiment_matrix.yml `experiments` must be a list")
+                experiments = []
+                issues += 1
+            else:
+                experiments = raw_experiments
+            ids = [str(e.get("id", "")).strip() for e in experiments if isinstance(e, dict)]
+            dup_ids = [i for i in ids if i and ids.count(i) > 1]
+            if dup_ids:
+                print(f"  [WARN] experiment_matrix.yml has duplicate IDs: {sorted(set(dup_ids))}")
+                issues += 1
+            elif raw_experiments is None or isinstance(raw_experiments, list):
+                print(f"  [OK]   experiment_matrix.yml: {len(experiments)} experiment(s), unique IDs")
 
     dd_path = research_dir / "data_dictionary.yml"
     if dd_path.exists():
-        dd = _load_yaml_safe(dd_path)
-        datasets = dd.get("datasets") or []
-        missing_paths: list[str] = []
-        for ds in datasets:
-            if not isinstance(ds, dict):
-                continue
-            loc = str(ds.get("location", "") or "").strip()
-            if loc and not (root / loc).exists():
-                missing_paths.append(f"{ds.get('id', '?')} -> {loc}")
-        if missing_paths:
-            print(f"  [WARN] data_dictionary.yml: {len(missing_paths)} dataset path(s) not found:")
-            for entry in missing_paths[:5]:
-                print(f"           {entry}")
+        dd, dd_err = _load_yaml_checked(dd_path)
+        if dd_err or dd is None:
+            print(f"  [WARN] data_dictionary.yml invalid: {dd_err}")
             issues += 1
         else:
-            print(f"  [OK]   data_dictionary.yml: {len(datasets)} dataset(s); all paths exist")
+            datasets = dd.get("datasets") or []
+            if not isinstance(datasets, list):
+                print("  [WARN] data_dictionary.yml `datasets` must be a list")
+                issues += 1
+                datasets = []
+            missing_paths: list[str] = []
+            local_checked = 0
+            remote_skipped = 0
+            for ds in datasets:
+                if not isinstance(ds, dict):
+                    continue
+                ds_id = str(ds.get("name") or ds.get("id") or "?").strip()
+                loc = str(ds.get("path") or ds.get("location") or "").strip()
+                if not loc:
+                    continue
+                if _REMOTE_URL_RE.match(loc):
+                    remote_skipped += 1
+                    continue
+                local_checked += 1
+                if any(ch in loc for ch in "*?["):
+                    glob_pattern = loc if Path(loc).is_absolute() else str(root / loc)
+                    if not _glob.glob(glob_pattern, recursive=True):
+                        missing_paths.append(f"{ds_id} -> {loc} (0 glob matches)")
+                elif not Path(loc).is_absolute() and not (root / loc).exists():
+                    missing_paths.append(f"{ds_id} -> {loc}")
+                elif Path(loc).is_absolute() and not Path(loc).exists():
+                    missing_paths.append(f"{ds_id} -> {loc}")
+            if missing_paths:
+                print(f"  [WARN] data_dictionary.yml: {len(missing_paths)} dataset path(s) not found:")
+                for entry in missing_paths[:5]:
+                    print(f"           {entry}")
+                issues += 1
+            elif local_checked == 0 and datasets:
+                print(
+                    f"  [OK]   data_dictionary.yml: {len(datasets)} dataset(s) "
+                    f"({remote_skipped} remote URL(s), no local paths to verify)"
+                )
+            else:
+                print(f"  [OK]   data_dictionary.yml: {len(datasets)} dataset(s); all paths exist")
 
     if issues == 0:
         print("\n[context audit] all checks passed")

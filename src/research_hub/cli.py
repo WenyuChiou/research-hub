@@ -1447,9 +1447,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search_parser.add_argument(
         "--rank-by",
-        choices=["smart", "citation", "year"],
+        choices=["smart", "citation", "year", "classic", "dual"],
         default="smart",
-        help="Ranking strategy. smart = 2*confidence + recency + relevance (default). citation = legacy v0.15 behavior. year = recency only.",
+        help=(
+            "Ranking strategy. smart = 2*confidence + recency + relevance (default). "
+            "classic = zero recency penalty + citation signal. "
+            "dual = balanced interleave of classic + smart. "
+            "citation = legacy v0.15 behavior. year = recency only."
+        ),
     )
     search_parser.add_argument(
         "--adversarial",
@@ -1473,6 +1478,11 @@ def build_parser() -> argparse.ArgumentParser:
         "Composable with --adversarial / --rank-by / --json. With "
         "--to-papers-input the summary still prints to stderr but the emitted "
         "JSON carries no relevance annotations.",
+    )
+    search_parser.add_argument(
+        "--include-ingested",
+        action="store_true",
+        help="Keep already-ingested DOIs in search results (always enabled automatically with --screen).",
     )
     search_parser.add_argument("--json", action="store_true", help="Emit JSON array")
     search_parser.add_argument(
@@ -3586,6 +3596,7 @@ def _main_dispatch(args, parser) -> int:
             adversarial=args.adversarial,
             max_variants=args.max_variants,
             screen=args.screen,
+            include_ingested=args.include_ingested,
         )
     if args.command == "websearch":
         return _websearch(

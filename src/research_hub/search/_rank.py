@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 import re
 from dataclasses import replace
 
@@ -146,10 +147,34 @@ def rank(
         relevance = _term_overlap(result, relevance_query or "") if relevance_query else 0.5
         return 2.0 * result.confidence + 1.0 * recency + 1.0 * relevance
 
+    def classic_score(result: SearchResult) -> float:
+        citation_signal = min(1.0, math.log10(max(0, result.citation_count or 0) + 1) / 3.0)
+        relevance = _term_overlap(result, relevance_query or "") if relevance_query else 0.5
+        return 2.0 * result.confidence + 1.0 * citation_signal + 1.0 * relevance
+
     if rank_by == "citation":
         return sorted(results, key=lambda result: (result.citation_count, result.year or 0), reverse=True)
     if rank_by == "year":
         return sorted(results, key=lambda result: (result.year or 0, result.citation_count), reverse=True)
+    if rank_by == "classic":
+        return sorted(results, key=classic_score, reverse=True)
+    if rank_by == "dual":
+        classics = sorted(results, key=classic_score, reverse=True)
+        frontiers = sorted(results, key=smart_score, reverse=True)
+        merged: list[SearchResult] = []
+        seen: set[int] = set()
+        for c_item, f_item in zip(classics, frontiers):
+            for candidate in (c_item, f_item):
+                marker = id(candidate)
+                if marker not in seen:
+                    seen.add(marker)
+                    merged.append(candidate)
+        for candidate in classics + frontiers:
+            marker = id(candidate)
+            if marker not in seen:
+                seen.add(marker)
+                merged.append(candidate)
+        return merged
     return sorted(results, key=smart_score, reverse=True)
 
 

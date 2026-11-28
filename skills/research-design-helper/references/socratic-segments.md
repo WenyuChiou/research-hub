@@ -4,6 +4,15 @@ Run in order. After each segment, save the user's answers (verbatim) to the corr
 
 Use field-appropriate prompts. Empirical data, hypotheses, causal mechanisms, predictive models and LLMs are not required. For theoretical, qualitative or descriptive work, ask about the evidence or argument that would answer the question; record `not-applicable` with a reason for genuinely inapplicable fields. Unresolved questions remain `_TODO_`.
 
+## Research-paradigm prompt adaptation (keep §§1–5 headings stable)
+
+- **Empirical / Observational / Experimental**: emphasize population/setting, estimand, information time, confounders, matched baseline comparison, and confirmed data access.
+- **Formal / Theoretical**: replace data splits/datasets with definitions, assumptions, proof obligations, counterexample boundaries, and comparison against the closest existing theorem.
+- **Qualitative / Historical / Archival**: ask about archive/collection locators, edition and language scope, selection rationale, primary-source criticism, and rival interpretations (`not-applicable` for quantitative splits).
+- **ABM / Simulation**: explicitly separate aggregate pattern calibration from individual/mechanism validation, stochastic replication budget, parameter sensitivity, and comparator parity.
+- **Design Science / Systems**: specify target users, operational setting, artifact requirements, evaluation criteria (utility, usability, field performance vs held-out accuracy), and transfer limits.
+- **Mixed / Unspecified**: state how multiple evidence streams combine without obscuring unresolved uncertainty in any component.
+
 ## 1. Research question sharpening
 
 Goal: turn a vague interest into an answerable RQ with explicit claim and time boundaries.

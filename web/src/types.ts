@@ -16,10 +16,18 @@ export type Operation =
   | "rebuttal"
   | "synthesize"
   | "audit";
+export type ResearchArchetype =
+  | "empirical"
+  | "review"
+  | "formal"
+  | "qualitative"
+  | "simulation"
+  | "design-science"
+  | "mixed";
 export interface Project {
   id: string;
   title: string;
-  archetype: "empirical" | "review";
+  archetype: ResearchArchetype;
   goal: string;
   created_at?: string;
 }

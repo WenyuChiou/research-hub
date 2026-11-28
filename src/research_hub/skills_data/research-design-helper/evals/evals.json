@@ -32,6 +32,27 @@
         ".research/design_brief.md"
       ],
       "expected_behavior": "Refresh mode: keep human-edited sections; fill blanks; bump last_updated; do NOT replace locked sections (status=locked)."
+    },
+    {
+      "prompt": "Walk me through the design for a formal impossibility theorem on multi-agent consensus.",
+      "expected_artifacts": [
+        ".research/design_brief.md"
+      ],
+      "expected_behavior": "Adapt prompts to formal/theoretical research: focus on definitions, proof obligations, assumptions, and closest known theorems without inventing empirical datasets or ML baselines."
+    },
+    {
+      "prompt": "Frame my archival history study comparing two 19th-century municipal water ordinances.",
+      "expected_artifacts": [
+        ".research/design_brief.md"
+      ],
+      "expected_behavior": "Adapt prompts to qualitative/historical research: capture archive/collection locators, edition scope, and rival interpretations; use justified not-applicable for model splits."
+    },
+    {
+      "prompt": "Design a design-science evaluation for a clinical triage artifact in emergency intake.",
+      "expected_artifacts": [
+        ".research/design_brief.md"
+      ],
+      "expected_behavior": "Adapt prompts to design science: capture target users, clinical setting, artifact requirements, utility/usability/effectiveness criteria, and safety boundaries."
     }
   ]
 }

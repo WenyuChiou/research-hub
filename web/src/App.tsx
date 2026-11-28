@@ -971,9 +971,17 @@ export default function App() {
             <div>
               <div className="eyebrow">
                 {activeDetail
-                  ? activeDetail.project.archetype === "review"
-                    ? t("reviewStudy")
-                    : t("empirical")
+                  ? (
+                      {
+                        empirical: t("empirical"),
+                        review: t("reviewStudy"),
+                        formal: t("formalStudy"),
+                        qualitative: t("qualitativeStudy"),
+                        simulation: t("simulationStudy"),
+                        "design-science": t("designScienceStudy"),
+                        mixed: t("mixedStudy"),
+                      }[activeDetail.project.archetype] ?? t("empirical")
+                    )
                   : t("local")}
               </div>
               <h1 ref={headingRef} tabIndex={-1}>
@@ -1116,6 +1124,11 @@ export default function App() {
                           options: [
                             { value: "empirical", label: t("empirical") },
                             { value: "review", label: t("reviewStudy") },
+                            { value: "formal", label: t("formalStudy") },
+                            { value: "qualitative", label: t("qualitativeStudy") },
+                            { value: "simulation", label: t("simulationStudy") },
+                            { value: "design-science", label: t("designScienceStudy") },
+                            { value: "mixed", label: t("mixedStudy") },
                           ],
                         },
                         { name: "goal", label: t("goal"), textarea: true },

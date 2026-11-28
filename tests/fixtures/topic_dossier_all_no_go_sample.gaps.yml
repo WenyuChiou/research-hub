@@ -1,0 +1,54 @@
+dossier: synthetic-all-no-go-fixture
+generated: "2026-11-28"
+run_type: "synthetic zero-eligible handoff edge case"
+downstream_consumer: research-design-helper
+recall:
+  tool: research-hub search --adversarial --screen --json
+  query_phrasings: 4
+  unique_papers: 32
+  tool_confidence: medium
+  dossier_confidence: medium
+  screen:
+    gate: fit-check BM25 relevance gate (search --screen)
+    retrieved: 32
+    kept: 12
+    screened_out: 20
+    tier: adaptive-bm25
+    note: "Retained all results including already_in_library counterexamples."
+  note: "Synthetic all-no-go test fixture; both candidates fail Gate 1/3."
+pipeline:
+  - research-hub search --adversarial --screen --json
+  - literature-triage-matrix -> literature_matrix.md
+  - .bib from on-topic search --json results
+  - gap-to-topic gates §1-§4
+gaps:
+  - id: G1
+    candidate_version: 1
+    name: "Occupied baseline claim"
+    statement: "Already demonstrated by prior library benchmarks."
+    type: A
+    open: occupied
+    dead_end_status: none
+    dead_end_evidence: "Covered by Smith 2024 (10.1000/occupied-1) already in library."
+    contribution_type: incremental
+    feasibility: feasible
+    verdict: no-go
+    verdict_reason: "Prior counterexample already in library resolves the gap."
+    linked_claim: null
+  - id: G2
+    candidate_version: 1
+    name: "Unavailable restricted dataset"
+    statement: "Requires clinical cohort unavailable under project governance."
+    type: B
+    open: open
+    open_confidence: low
+    dead_end_status: not-assessed
+    contribution_type: incremental
+    feasibility: not-feasible
+    verdict: no-go
+    verdict_reason: "Required clinical dataset access is unavailable."
+    linked_claim: null
+open_questions:
+  - id: Q1
+    candidate_ids: [G2]
+    text: "Whether anonymized proxy records exist under a different ethics protocol."

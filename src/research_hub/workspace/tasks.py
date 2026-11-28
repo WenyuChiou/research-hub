@@ -498,10 +498,17 @@ class TaskService:
             ])
         else:
             scoped_records = project_records(self.workspace.records(project_id))
+        task_skill = "academic-writing-skills"
+        if operation == "review":
+            task_skill = "paper-review"
+        elif operation == "frame":
+            task_skill = "gap-to-topic"
+        elif operation == "synthesize" and normalized_source_ids is not None:
+            task_skill = "literature-triage-matrix"
         request = {"schema_version": 1, "task_id": task_id, "operation": operation,
                    "project": project, "instructions": instructions, "artifacts": artifacts,
                    "records": scoped_records, "allowed_changes": "proposal-only",
-                   "skill": "paper-review" if operation == "review" else "academic-writing-skills"}
+                   "skill": task_skill}
         if normalized_source_ids is not None:
             request["selected_source_ids"] = normalized_source_ids
         from .writing import WritingAdapter
@@ -546,6 +553,9 @@ class TaskService:
                 packet["untrusted_excerpts"] = input_excerpts(self.workspace, task)
             if task["operation"] == "paper-abstract-draft":
                 pass  # Explicit restricted material already loaded; never writing fallback.
+            elif task["request"]["skill"] not in {"academic-writing-skills", "paper-review"}:
+                from .executor import _load_skill_material
+                packet["skill_material"] = _load_skill_material(None, task["request"]["skill"])
             elif task["request"].get("adapter_sha256"):
                 from .writing import WritingAdapter
                 packet["skill_material"] = WritingAdapter().instructions(task["request"]["skill"])

@@ -159,10 +159,10 @@ function cellFill(r, cell) {
   if (/worth pursuing/.test(lc)) return "E2F0DA";         // light green
   if (/not assessed/.test(lc)) return "EEEEEE";           // light grey
   // zh-TW verdict keywords (toLowerCase is a no-op on CJK so cell is raw)
-  if (/不予推進/.test(cell)) return "F4DEDE";              // light red
-  if (/值得推進/.test(cell) && /只|須|待決|條件/.test(cell)) return "FFF4D6"; // light yellow
+  if (/不予推進|目前論據不足/.test(cell)) return "F4DEDE"; // light red
+  if ((/值得推進/.test(cell) && /只|須|待決|條件/.test(cell)) || /有條件候選/.test(cell)) return "FFF4D6"; // light yellow
   if (/值得推進/.test(cell)) return "E2F0DA";              // light green
-  if (/未評估/.test(cell)) return "EEEEEE";                // light grey
+  if (/未評估|待人工裁決|尚未裁定/.test(cell)) return "EEEEEE"; // light grey
   return "FFFFFF";                                         // default white
 }
 

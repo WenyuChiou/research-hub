@@ -447,6 +447,12 @@ export function buildAgentHandoffPrompt({
         : "";
     const tags = collectTags(record);
     const decision = screenings.get(record.id) ?? "unscreened";
+    const abstractText = text(record.data.abstract).replace(/\s+/g, " ").trim();
+    const abstractSnippet = abstractText
+      ? abstractText.length > 280
+        ? `${abstractText.slice(0, 277)}...`
+        : abstractText
+      : "";
     const parts = [
       `${index + 1}. "${inlineMarkdown(text(record.data.title))}" (${inlineMarkdown(year)})`,
       `source_id=${record.id}`,
@@ -456,6 +462,7 @@ export function buildAgentHandoffPrompt({
       tags.length ? `labels=[${tags.map(inlineMarkdown).join(", ")}]` : null,
       doi ? `doi=${inlineMarkdown(doi)}` : null,
       url ? `url=${url}` : null,
+      abstractSnippet ? `abstract="${inlineMarkdown(abstractSnippet)}"` : null,
     ].filter(Boolean);
     return parts.join(" | ");
   });
@@ -542,13 +549,13 @@ export function buildAgentHandoffPrompt({
       ? [
           "## 任務目標：建立文獻比較矩陣並找出研究缺口",
           "1. 針對下列已篩選的文獻群組，使用 `literature-triage-matrix` 建立比較表（研究問題、方法、資料集、關鍵限制、閱讀範圍、標籤）。",
-          "2. 使用 `gap-to-topic` 歸納 2–3 個有證據支撐的研究缺口（標明支撐文獻 `source_id` 與證據限制），不得將 `abstract-only` 推論寫成已驗證定論。",
+          "2. 使用 `gap-to-topic` 檢驗並歸納有證據支撐的研究缺口（標明支撐文獻 `source_id` 與證據限制；若現有證據顯示無缺口，0 個亦屬有效結論，切勿硬湊數量或將 `abstract-only` 推論寫成已驗證定論）。",
           "3. 產出結果後交由我在 Research Hub 審查與納入研究問題／證據台帳。",
         ]
       : [
           "## Task: Build Literature Triage Matrix & Research Gaps",
           "1. Run `literature-triage-matrix` over the filtered cohort below (question, method, dataset, limitations, reading scope, labels).",
-          "2. Run `gap-to-topic` to propose 2–3 evidence-grounded research gaps citing exact `source_id` entries and noting any `abstract-only` caveats.",
+          "2. Run `gap-to-topic` to assess evidence-grounded research gaps citing exact `source_id` entries (0 justified gaps is a valid outcome—do not force a quota or present `abstract-only` inferences as established conclusions).",
           "3. Return the draft for human review before recording claims into the Research Hub evidence ledger.",
         ];
   }

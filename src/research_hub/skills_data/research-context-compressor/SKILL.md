@@ -41,13 +41,18 @@ empty (see "What NOT to do"). Skim, do not deep-read.
    input.
 2. `.research/design_brief.md` if it exists — Stage 3a handoff from
    `research-design-helper` (plugin v0.3.12+). Read the frontmatter
-   (`project`, `source`, `gap_verdict`) plus section 1
-   (Research question) only — informs the `project_manifest.yml`
-   `research_question` field. The brief is the authority on the
-   sharpened RQ; the manifest mirrors it. Don't deep-read; skim. If
-   frontmatter `source: topic_dossier.gaps.yml#<id>` is set, copy
-   that gap-id into the manifest's `provenance.from_gap` field
-   (forward-compat with the Stage 2 → 3a wire).
+   (`project`, `status`, `source`, `gap_verdict`, `placeholder_segments`) plus
+   section 1 (Research question, claim boundary, and explicit nonclaims) — informs
+   the `project_manifest.yml` `research_question` field. The brief is the
+   authority on the sharpened RQ; the manifest mirrors it. Compute/record the
+   brief's `brief_status`, normalized `brief_sha256`, and non-empty
+   `placeholder_segments` warning rather than implying a `draft` or
+   placeholder brief is approved for downstream execution. Don't deep-read; skim.
+   If frontmatter `source: topic_dossier.gaps.yml#<id>` is set, copy that
+   gap-id into the manifest's `provenance.from_gap` field (forward-compat with
+   the Stage 2 → 3a wire). Also note whether `.research/workspace.sqlite3` or
+   `literature_matrix.md` was modified after `project_manifest.yml` so stale
+   curation/screening state is visible to the next session.
 
 **For code-based research projects** (Python / JS / R / Julia / etc.):
 
@@ -93,7 +98,7 @@ copy that pointer into the `project_manifest.yml` `provenance.from_gap`
 field as part of every write:
 
 ```yaml
-# project_manifest.yml — minimal example showing the v0.3.13 provenance wire
+# project_manifest.yml — minimal example showing the provenance & brief readiness wire
 project_name: "..."
 research_question: |
   ...  # mirrored from design_brief.md §1 (sharpened RQ)
@@ -101,6 +106,8 @@ current_stage: "design"
 last_updated: "YYYY-MM-DD"
 provenance:
   from_gap: "topic_dossier.gaps.yml#G2"   # exact copy of design_brief frontmatter `source`
+  brief_status: "reviewed"                # draft | reviewed | confirmed | locked
+  brief_sha256: "<64-hex-sha256>"         # optional SHA-256 of .research/design_brief.md
 ```
 
 If no `design_brief.md` exists or its frontmatter `source` field is

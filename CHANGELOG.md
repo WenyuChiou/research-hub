@@ -12,6 +12,22 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-28
+
+### Added
+- **Pragmatic Design Brief Readiness Helper (`design_brief.py`):** Added lightweight whole-brief readiness checks (`status` in `{reviewed, confirmed, locked}`, empty `placeholder_segments`, and non-`_TODO_` §1 Sharpened RQ) plus non-blocking advisory warnings for partial drafts and verbatim upstream statements.
+- **Classic & Dual Search Ranking + Gate 1 Library Retention (`search/_rank.py`, `cli_search.py`, `cli.py`):** Added `--rank-by classic` (zero recency penalty), `--rank-by dual` (interleaved classic + frontier), and `--include-ingested`; `search --screen` now retains already-ingested DOI matches with top-level `already_in_library` flags and five-stage funnel counts (`retrieved_total`, `returned_after_limit`, `already_in_library`, `assessed`, `excluded`).
+- **Seven-Paradigm Workspace Archetypes (`workspace/core.py`, `workspace/cli.py`, `web/src/`):** Expanded `SUPPORTED_ARCHETYPES` to `empirical`, `review`, `formal`, `qualitative`, `simulation`, `design-science`, and `mixed` with EN/zh-TW UI labels and Socratic segment guidance.
+
+### Fixed
+- **Workflow Gate Validation & External Action Guard (`workflow_runtime.py`):** Enforced prior-grounding requirements for `execute`/`write`/`release` stages in `validate_state_document` and rejected terminal states / unvalidated mutations in `prepare_external_action`.
+- **MCP Workspace Project Identity Parity (`mcp_server.py`):** Allowed `.research/projects/<project_id>/workflow_state.yml` across standalone and Workspace project layouts and added optional `project_id` resolution on `workflow_initialize`.
+- **Context Audit & Canonical Compression Prompt (`context_cli.py`, `research-context-compressor`, `research-project-orienter`):** Flagged malformed YAML instead of silently reporting `[OK]`, handled timezone-aware `last_updated` datetimes, resolved v0.6+ `name`/`path`/glob/remote URL dataset locations cleanly, added `design_brief.md` + SQLite staleness checks, and updated `CANONICAL_COMPRESSION_PROMPT` to ingest `.research/design_brief.md`.
+- **Handoff Quota, Abstract Preservation, & Skill Routing (`web/src/AgentHandoffModal.tsx`, `workspace/tasks.py`, `workspace/executor.py`):** Removed the forced `2–3` gap quota (explicitly allowing 0 justified gaps), included bounded `abstract` snippets in standalone copy prompts, routed `frame` tasks to `gap-to-topic` and scoped `synthesize` tasks to `literature-triage-matrix`, and fixed `brief_to_docx.js` frontmatter stripping, CJK font detection, TOC placement, and Risk Register table shading.
+
+### Changed
+- Bumped package version to `1.4.0` and plugin version to `0.5.46`.
+
 ## [1.3.9] - 2026-11-28
 
 ### Fixed

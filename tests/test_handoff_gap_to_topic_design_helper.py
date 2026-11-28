@@ -340,6 +340,10 @@ def test_multi_eligible_fixture_parses_and_has_2plus_go_eligible() -> None:
             "topic_dossier_multi_eligible_sample.gaps.yml",
             "multi-eligible-ask-user",
         ),
+        (
+            "topic_dossier_all_no_go_sample.gaps.yml",
+            "zero-eligible-halt",
+        ),
     ],
 )
 def test_fixture_parses_and_drives_correct_section_0_branch(
