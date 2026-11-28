@@ -214,7 +214,7 @@ def check_design_brief_readiness(
                 warnings.append(
                     f"upstream gaps file {gap_file!r} escapes design brief directory"
                 )
-            elif not selected_candidate.exists():
+            elif not selected_candidate.is_file():
                 warnings.append(
                     f"upstream gaps file {gap_file!r} referenced by design_brief.md is missing"
                 )
@@ -222,11 +222,11 @@ def check_design_brief_readiness(
                 gaps_candidate = selected_candidate
         else:
             gaps_candidate = Path(dossier_gaps_path)
-            if not gaps_candidate.exists():
+            if not gaps_candidate.is_file():
                 warnings.append(
                     f"upstream gaps file {gaps_candidate.name} referenced by {source!r} is missing"
                 )
-        if gaps_candidate is not None and gaps_candidate.exists():
+        if gaps_candidate is not None and gaps_candidate.is_file():
             try:
                 dossier = yaml.safe_load(gaps_candidate.read_text(encoding="utf-8"))
                 if not isinstance(dossier, dict):

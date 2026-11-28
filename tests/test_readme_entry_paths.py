@@ -54,8 +54,8 @@ def test_entry_svg_is_static_accessible_and_mobile_sized(locale):
     root = _visual(locale)
     assert root.tag == SVG + 'svg'
     assert root.get('role') == 'img' and root.get('lang') == locale
-    assert root.get('viewBox') == '0 0 320 480'
-    assert (root.get('width'), root.get('height')) == ('320', '480')
+    assert root.get('viewBox') == '0 0 900 270'
+    assert (root.get('width'), root.get('height')) == ('900', '270')
     by_id = {node.get('id'): node for node in root.iter() if node.get('id')}
     for id in root.get('aria-labelledby').split():
         assert by_id[id].tag in {SVG + 'title', SVG + 'desc'}
@@ -68,8 +68,8 @@ def test_entry_svg_is_static_accessible_and_mobile_sized(locale):
             assert not key.lower().endswith('href')
             assert 'url(' not in value.lower() and '@import' not in value.lower()
         if node.tag == SVG + 'text':
-            # Minimum effective font 14.4px in a 288px image within a 320px viewport.
-            assert float(node.get('font-size')) * 288 / 320 >= 14.4
+            # Minimum readable text size across the 3-column wide card SVG.
+            assert float(node.get('font-size')) >= 15
             assert node.text and node.text.strip()
     canvas = root.find(SVG + 'rect')
     assert canvas.get('fill') == '#ffffff', 'Opaque canvas isolates dark surroundings'

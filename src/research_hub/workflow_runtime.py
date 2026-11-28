@@ -161,7 +161,7 @@ def validate_state_document(
                         "message": "referenced design_brief.md path must stay inside the workflow project root",
                     }
                 )
-        if state_path is not None:
+        if state_path is not None and document.get("status") not in {"cancelled", "declined"}:
             from research_hub.design_brief import check_design_brief_readiness
 
             resolved_state = Path(state_path).expanduser().resolve()
@@ -441,7 +441,7 @@ def decide_workflow(
     destination = Path(path).expanduser().resolve()
     with file_lock(destination):
         document = load_state(destination)
-        _require_valid(document, state_path=destination)
+        _require_valid(document, state_path=None)
         if document["schema_version"] != CURRENT_SCHEMA_VERSION:
             raise WorkflowContractError("migrate workflow state to 1.1 before recording decisions")
         if document["status"] in TERMINAL_STATUSES:
@@ -458,6 +458,7 @@ def decide_workflow(
             raise WorkflowContractError("decision actor must use a non-empty human: namespace")
         authorization_source = "direct_human_stop"
         if outcome == "accept":
+            _require_valid(document, state_path=destination)
             policy_decision, checkpoint = _evaluate_configured_policy_and_checkpoint(document)
             checkpoint_decision = None
             if policy_decision and policy_decision["decision"] == "continue" and checkpoint:
@@ -507,7 +508,7 @@ def decide_workflow(
                 pending_external_action=None,
             )
         document["updated_at"] = _now()
-        _require_valid(document, state_path=destination)
+        _require_valid(document, state_path=destination if outcome == "accept" else None)
         _atomic_write_yaml(destination, document)
         return {"ok": outcome == "accept", "decision": decision, "state": document}
 

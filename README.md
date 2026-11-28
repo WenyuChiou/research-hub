@@ -21,17 +21,47 @@ Real research spans PDFs, Zotero, Obsidian, NotebookLM, analysis code, and draft
 | **Zero-Account Core + 3-Way Sync** | Run offline in 30s (`research-hub open --demo`), or trigger 1-click **Zotero** collections sync, **Obsidian** `.md + .base` views, **NotebookLM** cloud packs, and `.bib` / `.ris` / `CSL-JSON` / `APA 7th`. |
 | **AI Assistant & Ergonomics** | Propose edits via **`✦ AI Assistant`** (`Ctrl+J` / `⌘J`) with confirm-before-write plans, switch **Light / Dark / System** themes, and jump anywhere with `Ctrl+K` (`⌘K`). |
 
-## Visual workstation
+## Visual workstation walkthrough
 
-![Research Hub Literature Reading Desk in Light Mode showing the dark AI-IDE sidebar, Reader / Master table / Matrix view switcher, scoped labels, Quick Cite bar, screening status, and honest coverage limits on offline review-demo data.](docs/images/workspace-ui.en.png)
+> *Tip: Every screenshot below is rendered at full width — click any image to inspect full `2880×1800` UI details.*
 
-| Overview + Blind-Spot Radar | Dark Reading Desk + Quick Cite |
-|---|---|
-| ![Light Mode Overview showing the 4-stage pipeline stepper, publication year distribution, coverage triage donut, and 4-quadrant Evidence Risk and Blind-Spot Radar.](docs/images/showcase-overview-radar.en.png) | ![Dark Mode Literature Reading Desk showing deep-slate surfaces, reading scope breakdown, scoped labels, saved summary, and 1-click APA, BibTeX, citekey, and RIS actions.](docs/images/showcase-dark-desk.en.png) |
-| Spot abstract-only grounding, single-source fragility, and uncited included papers at a glance. | Inspect reading depth, filter by scoped `#` labels, and copy APA or BibTeX in one click. |
-| **Literature × Theme & Evidence Matrix** | **Settings Center + Sync Hub** |
-| ![Dark Mode Literature Synthesis Matrix cross-tabulating papers against reading scope, screening triage, evidence citation counts, and scoped theme label columns.](docs/images/showcase-dark-matrix.en.png) | ![Settings Center showing Connections and Sync, live status LEDs, HD Obsidian, Zotero, and NotebookLM cards, local bundle receipts, and Overleaf BibTeX, EndNote RIS, Quarto CSL-JSON, and APA 7th exports.](docs/images/showcase-settings-sync.en.png) |
-| Cross-tabulate cohort papers against scope, citations, and top theme tags to expose synthesis gaps. | Manage encrypted keys, themes, live status LEDs, NotebookLM / Zotero / Obsidian sync, and standard exports. |
+[![Research Hub Literature Reading Desk in Light Mode showing the dark AI-IDE sidebar, Reader / Master table / Matrix view switcher, scoped labels, Quick Cite bar, screening status, and honest coverage limits on offline review-demo data.](docs/images/workspace-ui.en.png)](docs/images/workspace-ui.en.png)
+
+### How to use it in 4 steps
+
+- **Navigate faster:** Switch between the **Overview / Literature / Evidence / Design & results / Manuscript / Review & delivery** sidebar or press `Ctrl+K` (`⌘K`) to jump to any paper or setting.
+- **Keep evidence honest:** Every paper badge cleanly separates `Full-text` vs `Abstract-only` vs `Metadata`, and `Include` vs `Exclude` screening decisions.
+
+### Step 1 — Check project health & blind spots (Overview + Radar)
+
+[![Light Mode Overview showing the 4-stage pipeline stepper, publication year distribution, coverage triage donut, and 4-quadrant Evidence Risk and Blind-Spot Radar.](docs/images/showcase-overview-radar.en.png)](docs/images/showcase-overview-radar.en.png)
+
+- Track project progress on the 4-stage pipeline stepper, publication year bars, and reading-scope donut chart.
+- Inspect the **Evidence Blind-Spot Radar** to catch claims backed only by abstracts, single-source fragility, or included papers still uncited in your draft.
+
+### Step 2 — Read, filter `#` tags, and cite in one click (Literature Desk)
+
+[![Dark Mode Literature Reading Desk showing deep-slate surfaces, reading scope breakdown, scoped labels, saved summary, and 1-click APA, BibTeX, citekey, and RIS actions.](docs/images/showcase-dark-desk.en.png)](docs/images/showcase-dark-desk.en.png)
+
+- Switch top tabs between **Reader**, **Master table** (`Markdown` / `CSV`), and **Matrix** (`Dark` / `Light` / `System` themes), and filter sources by `#domain:*`, `#method:*`, or `#risk:*` chips.
+- Copy formatted **APA**, **BibTeX**, citekeys, or **RIS** in one click, or open **`✦ AI Assistant`** (`Ctrl+J` / `⌘J`) to propose bounded curations with confirm-before-write approval.
+
+<details open>
+<summary><strong>Step 3 & Step 4 — Cross-tabulate the Literature Matrix & sync Zotero / Obsidian / NotebookLM</strong></summary>
+
+### Step 3 — Spot synthesis gaps across themes (Literature Matrix)
+
+[![Dark Mode Literature Synthesis Matrix cross-tabulating papers against reading scope, screening triage, evidence citation counts, and scoped theme label columns.](docs/images/showcase-dark-matrix.en.png)](docs/images/showcase-dark-matrix.en.png)
+
+- Cross-tabulate cohort papers against reading depth, screening status, evidence citation counts, and top `#` theme columns to expose missing synthesis cells.
+
+### Step 4 — Connect & sync external tools (Settings Center + Sync Hub)
+
+[![Settings Center showing Connections and Sync, live status LEDs, HD Obsidian, Zotero, and NotebookLM cards, local bundle receipts, and Overleaf BibTeX, EndNote RIS, Quarto CSL-JSON, and APA 7th exports.](docs/images/showcase-settings-sync.en.png)](docs/images/showcase-settings-sync.en.png)
+
+- Check live status LEDs, store encrypted API keys, preview **Zotero** Dry-Run diffs, export **Obsidian** `.md + .base` views, or upload **NotebookLM** source packs alongside `.bib` / `.ris` / `CSL-JSON` / `APA 7th` exports.
+
+</details>
 
 ## Choose your starting path
 

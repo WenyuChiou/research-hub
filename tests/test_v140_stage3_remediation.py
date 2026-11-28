@@ -966,6 +966,48 @@ def test_mcp_rejects_nested_yaml_and_context_audit_catches_from_gap_status_skew_
     assert recorded["ok"] is True
     assert recorded["state"]["pending_external_action"] is None
 
+    # Human stop decisions (cancel / decline) must remain possible even when brief was edited/deleted
+    from research_hub.workflow_runtime import decide_workflow
+
+    ext_doc_pending = yaml.safe_load(ext_state.read_text(encoding="utf-8"))
+    action_hash = "d" * 64
+    ext_doc_pending["status"] = "waiting_for_human"
+    ext_doc_pending["pending_action"] = {
+        "action_id": "run-pilot",
+        "action_hash": action_hash,
+        "gate": "experiment_authorization",
+        "tool": "executor",
+        "mode": "write",
+        "scope": ["scripts/run.py"],
+        "input_hashes": [],
+        "parameters_hash": "e" * 64,
+        "resource_bounds": {},
+        "retry_count": 0,
+        "max_retries": 1,
+        "validation_contract": "Run bounded pilot",
+    }
+    ext_state.write_text(yaml.safe_dump(ext_doc_pending, sort_keys=False), encoding="utf-8")
+    ext_brief.unlink()
+    cancelled = decide_workflow(
+        ext_state,
+        outcome="cancel",
+        actor="human:advisor",
+        rationale="Stop after brief deleted",
+        action_hash=action_hash,
+    )
+    assert cancelled["state"]["status"] == "cancelled"
+    assert validate_workflow(ext_state)["ok"] is True
+
+    # Directory in source: must report missing gracefully rather than crashing
+    dir_source_brief = ext_proj / ".research" / "dir_brief.md"
+    dir_source_brief.write_text(
+        "---\nproject: P\nstage: design\nstatus: reviewed\nsource: .#G1\nplaceholder_segments: []\n---\n\n"
+        "## 1. Research question\n\n**Sharpened RQ**:\nSolid RQ\n\n",
+        encoding="utf-8",
+    )
+    dir_res = check_design_brief_readiness(dir_source_brief, dossier_gaps_path=ext_proj / ".research" / "missing.gaps.yml")
+    assert any("is missing" in w for w in dir_res["advisory_warnings"])
+
 
 def test_malformed_yaml_errors_are_redacted_and_contribution_typing_permits_reframing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]

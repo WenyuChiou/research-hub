@@ -21,17 +21,47 @@
 | **免帳號核心 ＋ 三端同步** | 30 秒離線啟動（`research-hub open --demo`）；按需一鍵同步 **Zotero** Collection、匯出 **Obsidian** `.md + .base`、上傳 **NotebookLM**，並輸出 `.bib`／`.ris`／`CSL-JSON`／`APA 7th`。 |
 | **互動 AI 助理與人機工學** | 右上角 **`✦ AI 助理`**（`Ctrl+J`／`⌘J`）採「先提案、後確認」寫入，搭配 **淺色／深色／跟隨系統** 主題與 `Ctrl+K`（`⌘K`）命令面板。 |
 
-## 視覺化工作台總覽
+## 視覺化工作台導覽（全寬大圖 ＋ 操作步驟）
 
-![Research Hub 淺色模式文獻閱讀工作台：顯示深色 AI-IDE 側欄、閱讀／總表／矩陣視圖切換、結構化標籤、一鍵引文列、篩選狀態與離線 review-demo 誠實揭露的範圍限制。](docs/images/workspace-ui.zh-TW.png)
+> *提示：下方每張介面圖皆為全寬展示；點擊任意圖片即可檢視原始 `2880×1800` 高畫質細節。*
 
-| 研究總覽 ＋ 證據盲點雷達 | 深色閱讀工作台 ＋ 一鍵引文 |
-|---|---|
-| ![淺色模式研究總覽：顯示四階段研究進度條、出版年份分佈直方圖、閱讀範圍與篩選圓環圖，以及四象限證據風險與研究盲點雷達。](docs/images/showcase-overview-radar.zh-TW.png) | ![深色模式文獻閱讀工作台：顯示深色岩灰介面、閱讀覆蓋比例條、結構化標籤、已保存摘要與一鍵複製 APA、BibTeX、citekey 及下載 RIS 按鈕。](docs/images/showcase-dark-desk.zh-TW.png) |
-| 一眼辨識僅摘要支撐、單一文獻依賴與已納入卻未引用的盲點。 | 檢視閱讀深度、篩選 `#` 結構化標籤，一鍵複製 APA 或 BibTeX 引文。 |
-| **文獻 × 主題與證據交叉矩陣** | **分類設定中心 ＋ 同步中樞** |
-| ![深色模式文獻交叉矩陣：將專案文獻與閱讀範圍、篩選狀態、證據引用數及結構化主題標籤欄位進行二維交叉比對。](docs/images/showcase-dark-matrix.zh-TW.png) | ![分類設定中心與同步中樞：顯示連線與同步分頁、即時狀態指示燈、高解析度 Obsidian、Zotero 與 NotebookLM 標誌、本機封裝收據及四種標準書目匯出。](docs/images/showcase-settings-sync.zh-TW.png) |
-| 將書目對照閱讀範圍、引用次數與高頻標籤，快速定位研究空白。 | 統一管理加密金鑰、主題切換、即時狀態燈號與 NotebookLM／Zotero／Obsidian 同步。 |
+[![Research Hub 淺色模式文獻閱讀工作台：顯示深色 AI-IDE 側欄、閱讀／總表／矩陣視圖切換、結構化標籤、一鍵引文列、篩選狀態與離線 review-demo 誠實揭露的範圍限制。](docs/images/workspace-ui.zh-TW.png)](docs/images/workspace-ui.zh-TW.png)
+
+### 四步驟上手工作流程
+
+- **快速切換視圖：** 透過左側 **研究總覽／文獻／證據／設計與結果／論文／審閱與交付** 分頁或按 `Ctrl+K`（`⌘K`）跳至任意論文或設定項目。
+- **誠實標記閱讀深度：** 每篇文獻皆明確區分 `全文`、`僅摘要`、`僅書目`，以及 `納入`、`排除` 的人工篩選決定。
+
+### 步驟 1 — 掌握研究進度與證據盲點（研究總覽 ＋ 盲點雷達）
+
+[![淺色模式研究總覽：顯示四階段研究進度條、出版年份分佈直方圖、閱讀範圍與篩選圓環圖，以及四象限證據風險與研究盲點雷達。](docs/images/showcase-overview-radar.zh-TW.png)](docs/images/showcase-overview-radar.zh-TW.png)
+
+- 透過四階段進度條、年份分佈長條圖與閱讀覆蓋率圓環，即時掌握文獻收錄與整理狀況。
+- 檢視**證據盲點雷達**，一眼揪出僅由摘要支撐、單一來源脆弱度過高，或已納入卻尚未在論文中引用的項目。
+
+### 步驟 2 — 篩選 `#` 標籤、核對摘要與一鍵引用（閱讀工作台）
+
+[![深色模式文獻閱讀工作台：顯示深色岩灰介面、閱讀覆蓋比例條、結構化標籤、已保存摘要與一鍵複製 APA、BibTeX、citekey 及下載 RIS 按鈕。](docs/images/showcase-dark-desk.zh-TW.png)](docs/images/showcase-dark-desk.zh-TW.png)
+
+- 自由切換 **閱讀／總表／矩陣**（支援 **淺色／深色／跟隨系統** 主題），並以 `#domain:*`、`#method:*`、`#risk:*` 標籤即時篩選書目。
+- 一鍵複製 **APA**、**BibTeX**、citekey 或匯出 **RIS**，或按 `Ctrl+J`（`⌘J`）喚出 **`✦ AI 助理`** 提出「先提案、後確認」的整理操作。
+
+<details open>
+<summary><strong>步驟 3 與 步驟 4 — 二維交叉比對文獻矩陣 ＆ 連接 Zotero／Obsidian／NotebookLM 同步</strong></summary>
+
+### 步驟 3 — 比對主題與研究空白（文獻 × 主題與證據交叉矩陣）
+
+[![深色模式文獻交叉矩陣：將專案文獻與閱讀範圍、篩選狀態、證據引用數及結構化主題標籤欄位進行二維交叉比對。](docs/images/showcase-dark-matrix.zh-TW.png)](docs/images/showcase-dark-matrix.zh-TW.png)
+
+- 將書目與閱讀深度、篩選狀態、證據引用數及高頻 `#` 主題標籤交叉並列，快速辨識尚未補強的研究缺口。
+
+### 步驟 4 — 連接並一鍵同步外部工具（分類設定中心 ＋ 同步中樞）
+
+[![分類設定中心與同步中樞：顯示連線與同步分頁、即時狀態指示燈、高解析度 Obsidian、Zotero 與 NotebookLM 標誌、本機封裝收據及四種標準書目匯出。](docs/images/showcase-settings-sync.zh-TW.png)](docs/images/showcase-settings-sync.zh-TW.png)
+
+- 檢視即時狀態燈號、加密保存 API 金鑰、執行 **Zotero** Dry-Run 差異預覽、匯出 **Obsidian** `.md + .base` 筆記或上傳 **NotebookLM** 來源包。
+
+</details>
 
 ## 選擇你的起點
 
