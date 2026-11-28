@@ -45,13 +45,16 @@ def _search(
     adversarial: bool = False,
     max_variants: int = 5,
     screen: bool = False,
+    include_ingested: bool = False,
 ) -> int:
     cfg = get_config()
     index = DedupIndex.load(cfg.research_hub_dir / "dedup_index.json")
 
     if adversarial:
         from research_hub.search import adversarial_search as _adversarial_search
+        from research_hub.search.fallback import consume_last_search_pre_limit_count
 
+        consume_last_search_pre_limit_count()
         results, recall = _adversarial_search(
             query,
             limit=limit,
@@ -66,6 +69,10 @@ def _search(
             rank_by=rank_by,
             backend_trace=backend_trace,
         )
+        pre_limit_adversarial = consume_last_search_pre_limit_count()
+        pre_limit_total = (
+            pre_limit_adversarial if pre_limit_adversarial is not None else recall.total_unique
+        )
         print(
             f"[recall] {recall.queries_run} query phrasings attempted -> "
             f"{recall.total_unique} unique returned papers; "
@@ -76,7 +83,9 @@ def _search(
         )
     else:
         from research_hub.search import search_papers as _search_papers
+        from research_hub.search.fallback import consume_last_search_pre_limit_count
 
+        consume_last_search_pre_limit_count()
         results = _search_papers(
             query,
             limit=limit,
@@ -90,15 +99,25 @@ def _search(
             rank_by=rank_by,
             backend_trace=backend_trace,
         )
+        pre_limit_total = consume_last_search_pre_limit_count()
     from research_hub.dedup import normalize_doi
 
     ingested = {normalize_doi(doi) for doi in index.doi_to_hits.keys() if doi}
-    results = [r for r in results if normalize_doi(r.doi) not in ingested]
+    returned_after_limit = len(results)
+    retrieved_total = pre_limit_total if pre_limit_total is not None else returned_after_limit
+
+    def _is_ingested(result) -> bool:
+        return bool(result.doi and normalize_doi(result.doi) in ingested)
+
+    retained_results = results if (screen or include_ingested) else [r for r in results if not _is_ingested(r)]
+    already_in_library_flags = [_is_ingested(r) for r in retained_results]
+    already_in_library_count = sum(1 for flag in already_in_library_flags if flag)
+    excluded_count = returned_after_limit - len(retained_results)
+    results = retained_results
 
     # --screen: fit-check BM25 relevance gate. Tags each result, never
     # drops one (recall-preserving — gap-to-topic Gate 1 audits on the
-    # full retrieved count). Orthogonal to --rank-by (ordering is left
-    # untouched; screening only annotates).
+    # full retrieved count, including already_in_library matches). Orthogonal to --rank-by.
     verdicts: list[dict] | None = None
     screening_summary: dict | None = None
     if screen:
@@ -108,12 +127,18 @@ def _search(
         kept_n = sum(1 for v in verdicts if v["kept"])
         screening_summary = {
             "retrieved": len(results),
+            "retrieved_total": retrieved_total,
+            "returned_after_limit": returned_after_limit,
+            "already_in_library": already_in_library_count,
+            "assessed": len(results),
+            "excluded": excluded_count,
             "kept": kept_n,
             "screened_out": len(results) - kept_n,
             "tier": (verdicts[0]["tier"] if verdicts else ""),
         }
         print(
-            f"[screen] {screening_summary['retrieved']} retrieved -> "
+            f"[screen] {screening_summary['retrieved']} retrieved "
+            f"({already_in_library_count} already_in_library) -> "
             f"{screening_summary['kept']} kept, "
             f"{screening_summary['screened_out']} screened out "
             f"(gate tier: {screening_summary['tier'] or 'n/a'})",
@@ -126,8 +151,9 @@ def _search(
     if emit_json:
         if screen and verdicts is not None:
             screened_results = []
-            for result, verdict in zip(results, verdicts):
+            for result, verdict, in_lib in zip(results, verdicts, already_in_library_flags):
                 row = asdict(result)
+                row["already_in_library"] = in_lib
                 row["relevance"] = {
                     "score": verdict["score"],
                     "kept": verdict["kept"],
@@ -140,6 +166,13 @@ def _search(
                 indent=2,
                 ensure_ascii=False,
             ))
+        elif include_ingested:
+            rows = []
+            for result, in_lib in zip(results, already_in_library_flags):
+                row = asdict(result)
+                row["already_in_library"] = in_lib
+                rows.append(row)
+            print(json.dumps(rows, indent=2, ensure_ascii=False))
         else:
             print(json.dumps([asdict(r) for r in results], indent=2, ensure_ascii=False))
         return 0

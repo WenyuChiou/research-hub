@@ -191,6 +191,16 @@ def retain_output(workspace, task: dict, cwd: Path) -> tuple[str, str, str]:
     return tuple(values)
 
 
+def _load_skill_material(adapter, skill: str) -> dict[str, str]:
+    if skill in {"academic-writing-skills", "paper-review"}:
+        return adapter.instructions(skill)
+    skill_root = Path(__file__).resolve().parents[1] / "skills_data" / skill
+    skill_md = skill_root / "SKILL.md"
+    if not skill_md.is_file():
+        raise WorkspaceError(f"Missing bundled skill instructions for {skill}", "executor_unavailable")
+    return {f"skills/{skill}/SKILL.md": skill_md.read_text(encoding="utf-8")}
+
+
 def run_codex(workspace, task: dict, adapter, *, timeout: int = 300, cancelled=lambda: False) -> dict:
     capability = codex_capability()
     if capability["status"] != "available":
@@ -207,7 +217,7 @@ def run_codex(workspace, task: dict, adapter, *, timeout: int = 300, cancelled=l
             "Produce natural-language prose with source locators, limitations, uncertainty and proposed edits. "
             "Do not claim a citation supports a statement you cannot verify from the supplied evidence. "
             "Do not output a JSON schema or mark your work human-approved. Binary files are NOT visible.\n\n"
-            + encoded({"skill_material": adapter.instructions(task["request"]["skill"]),
+            + encoded({"skill_material": _load_skill_material(adapter, task["request"]["skill"]),
                        "task": task["request"], "untrusted_excerpts": input_excerpts(workspace, task)})
         )
     if task["operation"] == "paper-abstract-draft":

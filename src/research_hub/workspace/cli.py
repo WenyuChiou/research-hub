@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 
-from .core import WorkspaceError
+from .core import SUPPORTED_ARCHETYPES, WorkspaceError
 from .service import WorkspaceService, call_workspace
 from .tasks import _LOCAL_HUMAN
 
@@ -38,7 +38,7 @@ def add_workspace_parsers(subparsers):
             if resource == "project" and operation == "create":
                 parser.add_argument("id")
                 parser.add_argument("--title", required=True)
-                parser.add_argument("--archetype", choices=["empirical", "review"], default="empirical")
+                parser.add_argument("--archetype", choices=list(SUPPORTED_ARCHETYPES), default="empirical")
                 parser.add_argument("--goal", default="")
             if resource == "project" and operation in {"discovery-check", "discovery-save"}:
                 parser.add_argument("--path", required=True, help="Explicit native observations JSON inside root")

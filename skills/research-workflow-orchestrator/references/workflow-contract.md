@@ -89,7 +89,12 @@ attempt-history ledger, a write-ahead `pending_external_action`, recovery
 status, external-write completion ledger, and migration history.
 
 - Persist an external action before invoking its adapter. A completed action
-  hash is never prepared twice.
+  hash is never prepared twice, and terminal workflows (`completed`,
+  `cancelled`, `declined`) cannot prepare new pending external actions.
+- Downstream stages (`execute`, `write`, `release`) require at least one prior
+  post-design artifact (any canonical `design_brief.md` alone is excluded),
+  action, decision, or evidence packet record in `validate`, and any referenced
+  `design_brief.md` on disk must also pass readiness and SHA-256 checks.
 - A crash with `pending_external_action` does not trigger an automatic retry;
   resume reports `reconcile_required`.
 - `declined`, `cancelled`, and `completed` are terminal. Only `completed`

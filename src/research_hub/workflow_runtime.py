@@ -71,7 +71,21 @@ def _load_schema(version: str) -> dict[str, Any]:
         raise WorkflowContractError(f"cannot load workflow schema {version}: {exc}") from exc
 
 
-def validate_state_document(document: dict[str, Any]) -> list[dict[str, str]]:
+def _is_design_brief_path(raw_path: str) -> bool:
+    normalized = raw_path.replace("\\", "/").strip()
+    if not normalized:
+        return False
+    return Path(normalized).name.lower() == "design_brief.md"
+
+
+_POST_DESIGN_ARTIFACT_STAGES = frozenset({"execute", "write", "release"})
+
+
+def validate_state_document(
+    document: dict[str, Any],
+    *,
+    state_path: str | Path | None = None,
+) -> list[dict[str, str]]:
     """Return stable validation findings for a v1.0 or v1.1 document."""
 
     if not isinstance(document, dict):
@@ -110,6 +124,111 @@ def validate_state_document(document: dict[str, Any]) -> list[dict[str, str]]:
             f"[{part}]" if isinstance(part, int) else f".{part}" for part in error.path
         )
         findings.append({"path": path, "message": error.message})
+    if not findings and document.get("current_stage") in {"execute", "write", "release"}:
+        decisions = document.get("decisions") or []
+        actions = document.get("actions") or []
+        evidence_refs = document.get("evidence_packet_refs") or []
+        artifacts = document.get("artifacts") or []
+        post_design_artifacts = [
+            a
+            for a in artifacts
+            if isinstance(a, dict)
+            and not _is_design_brief_path(str(a.get("path") or ""))
+            and str(a.get("stage") or "").strip().lower() in _POST_DESIGN_ARTIFACT_STAGES
+        ]
+        has_grounding = bool(decisions or actions or evidence_refs or post_design_artifacts)
+        if not has_grounding:
+            findings.append(
+                {
+                    "path": "$.current_stage",
+                    "message": (
+                        f"stage '{document['current_stage']}' cannot rely solely on design_brief.md; "
+                        "record a human decision, action, evidence packet, or post-design artifact"
+                    ),
+                }
+            )
+        for idx, artifact in enumerate(artifacts):
+            if not isinstance(artifact, dict):
+                continue
+            rel_path = str(artifact.get("path") or "").strip()
+            if not _is_design_brief_path(rel_path):
+                continue
+            rel_obj = Path(rel_path)
+            if rel_obj.is_absolute() or ".." in rel_obj.parts:
+                findings.append(
+                    {
+                        "path": f"$.artifacts[{idx}].path",
+                        "message": "referenced design_brief.md path must stay inside the workflow project root",
+                    }
+                )
+        if state_path is not None:
+            from research_hub.design_brief import check_design_brief_readiness
+
+            resolved_state = Path(state_path).expanduser().resolve()
+            if resolved_state.parent.name == ".research":
+                project_root = resolved_state.parent.parent
+            elif (
+                resolved_state.parent.parent.name == "projects"
+                and resolved_state.parent.parent.parent.name == ".research"
+            ):
+                project_root = resolved_state.parent.parent.parent.parent
+            else:
+                project_root = resolved_state.parent
+            resolved_root = project_root.resolve()
+            configured_wf_root = os.environ.get("RESEARCH_HUB_WORKFLOW_ROOT")
+            trusted_wf_root = (
+                Path(configured_wf_root).expanduser().resolve()
+                if configured_wf_root
+                else None
+            )
+            for idx, artifact in enumerate(artifacts):
+                if not isinstance(artifact, dict):
+                    continue
+                rel_path = str(artifact.get("path") or "").strip()
+                if not _is_design_brief_path(rel_path):
+                    continue
+                rel_obj = Path(rel_path)
+                if rel_obj.is_absolute() or ".." in rel_obj.parts:
+                    continue
+                candidate_brief = (resolved_root / rel_obj).resolve()
+                if not candidate_brief.is_relative_to(resolved_root) or (
+                    trusted_wf_root is not None
+                    and not candidate_brief.is_relative_to(trusted_wf_root)
+                ):
+                    findings.append(
+                        {
+                            "path": f"$.artifacts[{idx}].path",
+                            "message": "referenced design_brief.md escapes allowed workflow root",
+                        }
+                    )
+                    continue
+                if not candidate_brief.exists():
+                    findings.append(
+                        {
+                            "path": f"$.artifacts[{idx}]",
+                            "message": f"referenced design_brief.md is missing on disk: {rel_path}",
+                        }
+                    )
+                    continue
+                readiness = check_design_brief_readiness(candidate_brief)
+                if not readiness["ready_for_downstream"]:
+                    findings.append(
+                        {
+                            "path": f"$.artifacts[{idx}]",
+                            "message": (
+                                "referenced design_brief.md is not ready for downstream "
+                                f"execution ({'; '.join(readiness['blocking_reasons'])})"
+                            ),
+                        }
+                    )
+                recorded_sha = str(artifact.get("sha256") or "").strip().lower()
+                if recorded_sha and readiness["sha256"] and recorded_sha != readiness["sha256"]:
+                    findings.append(
+                        {
+                            "path": f"$.artifacts[{idx}].sha256",
+                            "message": "referenced design_brief.md sha256 does not match disk contents",
+                        }
+                    )
     return findings
 
 
@@ -226,8 +345,8 @@ def _normalize_legacy_hash_fields(document: dict[str, Any]) -> None:
         artifact["sha256"] = _lower_hash(artifact.get("sha256"))
 
 
-def _require_valid(document: dict[str, Any]) -> None:
-    findings = validate_state_document(document)
+def _require_valid(document: dict[str, Any], *, state_path: str | Path | None = None) -> None:
+    findings = validate_state_document(document, state_path=state_path)
     if findings:
         first = findings[0]
         raise WorkflowContractError(f"invalid workflow state at {first['path']}: {first['message']}")
@@ -242,7 +361,12 @@ def initialize_workflow(
     checkpoint_ref: str | Path | None = None,
 ) -> dict[str, Any]:
     root = Path(project_root).expanduser().resolve()
-    destination = Path(state_path).expanduser().resolve() if state_path else root / DEFAULT_STATE_PATH
+    raw_state_path = str(state_path).strip() if state_path is not None else ""
+    destination = (
+        Path(raw_state_path).expanduser() if raw_state_path else (root / DEFAULT_STATE_PATH)
+    ).resolve()
+    if not raw_state_path and not destination.is_relative_to(root):
+        raise WorkflowContractError("default workflow state path escapes project_root")
     with file_lock(destination):
         if destination.exists():
             raise WorkflowContractError(f"workflow state already exists: {destination}")
@@ -278,7 +402,7 @@ def initialize_workflow(
 
 def workflow_status(path: str | Path) -> dict[str, Any]:
     document = load_state(path)
-    findings = validate_state_document(document)
+    findings = validate_state_document(document, state_path=path)
     return {
         "ok": not findings,
         "state_path": str(Path(path).expanduser().resolve()),
@@ -296,7 +420,7 @@ def workflow_status(path: str | Path) -> dict[str, Any]:
 
 def validate_workflow(path: str | Path) -> dict[str, Any]:
     document = load_state(path)
-    findings = validate_state_document(document)
+    findings = validate_state_document(document, state_path=path)
     return {
         "ok": not findings,
         "state_path": str(Path(path).expanduser().resolve()),
@@ -317,7 +441,7 @@ def decide_workflow(
     destination = Path(path).expanduser().resolve()
     with file_lock(destination):
         document = load_state(destination)
-        _require_valid(document)
+        _require_valid(document, state_path=destination)
         if document["schema_version"] != CURRENT_SCHEMA_VERSION:
             raise WorkflowContractError("migrate workflow state to 1.1 before recording decisions")
         if document["status"] in TERMINAL_STATUSES:
@@ -383,7 +507,7 @@ def decide_workflow(
                 pending_external_action=None,
             )
         document["updated_at"] = _now()
-        _require_valid(document)
+        _require_valid(document, state_path=destination)
         _atomic_write_yaml(destination, document)
         return {"ok": outcome == "accept", "decision": decision, "state": document}
 
@@ -434,7 +558,7 @@ def resume_workflow(path: str | Path) -> dict[str, Any]:
     destination = Path(path).expanduser().resolve()
     with file_lock(destination):
         document = load_state(destination)
-        _require_valid(document)
+        _require_valid(document, state_path=destination)
         if document["schema_version"] != CURRENT_SCHEMA_VERSION:
             raise WorkflowContractError("migrate workflow state to 1.1 before resuming")
         if document["status"] in TERMINAL_STATUSES:
@@ -504,18 +628,20 @@ def resume_workflow(path: str | Path) -> dict[str, Any]:
             _atomic_write_yaml(destination, document)
             return {"ok": False, "resumed": False, "reason": "retry_exhausted", "state": document}
         document.update(status="running", blocker=None, recovery_status="clean", updated_at=_now())
-        _require_valid(document)
+        _require_valid(document, state_path=destination)
         _atomic_write_yaml(destination, document)
         return {"ok": True, "resumed": True, "policy_decision": policy_decision, "state": document}
 
 
-def migrate_document(document: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def migrate_document(
+    document: dict[str, Any], *, state_path: str | Path | None = None
+) -> tuple[dict[str, Any], list[str]]:
     version = str(document.get("schema_version", ""))
     if version == CURRENT_SCHEMA_VERSION:
         return deepcopy(document), []
     if version != "1.0":
         raise WorkflowContractError(f"unsupported workflow schema version: {version}")
-    _require_valid(document)
+    _require_valid(document, state_path=state_path)
     migrated = deepcopy(document)
     now = _now()
     migrated["schema_version"] = CURRENT_SCHEMA_VERSION
@@ -544,7 +670,7 @@ def migrate_document(document: dict[str, Any]) -> tuple[dict[str, Any], list[str
         decision.setdefault("rationale", decision.pop("summary", "Migrated v1.0 decision"))
         decision.setdefault("authorization_source", "legacy_migration")
     migrated["updated_at"] = now
-    _require_valid(migrated)
+    _require_valid(migrated, state_path=state_path)
     return migrated, ["schema_version: 1.0 -> 1.1", "added recovery, policy, trace, and migration fields"]
 
 
@@ -552,7 +678,7 @@ def migrate_workflow(path: str | Path, *, apply: bool = False) -> dict[str, Any]
     destination = Path(path).expanduser().resolve()
     with file_lock(destination) if apply else nullcontext():
         original = load_state(destination)
-        migrated, changes = migrate_document(original)
+        migrated, changes = migrate_document(original, state_path=destination)
         report: dict[str, Any] = {
             "ok": True,
             "applied": False,
@@ -585,9 +711,13 @@ def prepare_external_action(path: str | Path, action: dict[str, Any]) -> dict[st
     destination = Path(path).expanduser().resolve()
     with file_lock(destination):
         document = load_state(destination)
-        _require_valid(document)
+        _require_valid(document, state_path=destination)
         if document["schema_version"] != CURRENT_SCHEMA_VERSION:
             raise WorkflowContractError("migrate workflow state before external action preparation")
+        if document["status"] in TERMINAL_STATUSES:
+            raise WorkflowContractError(
+                f"cannot prepare an external action for terminal workflow: {document['status']}"
+            )
         if document.get("pending_external_action") is not None:
             raise WorkflowContractError("an unresolved external action must be reconciled before preparing another")
         action_hash = action.get("action_hash") or _action_hash(action)
@@ -601,6 +731,7 @@ def prepare_external_action(path: str | Path, action: dict[str, Any]) -> dict[st
             recovery_status="pending_external_action",
             updated_at=_now(),
         )
+        _require_valid(document, state_path=destination)
         _atomic_write_yaml(destination, document)
     return {"ok": True, "action_hash": action_hash, "state": document}
 
@@ -609,7 +740,7 @@ def record_external_result(path: str | Path, *, action_hash: str, result_ref: st
     destination = Path(path).expanduser().resolve()
     with file_lock(destination):
         document = load_state(destination)
-        _require_valid(document)
+        _require_valid(document, state_path=destination)
         pending = document.get("pending_external_action")
         if not isinstance(pending, dict) or pending.get("action_hash") != action_hash:
             raise WorkflowContractError("external result does not match the pending action")
@@ -621,6 +752,6 @@ def record_external_result(path: str | Path, *, action_hash: str, result_ref: st
             recovery_status="clean",
             updated_at=_now(),
         )
-        _require_valid(document)
+        _require_valid(document, state_path=destination)
         _atomic_write_yaml(destination, document)
     return {"ok": True, "duplicate_prevented": True, "state": document}

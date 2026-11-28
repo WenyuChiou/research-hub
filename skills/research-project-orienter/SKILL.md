@@ -37,11 +37,12 @@ Not for:
 Read in this order:
 
 1. `.research/project_manifest.yml` — top-level orientation. **Required.**
-2. `.research/experiment_matrix.yml` — experiment status. Read if present.
-3. `.research/data_dictionary.yml` — datasets. Read if present.
-4. `.research/decisions.md` — recent ADRs. Read last 5 if present.
-5. `.research/open_questions.md` — known unknowns. Read all.
-6. `.research/run_log.md` — last 3 entries for context.
+2. `.research/design_brief.md` — read frontmatter (`status`, `source`, `placeholder_segments`) + §1 (Sharpened RQ and explicit nonclaims) if present. Report when `status` is still `draft`, when `placeholder_segments` is non-empty, or when `design_brief.md` was updated more recently than `project_manifest.yml` (or differs from `provenance.brief_sha256`).
+3. `.research/experiment_matrix.yml` — experiment status. Read if present.
+4. `.research/data_dictionary.yml` — datasets. Read if present.
+5. `.research/decisions.md` — recent ADRs. Read last 5 if present.
+6. `.research/open_questions.md` — known unknowns. Read all.
+7. `.research/run_log.md` — last 3 entries for context. Also check mtimes against `.research/workspace.sqlite3` and `.research/literature_matrix.md` if present; flag potential staleness when SQLite curation/screening changed after the latest manifest or matrix update.
 
 Do **not** read source code, data files, or PDFs unless the manifest
 points you at a specific path AND the user's question requires it.

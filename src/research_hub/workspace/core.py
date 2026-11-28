@@ -21,6 +21,17 @@ import tempfile
 import uuid
 
 
+SUPPORTED_ARCHETYPES = (
+    "empirical",
+    "review",
+    "formal",
+    "qualitative",
+    "simulation",
+    "design-science",
+    "mixed",
+)
+
+
 class WorkspaceError(ValueError):
     def __init__(self, message: str, code: str = "invalid_request"):
         super().__init__(message)
@@ -331,8 +342,10 @@ class Workspace:
     def create_project(self, *, id: str, title: str, archetype: str = "empirical", goal: str = "") -> dict:
         if not isinstance(id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", id):
             raise WorkspaceError("Project ID must be 1–63 lowercase letters, digits or hyphens")
-        if not isinstance(title, str) or not title.strip() or archetype not in {"empirical", "review"}:
-            raise WorkspaceError("A title and empirical/review archetype are required")
+        if not isinstance(title, str) or not title.strip() or archetype not in SUPPORTED_ARCHETYPES:
+            raise WorkspaceError(
+                f"A title and supported archetype ({', '.join(SUPPORTED_ARCHETYPES)}) are required"
+            )
         if not isinstance(goal, str):
             raise WorkspaceError("Goal must be text")
         project = {"id": id, "title": title.strip(), "archetype": archetype, "goal": goal, "created_at": now()}

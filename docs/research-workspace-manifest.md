@@ -59,7 +59,7 @@ The same `.paper/` folder is shared with the existing
 | `.research/decisions.md` | shared | humans + skills append | humans + skills read |
 | `.research/open_questions.md` | shared | humans + skills append | humans + skills read |
 | `.research/literature_matrix.md` | research-hub | `literature-triage-matrix` | humans + writing skills |
-| `.research/design_brief.md` | research-hub | `research-design-helper` (v0.68; v0.3.12+ writes Stage 2 provenance to frontmatter) | `research-context-compressor` (v0.3.12+ reads frontmatter + section 1; copies `source` gap-id to manifest `provenance.from_gap`), `research-project-orienter` (cites), humans |
+| `.research/design_brief.md` | research-hub | `research-design-helper` (v0.68; v0.3.12+ writes Stage 2 provenance to frontmatter) | `research-context-compressor` (reads frontmatter + §1; copies `source` gap-id to `provenance.from_gap` plus `provenance.brief_status` and `provenance.brief_sha256`), `research-project-orienter` (reads frontmatter + §1, checks brief readiness/staleness), humans |
 | `.paper/journal_format.md` | `academic-writing-skills` | writing skill | writing skill |
 | `.paper/claims.yml` | research-hub | `paper-memory-builder` | `academic-writing-skills` |
 | `.paper/figures.yml` | research-hub | `paper-memory-builder` | `academic-writing-skills` |

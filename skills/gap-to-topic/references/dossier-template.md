@@ -363,7 +363,8 @@ gaps:
     candidate_version: 1       # optional positive integer; required only for direction-check binding
     name: "<readable candidate name>"
     statement: "<candidate>"
-    type: A | B                 # A = method-limitation | B = unoccupied-application
+    type: A | B | C             # A = method-limitation | B = unoccupied-application | C = conceptual/formal/design-science
+    paradigm: empirical         # optional: empirical | review | formal | qualitative | simulation | design-science | mixed
     open: open                  # open | partially-occupied | occupied | partially-attempted
     open_confidence: medium     # only if open / partially-occupied — high | medium | low
     dead_end_status: genuinely-open    # not-assessed | genuinely-open | none |
@@ -371,7 +372,7 @@ gaps:
     dead_end_evidence: >-       # paper-grounded prose; only when status != not-assessed
       "<one-line evidence pointer with author + year + DOI>"
     contribution_type: problem-solving   # not-assessed | problem-solving |
-                                         # incremental | borderline
+                                         # incremental | reframing | borderline
     borderline_reason: B1       # only if contribution_type == borderline; B1 | B2 | B3
     feasibility: feasible       # not-assessed | feasible | feasible-with-effort | not-feasible
     verdict: go                 # go | conditional-go | no-go; assessment, not user selection
@@ -380,6 +381,7 @@ gaps:
     linked_claim: null          # claims.yml C-id, only if a manuscript draft exists
 open_questions:
   - id: Q1
+    candidate_ids: [G1]         # optional list of candidate IDs; omit when dossier-global
     text: "<question the evidence could not settle>"
 ```
 

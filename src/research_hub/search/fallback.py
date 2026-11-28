@@ -7,6 +7,7 @@ from contextvars import copy_context
 from dataclasses import dataclass
 import logging
 import os
+import threading
 from collections.abc import Iterable, Sequence
 
 from research_hub.search.arxiv_backend import ArxivBackend
@@ -30,6 +31,28 @@ from research_hub.audit import Attempt, audit_call, audited
 
 
 logger = logging.getLogger(__name__)
+_SEARCH_COUNTS = threading.local()
+
+
+def _record_pre_limit_count(
+    count: int | None, keys: set[str] | None = None
+) -> None:
+    _SEARCH_COUNTS.pre_limit_count = count
+    _SEARCH_COUNTS.pre_limit_keys = keys
+
+
+def consume_last_search_pre_limit_count() -> int | None:
+    val = getattr(_SEARCH_COUNTS, "pre_limit_count", None)
+    _SEARCH_COUNTS.pre_limit_count = None
+    _SEARCH_COUNTS.pre_limit_keys = None
+    return val
+
+
+def consume_last_search_pre_limit_keys() -> set[str] | None:
+    val = getattr(_SEARCH_COUNTS, "pre_limit_keys", None)
+    _SEARCH_COUNTS.pre_limit_keys = None
+    _SEARCH_COUNTS.pre_limit_count = None
+    return val
 
 _BACKEND_REGISTRY: dict[str, type[SearchBackend]] = {
     "openalex": OpenAlexBackend,
@@ -237,6 +260,7 @@ def search_papers(
         exclude_terms=tuple(exclude_terms),
         min_confidence=min_confidence,
     )
+    _record_pre_limit_count(len(filtered), {r.dedup_key for r in filtered})
     ranked = rank(filtered, rank_by=rank_by, relevance_query=query)
     return ranked[:limit]
 
@@ -297,7 +321,7 @@ def adversarial_search(
     if per_query_limit is None:
         per_query_limit = max(limit * 3, 30)
 
-    rank_by = search_kwargs.pop("rank_by", "smart")
+    rank_by = search_kwargs.get("rank_by", "smart")
     logger.info(
         "adversarial_search: %d query phrasings (per_query_limit=%d) — "
         "expands discovery without establishing recall",
@@ -305,10 +329,19 @@ def adversarial_search(
         per_query_limit,
     )
     seen: dict[str, SearchResult] = {}
+    pre_limit_keys: set[str] = set()
+    saw_pre_limit = False
     new_per_query: list[int] = []
     for variant in variants:
         before = len(seen)
+        consume_last_search_pre_limit_keys()
         hits = search_papers(variant, limit=per_query_limit, **search_kwargs)
+        variant_keys = consume_last_search_pre_limit_keys()
+        if variant_keys is not None:
+            saw_pre_limit = True
+            pre_limit_keys.update(variant_keys)
+        else:
+            pre_limit_keys.update(r.dedup_key for r in hits)
         for result in hits:
             seen.setdefault(result.dedup_key, result)
         new_per_query.append(len(seen) - before)
@@ -322,6 +355,7 @@ def adversarial_search(
         confidence="unassessed",
     )
     ranked = rank(list(seen.values()), rank_by=rank_by, relevance_query=query)
+    _record_pre_limit_count(len(pre_limit_keys) if saw_pre_limit else len(seen))
     return ranked[:limit], report
 
 

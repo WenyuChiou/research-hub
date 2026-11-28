@@ -149,9 +149,11 @@ types; it does not average them into one verdict.
 
 ## 11. Open questions — with v1 defaults
 
-- **Q1 (third type — `reframing / conceptual`).** v1 default: **two types +
-  borderline** (Wenyu's stated distinction). Revisit after ≥20 real runs if
-  reframing contributions are consistently mis-bucketed.
+- **Q1 (third type — `reframing / conceptual`).** Current contract: supported
+  as an explicit lens (Type C opening / conceptual reframing) alongside
+  `problem-solving`, `incremental`, and `borderline` so theoretical, formal,
+  qualitative, and design-science gaps are not forced into empirical-only
+  problem-solving/incremental labels.
 - **Q2 (A/B × type 2×2 view).** v1 default: **show the 2×2** in the dossier
   §2 layout — it is cheap and helps the researcher see the pattern.
 - **Q3 ("what the field rewards" — venue norms).** v1 default: **out of

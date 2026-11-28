@@ -128,12 +128,20 @@ objective or constraints. For each candidate:
   in the dossier ("The candidates" section). The `G1` / `G2` id is only a
   machine tag for the `.gaps.yml` companion; it must never be the reader's
   primary label.
-- **Classify the opening type**, and write it in plain words in the dossier:
+- **Classify the opening type**, separate from research paradigm (`empirical`,
+  `formal`, `qualitative`, `simulation`, `design-science`, `mixed`), and write
+  it in plain words in the dossier:
   - **Type A — method-limitation opening:** an existing method *cannot* do X
     ("traditional ABM cannot give agent profiles via text").
   - **Type B — unoccupied-application opening:** no equivalent application has been located within the declared search scope
     ("application coverage unresolved for X"). This is an openness hypothesis,
     not a literature-wide absence claim; compare closest work before narrowing it.
+  - **Type C — conceptual / formal / design-science opening:** reframing an
+    implicit construct, theorem/proof obligation, or sociotechnical artifact
+    requirement when neither empirical accuracy nor domain transfer alone
+    captures the contribution (`contribution-typing.md` treats conceptual
+    reframing as an explicitly supported lens alongside problem-solving and
+    incremental).
 
 A multi-gap candidate is decomposed into its constituent gaps; every later
 gate runs per gap.
@@ -145,19 +153,24 @@ look open when it is not. So this gate is **adversarial**:
 
 1. Map every material information need to a distinct search family and record
    planned vs executed status. Use available native tools or, when appropriate,
-   run `research-hub search --adversarial --screen --json` on the gap. It
-   searches several query phrasings, reports observed result counts with
-   recall explicitly `unassessed`, and applies the fit-check BM25 relevance gate.
-   Zero new papers can reflect backend failure, a successful empty response or
-   overlapping top-N results; these counts do not establish saturation. With `--screen --json` the
-   output is an object `{screening_summary, results}`: `results` is the
-   per-paper list (title, DOI / arXiv ID, year, authors, venue, plus a
-   `relevance` field — `score` / `kept` / `tier` / `reason`), and
-   `screening_summary`
-   gives the retrieved / kept / screened-out counts. `--screen` never drops
-   a paper — it tags relevance, so recall stays auditable. If `--adversarial`
-   or `--screen` is unavailable (older CLI), run several query phrasings by
-   hand and record the missing execution evidence and search limits in the dossier.
+   run `research-hub search --adversarial --screen --json` (also supports
+   `--rank-by classic` or `--rank-by dual` when foundational older works must
+   not receive a recency penalty) on the gap. It searches several query
+   phrasings, reports observed result counts with recall explicitly `unassessed`,
+   and applies the fit-check BM25 relevance gate. `--screen` retains
+   already-ingested matches annotated with `already_in_library: true` so existing
+   library counterexamples are never hidden from Gate 1; `screening_summary`
+   exposes `retrieved_total`, `returned_after_limit`, `already_in_library`,
+   `assessed`, and `excluded` counts alongside `retrieved`, `kept`, and
+   `screened_out`. Zero new papers can reflect backend failure, a successful
+   empty response or overlapping top-N results; these counts do not establish saturation.
+   With `--screen --json` the output is an object `{screening_summary, results}`:
+   `results` is the per-paper list (title, DOI / arXiv ID, year, authors, venue,
+   `already_in_library`, plus a `relevance` field — `score` / `kept` / `tier` /
+   `reason`). `--screen` never drops a paper — it tags relevance, so recall stays
+   auditable. If `--adversarial` or `--screen` is unavailable (older CLI), run
+   several query phrasings by hand and record the missing execution evidence and
+   search limits in the dossier.
 2. Screen candidates against the preserved scope. In CLI mode, inspect
    `results` and the relevance gate's `kept`/`reason`; in native mode, record
    actual inclusion/exclusion decisions and reasons without inventing CLI

@@ -3382,14 +3382,35 @@ def _mcp_workflow_aux_path(path: str | None) -> str | None:
     return str(candidate)
 
 
+_MCP_PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
 def _mcp_workflow_state_path(state_path: str, *, project_root: str | None = None) -> str:
-    """Restrict MCP workflow access to a server-controlled project root."""
+    """Restrict MCP workflow access to standalone `.research/` or Workspace project paths."""
     candidate = Path(state_path).expanduser().resolve()
-    if candidate.name not in {"workflow_state.yml", "workflow_state.yaml"} or candidate.parent.name != ".research":
-        raise ValidationError("MCP workflow state must be named workflow_state.yml directly under a .research directory")
+    is_standalone = (
+        candidate.name in {"workflow_state.yml", "workflow_state.yaml"}
+        and candidate.parent.name == ".research"
+    )
+    is_workspace_project = (
+        candidate.name == "workflow_state.yml"
+        and bool(_MCP_PROJECT_ID_RE.fullmatch(candidate.parent.name))
+        and candidate.parent.parent.name == "projects"
+        and candidate.parent.parent.parent.name == ".research"
+    )
+    if not (is_standalone or is_workspace_project):
+        raise ValidationError(
+            "MCP workflow state must be named workflow_state.yml under a .research directory "
+            "or .research/projects/<project_id>/workflow_state.yml"
+        )
     trusted_root = _mcp_workflow_root()
-    if not candidate.is_relative_to(trusted_root):
-        raise ValidationError("MCP workflow state must remain inside RESEARCH_HUB_WORKFLOW_ROOT")
+    implied_project_root = (
+        candidate.parent.parent
+        if is_standalone
+        else candidate.parent.parent.parent.parent
+    )
+    if not candidate.is_relative_to(trusted_root) or not implied_project_root.is_relative_to(trusted_root):
+        raise ValidationError("MCP workflow state and project root must remain inside RESEARCH_HUB_WORKFLOW_ROOT")
     if project_root is not None:
         allowed_root = _mcp_workflow_project_root(project_root) / ".research"
         if not candidate.is_relative_to(allowed_root):
@@ -3404,20 +3425,49 @@ def workflow_initialize(
     state_path: str | None = None,
     policy_path: str | None = None,
     checkpoint_ref: str | None = None,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """Initialize deterministic workflow state 1.1; performs no external writes."""
     try:
         from research_hub.workflow_runtime import initialize_workflow
 
         safe_project_root = _mcp_workflow_project_root(project_root)
-        safe_state_path = (
-            _mcp_workflow_state_path(state_path, project_root=str(safe_project_root))
-            if state_path is not None
-            else None
+        resolved_workflow_id = workflow_id
+        resolved_state_path = state_path
+        if project_id is not None:
+            if not _MCP_PROJECT_ID_RE.fullmatch(project_id):
+                raise ValidationError("project_id must be 1-63 lowercase letters, digits or hyphens")
+            expected_nested = (
+                safe_project_root / ".research" / "projects" / project_id / "workflow_state.yml"
+            ).resolve()
+            if resolved_state_path is None:
+                resolved_state_path = str(expected_nested)
+            elif Path(resolved_state_path).expanduser().resolve().parent != expected_nested.parent:
+                raise ValidationError(
+                    "project_id does not match the project directory in state_path"
+                )
+        if resolved_state_path is None:
+            resolved_state_path = str(safe_project_root / ".research" / "workflow_state.yml")
+        safe_state_path = _mcp_workflow_state_path(
+            resolved_state_path, project_root=str(safe_project_root)
         )
+        if safe_state_path is not None:
+            resolved_candidate = Path(safe_state_path)
+            if (
+                resolved_candidate.parent.parent.name == "projects"
+                and resolved_candidate.parent.parent.parent.name == ".research"
+            ):
+                dir_project_id = resolved_candidate.parent.name
+                expected_wf_id = f"workspace-{dir_project_id}"
+                if resolved_workflow_id is None:
+                    resolved_workflow_id = expected_wf_id
+                elif resolved_workflow_id != expected_wf_id:
+                    raise ValidationError(
+                        f"workspace project workflow_id must be {expected_wf_id!r} for {dir_project_id!r}"
+                    )
         return initialize_workflow(
             safe_project_root,
-            workflow_id=workflow_id,
+            workflow_id=resolved_workflow_id,
             state_path=safe_state_path,
             policy_path=_mcp_workflow_aux_path(policy_path),
             checkpoint_ref=_mcp_workflow_aux_path(checkpoint_ref),
