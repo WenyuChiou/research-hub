@@ -967,6 +967,48 @@ def test_mcp_rejects_nested_yaml_and_context_audit_catches_from_gap_status_skew_
     assert recorded["state"]["pending_external_action"] is None
 
 
+def test_malformed_yaml_errors_are_redacted_and_contribution_typing_permits_reframing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = "PRIVATE_SENTINEL_DO_NOT_LEAK"
+    secret_tag = "private_sentinel_tag"
+    bad_yaml = f"project_name: {secret}\nkey: !{secret_tag} [unclosed\n"
+    research = tmp_path / "redact" / ".research"
+    research.mkdir(parents=True)
+    for name in (
+        "project_manifest.yml",
+        "experiment_matrix.yml",
+        "data_dictionary.yml",
+        "topic_dossier.gaps.yml",
+    ):
+        (research / name).write_text(bad_yaml, encoding="utf-8")
+    bad_brief = research / "design_brief.md"
+    bad_brief.write_text(f"---\n{bad_yaml}---\n\n## 1. Research question\n", encoding="utf-8")
+
+    readiness = check_design_brief_readiness(bad_brief, dossier_gaps_path=research / "topic_dossier.gaps.yml")
+    assert readiness["ready_for_downstream"] is False
+    combined_reasons = " | ".join(readiness["blocking_reasons"] + readiness["advisory_warnings"])
+    assert "YAML parse error" in combined_reasons
+    assert secret not in combined_reasons
+    assert secret_tag not in combined_reasons
+
+    assert context_audit(SimpleNamespace(vault=str(tmp_path / "redact")), None) == 0
+    audit_out = capsys.readouterr().out
+    assert "YAML parse error" in audit_out
+    assert secret not in audit_out
+    assert secret_tag not in audit_out
+
+    for rel in (
+        ROOT / "skills" / "gap-to-topic" / "references" / "contribution-typing.md",
+        ROOT / "src" / "research_hub" / "skills_data" / "gap-to-topic" / "references" / "contribution-typing.md",
+    ):
+        text = rel.read_text(encoding="utf-8")
+        normalized = " ".join(text.split())
+        assert "| **reframing** |" in normalized
+        assert "`problem-solving`, `incremental`, or `reframing`" in normalized
+        assert "# | incremental | reframing | borderline" in normalized
+
+
 def test_adversarial_screened_search_reports_true_pre_limit_total_across_variants(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

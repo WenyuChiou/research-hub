@@ -163,7 +163,9 @@ def _load_yaml_checked(path: Path) -> tuple[dict | None, str | None]:
         import yaml  # type: ignore[import-not-found]
         loaded = yaml.safe_load(text)
     except Exception as exc:
-        return None, f"YAML parse error: {exc}"
+        from research_hub.design_brief import format_yaml_error
+
+        return None, format_yaml_error(exc)
     if loaded is None:
         return {}, None
     if not isinstance(loaded, dict):

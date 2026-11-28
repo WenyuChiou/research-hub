@@ -15,6 +15,17 @@ _FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.S)
 _TODO_TOKEN_RE = re.compile(r"^_?TODO(?:\s*:[^_|\n]*)?_?$", re.I)
 
 
+def format_yaml_error(exc: Exception) -> str:
+    """Return a sanitized YAML error summary without source line snippets or tags."""
+    mark = getattr(exc, "problem_mark", None)
+    if mark is not None:
+        return (
+            f"YAML parse error ({type(exc).__name__} at "
+            f"line {mark.line + 1}, column {mark.column + 1})"
+        )
+    return f"YAML parse error ({type(exc).__name__})"
+
+
 def _extract_frontmatter_and_body(text: str) -> tuple[dict[str, Any], str, str | None]:
     match = _FRONTMATTER_RE.match(text)
     if not match:
@@ -24,7 +35,7 @@ def _extract_frontmatter_and_body(text: str) -> tuple[dict[str, Any], str, str |
     try:
         loaded = yaml.safe_load(raw_yaml)
     except yaml.YAMLError as exc:
-        return {}, body, f"malformed YAML frontmatter: {exc}"
+        return {}, body, f"malformed YAML frontmatter: {format_yaml_error(exc)}"
     if not isinstance(loaded, dict):
         return {}, body, "YAML frontmatter must be a mapping"
     return loaded, body, None
@@ -244,7 +255,9 @@ def check_design_brief_readiness(
                                 f"upstream gaps file {gaps_candidate.name} does not contain referenced gap id {gap_id!r}"
                             )
             except yaml.YAMLError as exc:
-                warnings.append(f"could not inspect upstream gaps file {gaps_candidate.name}: {exc}")
+                warnings.append(
+                    f"could not inspect upstream gaps file {gaps_candidate.name}: {format_yaml_error(exc)}"
+                )
 
     todo_count = _count_todo_items(body)
     if todo_count:

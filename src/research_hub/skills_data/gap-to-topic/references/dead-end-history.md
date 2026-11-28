@@ -27,7 +27,7 @@ its own retrieval discipline, separate from §1.
 
 | Input | Source | Shape |
 |---|---|---|
-| candidate gaps | gap-to-topic §0 | list of `{gap_id, statement, type: A|B}` |
+| candidate gaps | gap-to-topic §0 | list of `{gap_id, statement, type: A|B|C}` |
 | `literature_matrix` | the `literature-triage-matrix` skill → `.research/literature_matrix.md` | table: `citation, year, method, data, claim, limitation, relevance` |
 | corpus | gap-to-topic §1 adversarial search | papers with retrievable abstracts + DOIs |
 
