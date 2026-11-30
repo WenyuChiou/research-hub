@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WenyuChiou/research-hub/schemas/research-run-receipt-1.0.json",
+  "title": "Research run receipt 1.0",
+  "description": "Portable project-local Stage 5 execution & reproducibility receipt anchored to the approved design revision.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "run_id",
+    "archetype",
+    "design_revision",
+    "execution",
+    "inputs",
+    "controls",
+    "outputs",
+    "recorded_at"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "run_id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?![\\s\\S]*[\\r\\n])[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+    "project_id": {"type": ["string", "null"], "maxLength": 128, "pattern": "^(?![\\s\\S]*[\\r\\n])[a-z0-9][a-z0-9-]{0,62}$"},
+    "archetype": {
+      "enum": ["empirical", "review", "formal", "qualitative", "simulation", "design-science", "mixed"]
+    },
+    "contribution_type": {
+      "type": ["string", "null"],
+      "enum": ["empirical_delta", "methodological", "reframing", "synthesis", null]
+    },
+    "design_revision": {
+      "type": "object",
+      "required": ["plan_version", "classification"],
+      "additionalProperties": true,
+      "properties": {
+        "brief_path": {"type": ["string", "null"], "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$"},
+        "brief_sha256": {"type": ["string", "null"], "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
+        "brief_status": {"type": ["string", "null"]},
+        "plan_version": {"type": "integer", "minimum": 1},
+        "classification": {"enum": ["confirmatory", "exploratory"]},
+        "primary_endpoint": {"type": ["string", "null"]},
+        "deviation_reason": {"type": ["string", "null"]}
+      }
+    },
+    "execution": {
+      "type": "object",
+      "required": ["status", "command_or_procedure"],
+      "additionalProperties": true,
+      "properties": {
+        "status": {"enum": ["started", "completed", "failed", "abandoned", "cancelled", "unknown"]},
+        "started_at": {"type": ["string", "null"], "format": "date-time"},
+        "finished_at": {"type": ["string", "null"], "format": "date-time"},
+        "command_or_procedure": {"type": "string", "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S"},
+        "git_commit": {"type": ["string", "null"]},
+        "git_dirty": {"type": ["boolean", "null"]},
+        "closing_git_commit": {"type": ["string", "null"]},
+        "closing_git_dirty": {"type": ["boolean", "null"]},
+        "script_path": {"type": ["string", "null"], "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$"},
+        "script_sha256": {"type": ["string", "null"], "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
+        "environment_lock_sha256": {"type": ["string", "null"], "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
+        "seed": {"type": ["integer", "string", "null"]},
+        "n_repeats": {"type": ["integer", "null"], "minimum": 1},
+        "delegate_model": {"type": ["string", "null"]},
+        "experimental_model": {"type": ["string", "null"]},
+        "prompt_sha256": {"type": ["string", "null"], "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": true,
+        "properties": {
+          "path": {"type": "string", "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$"},
+          "sha256": {"type": ["string", "null"], "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
+          "split_role": {
+            "type": ["string", "null"],
+            "enum": ["train", "validation", "test", "full_cohort", "simulation_config", "corpus_snapshot", "formal_theory", "not_applicable", null]
+          },
+          "entity_key": {"type": ["string", "null"]},
+          "temporal_cutoff": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "controls": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "control_role": {
+          "type": ["string", "null"],
+          "enum": ["primary", "baseline", "negative_control", "ablation", "proof_check", "sensitivity", "calibration", null]
+        },
+        "matched_baseline_run_id": {"type": ["string", "null"]},
+        "split_parity_verified": {"type": ["boolean", "null"]},
+        "train_only_fit_verified": {"type": ["boolean", "null"]},
+        "multiple_testing_correction": {"type": ["string", "null"]},
+        "outcome_polarity": {
+          "type": ["string", "null"],
+          "enum": ["supporting", "null", "falsified", "inconclusive", "not_applicable", null]
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": true,
+        "properties": {
+          "path": {"type": "string", "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$"},
+          "sha256": {"type": ["string", "null"], "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
+          "metric_summary": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "notes": {"type": ["string", "null"]},
+    "recorded_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "execution": {
+            "type": "object",
+            "properties": {"status": {"const": "completed"}},
+            "required": ["status"]
+          },
+          "design_revision": {
+            "type": "object",
+            "properties": {"classification": {"const": "confirmatory"}},
+            "required": ["classification"]
+          }
+        },
+        "required": ["execution", "design_revision"]
+      },
+      "then": {
+        "properties": {
+          "inputs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["path", "sha256"],
+              "properties": {"sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}}
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["path", "sha256"],
+              "properties": {"sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "design_revision": {
+            "type": "object",
+            "properties": {"classification": {"const": "confirmatory"}},
+            "required": ["classification"]
+          }
+        },
+        "required": ["design_revision"]
+      },
+      "then": {
+        "properties": {
+          "design_revision": {
+            "type": "object",
+            "required": ["brief_sha256"],
+            "properties": {
+              "brief_sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution": {
+            "type": "object",
+            "required": ["script_path"],
+            "properties": {
+              "script_path": {"type": "string"}
+            }
+          }
+        },
+        "required": ["execution"]
+      },
+      "then": {
+        "properties": {
+          "execution": {
+            "type": "object",
+            "required": ["script_sha256"],
+            "properties": {
+              "script_path": {"type": "string", "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$"},
+              "script_sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}
+            }
+          }
+        }
+      }
+    }
+  ]
+}

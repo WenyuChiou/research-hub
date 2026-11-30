@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WenyuChiou/research-hub/blob/master/skills/paper-memory-builder/references/figures.schema.json",
+  "title": ".paper/figures.yml schema",
+  "description": "JSON Schema (Draft 2020-12) for paper-memory-builder's .paper/figures.yml (figures and optional standalone tables inventory).",
+  "type": "object",
+  "anyOf": [
+    {"required": ["figures"]},
+    {"required": ["tables"]}
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "figures": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/display"}
+    },
+    "tables": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/display"}
+    }
+  },
+  "$defs": {
+    "artifactRef": {
+      "anyOf": [
+        {"type": "string", "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$"},
+        {
+          "type": "object",
+          "required": ["path"],
+          "additionalProperties": true,
+          "properties": {
+            "path": {"type": "string", "minLength": 1, "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$"},
+            "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}
+          }
+        }
+      ]
+    },
+    "display": {
+      "type": "object",
+      "required": ["id", "file", "supports_claims"],
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?![\\s\\S]*[\\r\\n])\\S(?:.*\\S)?$"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$",
+          "description": "Repo-relative image/table path or one of embedded-in-manuscript, embedded-in-supporting-information, embedded-in-presentation."
+        },
+        "supports_claims": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^(?![\\s\\S]*[\\r\\n])C[0-9]+$"}
+        },
+        "panels": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "key_numbers": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "caption_in_manuscript": {
+          "type": "string"
+        },
+        "source_data": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/artifactRef"}
+        },
+        "generating_script": {"$ref": "#/$defs/artifactRef"},
+        "figure_sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "document_sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 of the container .docx/.tex/.pptx when file uses an embedded-in-* sentinel."
+        },
+        "document_path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S(?:.*\\S)?$",
+          "description": "Repo-relative path to the container .docx/.tex/.pptx file verified against document_sha256."
+        },
+        "embedded_locator": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?![\\s\\S]*[\\r\\n\\x00])\\S",
+          "description": "Exact figure/table/slide locator inside the container document."
+        },
+        "units": {"type": "string"},
+        "denominator_n": {"type": ["integer", "string"]},
+        "uncertainty_metric": {
+          "type": "string",
+          "description": "Explicit error-bar / interval definition (e.g. SD, SE, 95% CI, IQR, or not-applicable: <reason>)."
+        },
+        "provenance_na_reason": {
+          "type": "string",
+          "pattern": "^not[-_\\s]?applicable\\s*:\\s*\\S+"
+        }
+      }
+    }
+  }
+}

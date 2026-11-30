@@ -13,32 +13,34 @@ ROOT = Path(__file__).resolve().parents[1]
 SVG = '{http://www.w3.org/2000/svg}'
 
 
-@pytest.mark.parametrize('filename,heading,install,expected', [
-    ('README.md', '## Choose your starting path', '## Install and get started', (
+@pytest.mark.parametrize('filename,heading,features_heading,expected', [
+    ('README.md', '## Quick start', '## Features & workstation tour', (
         'No Hub installation, Zotero, Obsidian, or NotebookLM is required',
         'First request:', 'Expect a source list in your host',
         'Codex MCP is not release-verified',
         'selected destination and authorization', 'Python 3.10+, Git, and a local browser',
     )),
-    ('README.zh-TW.md', '## 選擇你的起點', '## 安裝與快速開始', (
+    ('README.zh-TW.md', '## 30 秒快速開始', '## 核心功能與實機畫面', (
         '不需要安裝 Hub，也不需要 Zotero、Obsidian 或 NotebookLM',
         '第一個請求：', '預期在主機中取得來源清單',
         'Codex MCP 尚未通過版本發布驗證',
         '選定目的地與授權', 'Python 3.10+、Git 及本機瀏覽器',
     )),
 ])
-def test_entry_choice_precedes_install_with_host_first_task(filename, heading, install, expected):
+def test_entry_choice_precedes_install_with_host_first_task(filename, heading, features_heading, expected):
     text = (ROOT / filename).read_text(encoding='utf-8')
-    assert text.index(heading) < text.index(install) < text.index('git clone')
-    entry = text.split(heading, 1)[1].split(install, 1)[0]
+    assert text.index(heading) < text.index('pip install -U research-hub-pipeline') < text.index('git clone') < text.index(features_heading)
+    quick = text.split(heading, 1)[1].split(features_heading, 1)[0]
     for term in expected:
-        assert term in entry
+        assert term in quick
     for link in ('skills/research-hub/', 'docs/setup.md#installed-skill-files',
                  'docs/ai-host-support.md', '#workspace-preview',
                  'docs/contracts/native-discovery-view.md'):
-        assert f']({link})' in entry
-    assert entry.index('research-entry-paths.') < entry.index(expected[0]), 'Show the choice before setup detail'
-    assert '```' not in entry, 'Native research must not acquire an install command prerequisite'
+        assert f']({link})' in quick
+    path_intro = quick.split('<details>', 1)[0]
+    assert path_intro.index('pip install -U research-hub-pipeline') < path_intro.index(expected[0])
+    assert 'research-entry-paths.' in quick
+    assert '```' not in path_intro.split('research-hub open --demo\n```', 1)[1]
 
 
 def _visual(locale):

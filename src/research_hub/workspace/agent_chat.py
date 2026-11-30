@@ -821,6 +821,23 @@ class WorkspaceAgentBridge:
                     if action.get("selected_source_ids"):
                         hook_payload["selected_source_ids"] = action["selected_source_ids"]
                     hook_res = self.sync_hooks.pack_obsidian(project_id, hook_payload)
-                results.append({"type": atype, "ok": True, "detail": hook_res})
+                hook_status = str(hook_res.get("status") or "").strip().lower() if isinstance(hook_res, dict) else ""
+                hook_ok = bool(hook_res.get("ok", True)) if isinstance(hook_res, dict) else True
+                step_ok = hook_ok and hook_status not in {"partial_failure", "failed"}
+                results.append({"type": atype, "ok": step_ok, "status": hook_status or ("ok" if step_ok else "failed"), "detail": hook_res})
 
-        return {"ok": True, "applied_count": len(results), "results": results}
+        failed_count = sum(1 for r in results if not r.get("ok"))
+        succeeded_count = len(results) - failed_count
+        has_partial = any(r.get("status") == "partial_failure" for r in results)
+        outer_status = (
+            "applied"
+            if failed_count == 0
+            else ("partial_failure" if (succeeded_count > 0 or has_partial) else "failed")
+        )
+        return {
+            "ok": failed_count == 0,
+            "status": outer_status,
+            "applied_count": succeeded_count,
+            "failed_count": failed_count,
+            "results": results,
+        }

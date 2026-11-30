@@ -13,7 +13,7 @@ from .tasks import _LOCAL_HUMAN
 
 def add_workspace_parsers(subparsers):
     for resource, operations in {
-        "project": ("create", "demo", "list", "show", "register", "record", "search", "discovery-check", "discovery-save", "discovery-replay", "native-summary-context", "native-summary-compose", "native-summary-import", "native-summary-read", "native-summary-export"),
+        "project": ("create", "demo", "list", "show", "decision-preview", "register", "record", "search", "discovery-check", "discovery-save", "discovery-replay", "native-summary-context", "native-summary-compose", "native-summary-import", "native-summary-read", "native-summary-export"),
         "manuscript": ("bind", "state", "audit", "impact"),
         "task": ("audit-batch", "create", "list", "show", "run", "handoff", "import", "decide", "cancel", "recover"),
         "action": ("prepare", "show", "decide", "execute", "reconcile"),
@@ -39,6 +39,7 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("id")
                 parser.add_argument("--title", required=True)
                 parser.add_argument("--archetype", choices=list(SUPPORTED_ARCHETYPES), default="empirical")
+                parser.add_argument("--contribution-type", choices=["empirical_delta", "methodological", "reframing", "synthesis"], default=None)
                 parser.add_argument("--goal", default="")
             if resource == "project" and operation in {"discovery-check", "discovery-save"}:
                 parser.add_argument("--path", required=True, help="Explicit native observations JSON inside root")
@@ -74,12 +75,14 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("--mode", choices=["handoff", "connected"], default="handoff")
                 parser.add_argument("--instructions", default="")
                 parser.add_argument("--source-selection", help="Exact selected abstract range JSON (research profile only)")
+                parser.add_argument("--selected-source-ids", help="JSON array or comma-separated source record IDs for synthesize/frame scoping")
             if resource == "task" and operation not in {"create", "list"}:
                 parser.add_argument("task_id")
             if resource == "action":
                 if operation == "prepare":
                     parser.add_argument("--project", required=True)
                     parser.add_argument("--task-ids", nargs="+", required=True)
+                    parser.add_argument("--include-restricted-sources", action="store_true")
                 else:
                     parser.add_argument("action_id")
             if resource == "task" and operation == "import":
@@ -123,6 +126,17 @@ def dispatch_workspace(args) -> int:
             values["selections"] = parse(args.selections)
         if getattr(args, "source_selection", None):
             values["source_selection"] = json.loads(args.source_selection)
+        if getattr(args, "selected_source_ids", None):
+            raw_sids = args.selected_source_ids.strip()
+            values["selected_source_ids"] = (
+                json.loads(raw_sids)
+                if raw_sids.startswith("[")
+                else [part.strip() for part in raw_sids.split(",") if part.strip()]
+            )
+        if getattr(args, "contribution_type", None) is not None:
+            values["contribution_type"] = args.contribution_type
+        if getattr(args, "include_restricted_sources", False):
+            values["include_restricted_sources"] = True
         if getattr(args, "data", None):
             if source_preview or source_apply:
                 from .source_handoff import parse_preview_data, parse_preview_array

@@ -59,7 +59,16 @@ input reference, result, and validation.
 - A retry must address a concrete failure and must not broaden scope.
 - Store the next unexecuted action in `pending_action` before pausing.
 - Match approval by `action_id`, exact scope, parameter/preview hashes, and
-  resource bounds. A mismatch invalidates the approval and requires a new gate.
+  resource bounds. `resume` keeps `waiting_for_human` (and any gated `pending_action`)
+  paused unless a matching non-superseded `accept` decision (with matching `preview_hash`)
+  is already recorded. A mismatch invalidates the approval and requires a new gate.
+- When `decline`, `cancel`, or `revise` stops a workflow while `pending_external_action`
+  is active, preserve its unresolved identity so `record_external_result` can still
+  reconcile an already-dispatched external effect (`recovery_status: recovered`).
+- Downstream stages (`execute`, `write`, `release`) require prior grounding (`write`
+  and `release` require evidence beyond `scope_commitment` alone), verify disk existence
+  + SHA-256 digests on all post-design `artifacts[]` and `.json` `evidence_packet_refs`,
+  confine nested project briefs cleanly, and inspect any canonical `design_brief.md` on disk.
 - Resume from verified artifacts when their bytes and relevant dependencies are
   unchanged. Rerun only affected validation when they changed.
 - Never mark a stage complete from a tool's exit code alone; inspect the required

@@ -30,6 +30,20 @@ SUPPORTED_ARCHETYPES = (
     "design-science",
     "mixed",
 )
+SUPPORTED_CONTRIBUTION_TYPES = (
+    "empirical_delta",
+    "methodological",
+    "reframing",
+    "synthesis",
+)
+SUPPORTED_ARTIFACT_EXTENSIONS = frozenset({
+    ".md", ".tex", ".docx", ".pdf", ".csv", ".tsv", ".json", ".txt",
+    ".png", ".svg", ".jpg", ".jpeg", ".xlsx", ".bib", ".py", ".r",
+    ".parquet", ".npz", ".npy", ".h5", ".hdf5", ".nc", ".tif", ".tiff",
+    ".rds", ".dta", ".sav", ".ipynb", ".jl", ".lean", ".v", ".thy",
+    ".smt2", ".tla", ".agda", ".srt", ".vtt", ".eaf", ".qdpx",
+    ".yaml", ".yml", ".toml", ".sql", ".rs", ".go", ".c", ".cpp", ".ts",
+})
 
 
 class WorkspaceError(ValueError):
@@ -62,11 +76,30 @@ def _stream_hash(stream) -> str:
     return value.hexdigest()
 
 
+def _expand_windows_short_path(path: Path) -> Path:
+    """Normalize Windows 8.3 short-path components without resolving symlinks/junctions."""
+    if os.name != "nt":
+        return path
+    import ctypes
+
+    candidate = str(path.absolute())
+    buf = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetLongPathNameW(candidate, buf, len(buf))
+    if 0 < length < len(buf):
+        return Path(buf.value)
+    return path
+
+
 def safe_path(root: Path, value: str | Path, *, exists: bool = False) -> Path:
     """Reject escape paths, symlinks and Windows junctions before file access."""
     candidate = Path(value)
     if not candidate.is_absolute():
         candidate = root / candidate
+    else:
+        try:
+            candidate.absolute().relative_to(root)
+        except ValueError:
+            candidate = _expand_windows_short_path(candidate)
     try:
         relative = candidate.absolute().relative_to(root)
     except ValueError as exc:
@@ -278,9 +311,13 @@ def _validate_source_curation(data: dict) -> dict:
 
 class Workspace:
     def __init__(self, root: str | Path):
-        original = Path(root).expanduser().absolute()
-        if original.is_symlink() or (original.exists() and getattr(original.lstat(), "st_file_attributes", 0) & 0x400):
+        from research_hub.run_provenance import _has_any_linked_ancestor
+
+        raw_input = Path(root).expanduser()
+        original = raw_input.absolute()
+        if _has_any_linked_ancestor(raw_input) or _has_any_linked_ancestor(original):
             raise WorkspaceError("Workspace root must not be a linked directory", "unsafe_path")
+        self.raw_root = original
         self.root = original.resolve()
         self.control = safe_path(self.root, ".research")
         self.db_path = safe_path(self.root, ".research/workspace.sqlite3")
@@ -339,7 +376,15 @@ class Workspace:
         with self.db() as db:
             return [json.loads(row[0]) for row in db.execute("SELECT body FROM projects ORDER BY id")]
 
-    def create_project(self, *, id: str, title: str, archetype: str = "empirical", goal: str = "") -> dict:
+    def create_project(
+        self,
+        *,
+        id: str,
+        title: str,
+        archetype: str = "empirical",
+        goal: str = "",
+        contribution_type: str | None = None,
+    ) -> dict:
         if not isinstance(id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", id):
             raise WorkspaceError("Project ID must be 1–63 lowercase letters, digits or hyphens")
         if not isinstance(title, str) or not title.strip() or archetype not in SUPPORTED_ARCHETYPES:
@@ -348,7 +393,13 @@ class Workspace:
             )
         if not isinstance(goal, str):
             raise WorkspaceError("Goal must be text")
+        if contribution_type is not None and contribution_type not in SUPPORTED_CONTRIBUTION_TYPES:
+            raise WorkspaceError(
+                f"Unsupported contribution_type ({', '.join(SUPPORTED_CONTRIBUTION_TYPES)})"
+            )
         project = {"id": id, "title": title.strip(), "archetype": archetype, "goal": goal, "created_at": now()}
+        if contribution_type is not None:
+            project["contribution_type"] = contribution_type
         with self.db(write=True) as db:
             if db.execute("SELECT 1 FROM projects WHERE id=?", (id,)).fetchone():
                 raise WorkspaceError("Project already exists; existing data was preserved", "conflict")
@@ -404,7 +455,7 @@ class Workspace:
             if not source or source[0] != "source":
                 raise WorkspaceError("Evidence references an unknown project source", "invalid_source")
         target = safe_path(self.root, path, exists=True)
-        if target.suffix.lower() not in {".md", ".tex", ".docx", ".pdf", ".csv", ".json", ".txt", ".png", ".svg", ".jpg", ".xlsx", ".bib", ".py", ".r"}:
+        if target.suffix.lower() not in SUPPORTED_ARTIFACT_EXTENSIONS:
             raise WorkspaceError("Unsupported research artifact format")
         if role in {"main_manuscript", "reviewer_response"} and target.suffix.lower() not in {".md", ".tex", ".docx"}:
             raise WorkspaceError("Editable manuscripts must be Word, LaTeX or Markdown")
@@ -544,10 +595,22 @@ class Workspace:
                 raise WorkspaceError("Source curation references an unknown source")
         if kind == "claim":
             links = data.get("source_ids", [])
-            sources = {r["id"] for r in self.records(project_id) if r["kind"] == "source"}
+            all_project_records = self.records(project_id)
+            sources = {r["id"] for r in all_project_records if r["kind"] == "source"}
             if not isinstance(links, list) or any(not isinstance(v, str) or v not in sources for v in links):
                 raise WorkspaceError("Claim references an unknown source")
+            analysis_links = data.get("analysis_ids", [])
+            analyses = {r["id"] for r in all_project_records if r["kind"] == "analysis"}
+            if not isinstance(analysis_links, list) or any(not isinstance(v, str) or v not in analyses for v in analysis_links):
+                raise WorkspaceError("Claim references an unknown analysis record")
+            run_ids = data.get("run_ids", [])
+            if not isinstance(run_ids, list) or any(not isinstance(v, str) or not v.strip() for v in run_ids):
+                raise WorkspaceError("Claim run_ids must be a list of non-empty strings")
             data.update(source_ids=links, verification_status="unverified", human_acceptance="pending")
+            if "analysis_ids" in data:
+                data["analysis_ids"] = analysis_links
+            if "run_ids" in data:
+                data["run_ids"] = [v.strip() for v in run_ids]
         if kind == "screening":
             if data["decision"] not in {"include", "exclude"}:
                 raise WorkspaceError("Screening decision must be include or exclude")
@@ -647,4 +710,230 @@ class Workspace:
             actions = [json.loads(r[0]) for r in db.execute("SELECT body FROM actions WHERE project=? ORDER BY rowid DESC", (project_id,))]
         from .native_summary import snapshot_records
         return {"ok": True, "project": project, "artifacts": artifacts, "records": snapshot_records(self.records(project_id)), "actions": actions,
-                "tasks": TaskService(self).list(project_id), "manuscript": state, "workflow": workflow, "warnings": warnings}
+                "tasks": TaskService(self).list(project_id), "manuscript": state, "workflow": workflow, "decision_preview": build_decision_preview(self, project_id, project=project, workflow=workflow, artifacts=artifacts), "warnings": warnings}
+
+
+def build_decision_preview(
+    workspace: Workspace,
+    project_id: str,
+    *,
+    project: dict | None = None,
+    workflow: dict | None = None,
+    artifacts: list[dict] | None = None,
+) -> dict:
+    """Tier C human-oriented decision preview showing plain readiness, trial counts, and affected claims."""
+    from research_hub.design_brief import check_design_brief_readiness
+    from research_hub.run_provenance import load_run_receipts, summarize_trial_ledger, verify_run_receipts
+
+    proj = project or workspace.project(project_id)
+    proj_dir = workspace.project_dir(project_id)
+    brief_path = safe_path(workspace.root, proj_dir / "design_brief.md")
+    brief_warnings: list[str] = []
+    try:
+        brief_info = check_design_brief_readiness(brief_path, target_stage="confirmatory")
+        if not brief_info["exists"]:
+            readiness_level = "missing"
+        elif brief_info["ready_for_confirmatory"]:
+            readiness_level = "confirmatory_ready"
+        elif not brief_info["blocking_reasons"] or all("§§" in r or "§3" in r or "§4" in r or "Falsification" in r for r in brief_info["blocking_reasons"]):
+            # Check scaffold readiness separately so plain state distinguishes draft vs scaffold vs confirmatory
+            scaffold_info = check_design_brief_readiness(brief_path, target_stage="scaffold")
+            readiness_level = "scaffold_ready" if scaffold_info["ready_for_downstream"] else "draft"
+        else:
+            readiness_level = "draft"
+    except (OSError, UnicodeError) as exc:
+        brief_info = {"exists": True, "ready_for_confirmatory": False, "sharpened_rq": ""}
+        readiness_level = "unavailable"
+        brief_warnings.append(f"design_brief.md is unreadable ({type(exc).__name__})")
+
+    try:
+        run_verification = verify_run_receipts(getattr(workspace, "raw_root", workspace.root), project_id=project_id, strict=True)
+    except ValueError as exc:
+        raise WorkspaceError(str(exc), "unsafe_path") from exc
+    trial_summary = run_verification["trial_ledger"]
+    receipts_for_outputs = run_verification["receipts"]
+    failed_run_ids = set(run_verification.get("failed_run_ids") or [])
+    has_completed_run_outputs = any(
+        isinstance(r, dict)
+        and not r.get("_corrupt")
+        and r.get("run_id") not in failed_run_ids
+        and isinstance(r.get("execution"), dict)
+        and r["execution"].get("status") == "completed"
+        and isinstance(r.get("outputs"), list)
+        and bool(r.get("outputs"))
+        and all(
+            isinstance(o, dict) and bool(o.get("path")) and bool(o.get("sha256"))
+            for o in r["outputs"]
+        )
+        for r in receipts_for_outputs
+    )
+    from ._source_storage import reference as storage_reference
+    import posixpath
+
+    arts = artifacts if artifacts is not None else workspace.artifacts(project_id)
+    stale_artifacts = [storage_reference(a) for a in arts if not a.get("current")]
+    records = workspace.records(project_id)
+    claims = [r for r in records if r.get("kind") == "claim"]
+    questions = [r for r in records if r.get("kind") == "question"]
+
+    present_run_ids = {
+        str(r.get("run_id"))
+        for r in receipts_for_outputs
+        if isinstance(r, dict) and r.get("run_id") and not r.get("_corrupt")
+    }
+    parsed_claims: list[tuple[dict, set[str], set[str], bool, bool]] = []
+    all_claim_run_ids: set[str] = set()
+    malformed_claim_errors: list[str] = []
+    for rec in claims:
+        data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
+        malformed_claim = not isinstance(rec.get("data"), dict)
+        if malformed_claim:
+            malformed_claim_errors.append(f"claim {rec.get('id')!r} has malformed body")
+        if "run_ids" not in data:
+            claim_run_ids = set()
+        else:
+            raw_rids = data.get("run_ids")
+            if isinstance(raw_rids, list) and all(isinstance(x, str) and x.strip() for x in raw_rids):
+                claim_run_ids = {x.strip() for x in raw_rids}
+            else:
+                claim_run_ids = (
+                    {x.strip() for x in raw_rids if isinstance(x, str) and x.strip()}
+                    if isinstance(raw_rids, list)
+                    else set()
+                )
+                malformed_claim = True
+                malformed_claim_errors.append(f"claim {rec.get('id')!r} has malformed run_ids")
+
+        if "source_ids" not in data:
+            claim_source_ids = set()
+        else:
+            raw_sids = data.get("source_ids")
+            if isinstance(raw_sids, list) and all(isinstance(x, str) and x.strip() for x in raw_sids):
+                claim_source_ids = {x.strip() for x in raw_sids}
+            else:
+                claim_source_ids = (
+                    {x.strip() for x in raw_sids if isinstance(x, str) and x.strip()}
+                    if isinstance(raw_sids, list)
+                    else set()
+                )
+                malformed_claim = True
+                malformed_claim_errors.append(f"claim {rec.get('id')!r} has malformed source_ids")
+
+        if "analysis_ids" not in data:
+            has_analysis_ids = False
+        else:
+            raw_aids = data.get("analysis_ids")
+            if isinstance(raw_aids, list) and all(isinstance(x, str) and x.strip() for x in raw_aids):
+                has_analysis_ids = bool(raw_aids)
+            else:
+                has_analysis_ids = isinstance(raw_aids, list) and any(
+                    isinstance(x, str) and x.strip() for x in raw_aids
+                )
+                malformed_claim = True
+                malformed_claim_errors.append(f"claim {rec.get('id')!r} has malformed analysis_ids")
+
+        all_claim_run_ids.update(claim_run_ids)
+        parsed_claims.append((rec, claim_run_ids, claim_source_ids, has_analysis_ids, malformed_claim))
+
+    missing_run_ids_set = all_claim_run_ids - present_run_ids
+    run_errors = (
+        list(run_verification["errors"])
+        + [f"claim references missing run receipt {rid!r}" for rid in sorted(missing_run_ids_set)]
+        + malformed_claim_errors
+    )
+
+    sources_by_path: dict[str, set[str]] = {}
+    for rec in records:
+        if rec.get("kind") != "source":
+            continue
+        src_data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
+        raw_loc = src_data.get("locator")
+        if not isinstance(raw_loc, str):
+            continue
+        loc = raw_loc.strip().replace("\\", "/")
+        if not loc or "://" in loc or loc.startswith("/") or re.match(r"^[A-Za-z]:", loc):
+            continue
+        norm_loc = posixpath.normpath(loc)
+        if norm_loc and norm_loc != "." and not norm_loc.startswith(".."):
+            sources_by_path.setdefault(norm_loc, set()).add(str(rec["id"]))
+
+    stale_source_ids: set[str] = set()
+    has_unscoped_stale_artifact = False
+    for a in arts:
+        if a.get("current"):
+            continue
+        if a.get("source_record_id"):
+            stale_source_ids.add(str(a["source_record_id"]))
+        elif a.get("path") in sources_by_path:
+            stale_source_ids.update(sources_by_path[a["path"]])
+        elif a.get("role") in {"analysis", "evidence", "figure", "table"}:
+            has_unscoped_stale_artifact = True
+
+    has_output_artifacts = any(
+        a.get("role") in {"analysis", "figure", "table"} and not a.get("source_record_id")
+        for a in arts
+    )
+
+    evidence_states = {
+        "brief_readiness": readiness_level,
+        "output_bytes_verified": (not stale_artifacts) and (not run_errors) and (has_completed_run_outputs or has_output_artifacts),
+        "run_imported": trial_summary["total_attempts"] > 0 and run_verification["ok"],
+        "stale_upstream_digest": bool(stale_artifacts) or bool(brief_warnings) or bool(run_verification["warnings"]) or bool(run_errors),
+    }
+
+    is_brief_approved = readiness_level in {"scaffold_ready", "confirmatory_ready"}
+    approved_rq = (
+        str(brief_info.get("sharpened_rq") or "").strip() if is_brief_approved else ""
+    )
+    rq_texts = {
+        q["data"]["text"].strip()
+        for q in questions
+        if isinstance(q, dict)
+        and isinstance(q.get("data"), dict)
+        and isinstance(q["data"].get("text"), str)
+        and q["data"]["text"].strip()
+    }
+    rq_aligned = bool(approved_rq) and bool(rq_texts) and (approved_rq in rq_texts)
+
+    wf = workflow
+    if wf is None:
+        wf_path = safe_path(workspace.root, proj_dir / "workflow_state.yml")
+        if wf_path.exists():
+            from research_hub.workflow_runtime import load_state
+            wf = load_state(wf_path)
+    next_action = None
+    if isinstance(wf, dict) and isinstance(wf.get("pending_action"), dict):
+        pa = wf["pending_action"]
+        next_action = {
+            "action_id": pa.get("action_id"),
+            "gate": pa.get("gate"),
+            "action_hash": pa.get("action_hash"),
+            "status": wf.get("status"),
+        }
+
+    warned_run_ids = set(run_verification.get("warned_run_ids") or [])
+    affected_claims = []
+    for rec, claim_run_ids, claim_source_ids, has_analysis_ids, malformed_claim in parsed_claims:
+        if (
+            malformed_claim
+            or (claim_run_ids & (failed_run_ids | warned_run_ids | missing_run_ids_set))
+            or (claim_source_ids & stale_source_ids)
+            or (has_unscoped_stale_artifact and has_analysis_ids)
+        ):
+            affected_claims.append(rec["id"])
+
+    return {
+        "project_id": project_id,
+        "archetype": proj.get("archetype"),
+        "contribution_type": proj.get("contribution_type"),
+        "approved_question": approved_rq,
+        "rq_aligned": rq_aligned,
+        "readiness_level": readiness_level,
+        "trial_summary": trial_summary,
+        "evidence_states": evidence_states,
+        "stale_artifacts": stale_artifacts,
+        "affected_claims": affected_claims,
+        "run_warnings": brief_warnings + list(run_verification["warnings"]),
+        "run_errors": run_errors,
+        "next_consequential_action": next_action,
+    }

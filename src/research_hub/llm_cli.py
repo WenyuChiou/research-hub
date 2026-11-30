@@ -9,9 +9,11 @@ User-configurable adapters can be added via config.json `llm_cli_adapters` key.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 from typing import Optional
 
 from research_hub.errors import MissingExternalTool
@@ -21,35 +23,68 @@ from research_hub.errors import MissingExternalTool
 #   cmd:   list of args; {path} is resolved executable path; {prompt} is inline prompt
 #   stdin: if True, prompt is passed via stdin; if False, prompt is in cmd (via {prompt})
 #   hint:  install hint shown when CLI not found
+_CODEX_DISABLED_FEATURES: tuple[str, ...] = (
+    "shell_tool",
+    "unified_exec",
+    "shell_snapshot",
+    "exec_policy",
+    "apply_patch_freeform",
+    "multi_agent",
+    "apps",
+    "plugins",
+)
+
+_NO_TOOL_BUILTIN_CLIS = frozenset({"codex", "claude"})
+
 _BUILTIN_ADAPTERS: dict[str, dict] = {
     "claude": {
         "cmd": ["{path}", "-p"],
+        "no_tool_args": ["--bare", "--strict-mcp-config", "--no-session-persistence", "--tools", ""],
         "stdin": True,
+        "read_only_no_tools": True,
         "hint": "npm i -g @anthropic-ai/claude-code",
     },
     "codex": {
-        "cmd": ["{path}", "exec", "--full-auto", "{prompt}"],
-        "stdin": False,
+        "cmd": [
+            "{path}",
+            "exec",
+            "--ignore-user-config",
+            "--strict-config",
+            "--sandbox",
+            "read-only",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "-c",
+            'web_search="disabled"',
+            *[item for feat in _CODEX_DISABLED_FEATURES for item in ("--disable", feat)],
+            "-",
+        ],
+        "stdin": True,
+        "read_only_no_tools": True,
         "hint": "npm i -g @openai/codex",
     },
     "gemini": {
-        "cmd": ["{path}", "--approval-mode", "yolo"],
+        "cmd": ["{path}", "--approval-mode", "plan", "-p", "Process the prompt supplied on stdin."],
         "stdin": True,
+        "read_only_no_tools": False,
         "hint": "pip install google-gemini-cli",
     },
     "opencode": {
         "cmd": ["{path}", "run"],
         "stdin": True,
+        "read_only_no_tools": False,
         "hint": "npm i -g opencode",
     },
     "cursor": {
         "cmd": ["{path}", "--repl", "-p"],
         "stdin": True,
+        "read_only_no_tools": False,
         "hint": "Install Cursor IDE (https://cursor.sh)",
     },
     "aichat": {
         "cmd": ["{path}"],
         "stdin": True,
+        "read_only_no_tools": False,
         "hint": "https://github.com/sigoden/aichat",
     },
 }
@@ -108,7 +143,69 @@ def _get_adapters(user_adapters: dict | None = None) -> dict[str, dict]:
     return adapters
 
 
-def detect_llm_cli(user_adapters: dict | None = None) -> Optional[str]:
+def _is_no_tool_capable(cli_name: str, adapter: dict) -> bool:
+    if cli_name in _NO_TOOL_BUILTIN_CLIS:
+        return bool(adapter.get("read_only_no_tools", True))
+    return bool(adapter.get("read_only_no_tools", False))
+
+
+def _resolve_codex_launcher(resolved: str) -> list[str]:
+    """Resolve Windows Codex npm shims directly to node + codex.js so arguments never pass through cmd.exe."""
+    path = Path(resolved)
+    if sys.platform == "win32" and path.suffix.lower() in {".cmd", ".ps1", ".bat"}:
+        script = path.parent / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
+        node = shutil.which("node")
+        if not node or not script.is_file():
+            raise RuntimeError("Unsupported Codex launcher shim; install the official CLI")
+        return [node, str(script)]
+    return [resolved]
+
+
+def _verify_codex_no_tools(resolved: str) -> None:
+    launcher = _resolve_codex_launcher(resolved)
+    help_proc = subprocess.run(
+        [*launcher, "exec", "--help"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=15.0,
+    )
+    required_flags = ("--ignore-user-config", "--strict-config", "--sandbox", "--ephemeral")
+    if help_proc.returncode != 0 or any(flag not in help_proc.stdout for flag in required_flags):
+        raise RuntimeError("Codex CLI does not support verified no-tool isolation flags")
+    feat_proc = subprocess.run(
+        [*launcher, "features", "list"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=15.0,
+    )
+    feat_names = {line.split()[0] for line in feat_proc.stdout.splitlines() if line.split()}
+    if feat_proc.returncode != 0 or not set(_CODEX_DISABLED_FEATURES).issubset(feat_names):
+        raise RuntimeError("Codex CLI does not support disabling all required execution features")
+
+
+def _verify_claude_no_tools(resolved: str) -> None:
+    help_proc = subprocess.run(
+        [resolved, "--help"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=15.0,
+    )
+    required_flags = ("--bare", "--strict-mcp-config", "--no-session-persistence", "--tools")
+    if help_proc.returncode != 0 or any(flag not in help_proc.stdout for flag in required_flags):
+        raise RuntimeError("Claude CLI does not support verified no-tool isolation flags")
+
+
+def detect_llm_cli(
+    user_adapters: dict | None = None,
+    *,
+    no_tools: bool = False,
+) -> Optional[str]:
     """Return the first LLM CLI found on PATH, or None.
 
     Detection order: claude -> codex -> gemini -> opencode -> aichat -> cursor,
@@ -116,19 +213,43 @@ def detect_llm_cli(user_adapters: dict | None = None) -> Optional[str]:
 
     user_adapters: optional dict from config.json llm_cli_adapters (same schema
     as _BUILTIN_ADAPTERS entries). Pass None to use built-ins only.
+    When no_tools=True, skips adapters without a verified no-tool read-only profile.
     """
     patched = _patched_auto_symbol("detect_llm_cli", detect_llm_cli)
     if patched is not None:
+        if no_tools:
+            import inspect as _inspect
+
+            _sig = _inspect.signature(patched)
+            if "no_tools" in _sig.parameters or any(
+                p.kind == _inspect.Parameter.VAR_KEYWORD for p in _sig.parameters.values()
+            ):
+                return patched(no_tools=True)
         return patched()
 
-    adapters = _get_adapters(user_adapters)
+    adapters = dict(_BUILTIN_ADAPTERS) if no_tools else _get_adapters(user_adapters)
     # Check built-in order first, then any extra user-defined keys
     detection_order = list(_DETECTION_ORDER) + [
         k for k in adapters if k not in _DETECTION_ORDER
     ]
     for name in detection_order:
-        if name in adapters and shutil.which(name):
-            return name
+        adapter = adapters.get(name)
+        if not adapter:
+            continue
+        if no_tools and not _is_no_tool_capable(name, adapter):
+            continue
+        resolved = shutil.which(name)
+        if not resolved:
+            continue
+        if no_tools:
+            try:
+                if name == "codex":
+                    _verify_codex_no_tools(resolved)
+                elif name == "claude":
+                    _verify_claude_no_tools(resolved)
+            except (RuntimeError, OSError, subprocess.SubprocessError):
+                continue
+        return name
     return None
 
 
@@ -137,6 +258,7 @@ def invoke_llm_cli(
     prompt: str,
     timeout_sec: float = 180.0,
     user_adapters: dict | None = None,
+    no_tools: bool = False,
 ) -> str:
     """Invoke the named LLM CLI with prompt, return stdout.
 
@@ -149,13 +271,25 @@ def invoke_llm_cli(
     """
     patched = _patched_auto_symbol("_invoke_llm_cli", invoke_llm_cli)
     if patched is not None:
+        if no_tools:
+            import inspect as _inspect
+
+            _sig = _inspect.signature(patched)
+            if "no_tools" in _sig.parameters or any(
+                p.kind == _inspect.Parameter.VAR_KEYWORD for p in _sig.parameters.values()
+            ):
+                return patched(cli_name, prompt, no_tools=True)
         return patched(cli_name, prompt)
 
-    adapters = _get_adapters(user_adapters)
+    adapters = dict(_BUILTIN_ADAPTERS) if no_tools else _get_adapters(user_adapters)
     adapter = adapters.get(cli_name)
     if adapter is None:
         raise ValueError(
             f"Unknown LLM CLI '{cli_name}'. Known: {list(adapters)}"
+        )
+    if no_tools and not _is_no_tool_capable(cli_name, adapter):
+        raise RuntimeError(
+            f"LLM CLI '{cli_name}' lacks a verified no-tool read-only profile for untrusted prompts"
         )
 
     resolved = shutil.which(cli_name)
@@ -164,23 +298,52 @@ def invoke_llm_cli(
             cli_name,
             install_hint=adapter.get("hint", f"Install {cli_name} and add it to PATH"),
         )
+    if no_tools and cli_name == "codex":
+        _verify_codex_no_tools(resolved)
+    elif no_tools and cli_name == "claude":
+        _verify_claude_no_tools(resolved)
 
     use_stdin = adapter.get("stdin", True)
-    cmd = [
-        resolved if arg == "{path}" else (prompt if arg == "{prompt}" else arg)
-        for arg in adapter["cmd"]
-    ]
+    extra_no_tool = list(adapter.get("no_tool_args") or []) if no_tools else []
+    raw_cmd = list(adapter["cmd"]) + extra_no_tool
+    launcher = _resolve_codex_launcher(resolved) if cli_name == "codex" else [resolved]
+    cmd: list[str] = []
+    for arg in raw_cmd:
+        if arg == "{path}":
+            cmd.extend(launcher)
+        elif arg == "{prompt}":
+            cmd.append(prompt)
+        else:
+            cmd.append(arg)
     stdin_input = prompt if use_stdin else None
 
-    proc = subprocess.run(
-        cmd,
-        input=stdin_input,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout_sec,
-    )
+    try:
+        if no_tools or cli_name == "codex":
+            import tempfile
+
+            with tempfile.TemporaryDirectory(prefix="research-hub-llm-", ignore_cleanup_errors=True) as isolated_cwd:
+                proc = subprocess.run(
+                    cmd,
+                    input=stdin_input,
+                    cwd=isolated_cwd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout_sec,
+                )
+        else:
+            proc = subprocess.run(
+                cmd,
+                input=stdin_input,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_sec,
+            )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{cli_name} timed out after {timeout_sec}s") from None
     if proc.returncode != 0:
         raise RuntimeError(
             f"{cli_name} exited {proc.returncode}: {proc.stderr.strip()[:300]}"

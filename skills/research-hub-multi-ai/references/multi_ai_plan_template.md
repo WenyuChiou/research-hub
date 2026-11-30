@@ -94,8 +94,12 @@ reconciliation:
 
 - Codex briefs follow `codex-delegate`; Antigravity briefs follow
   `antigravity-delegate`, including its <=250-word result and verify flags.
+- Always stage or constrain write-capable delegates away from `.research/`, `.paper/`, and `.git/`, capture a pre-run snapshot with `research-hub context check-scope --vault <repo> --write-snapshot <scratch>/before_snapshot.json` (plus `git -C <repo> rev-parse HEAD` on Git checkouts for `--baseline-commit`), and verify post-run scope + untracked Python compilation with `research-hub context check-scope --vault <repo> --before-snapshot <scratch>/before_snapshot.json --baseline-commit <head_oid> --allowed <paths...> --expected <files...>` (omit `--baseline-commit` only for non-Git directories).
+- On Windows / Git Bash hosts, pass Windows-readable `C:/...` paths (never raw MSYS2 `/c/...`) inside natural-language prompts sent to native binaries.
+- Explicitly distinguish the Stage 4 **builder delegate model** (e.g. `codex` / `gpt-5.4`) from any **evaluated experimental model** under study.
+- Include non-empirical Stage 4 acceptance targets when relevant (`formal`: theorem/proof checker exit 0; `qualitative`: codebook schema & provenance check; `simulation`: dry smoke run + invariant checks before `experiment_authorization`; `Type C reframing`: equivalence/crosswalk table check).
 - Long-context/CJK/judgment work is `primary`, not Antigravity.
-- Every leaf is preflighted before launch.
+- Every leaf is preflighted before launch; dispose rejected candidate files selectively without `git restore .`.
 - The primary model owns reconciliation, review, commit, and push.
 
 ## Anti-patterns

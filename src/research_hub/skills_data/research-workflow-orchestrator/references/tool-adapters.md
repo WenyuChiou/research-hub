@@ -41,9 +41,9 @@ An adapter being installed does not authorize its write operations.
 | Human decision | structured MCP elicitation | chat/CLI prompt | identity, scope, or outcome is ambiguous |
 | Release | GitHub/host API after approval | prepare commands/diff only | target branch, checks, or authorization is missing |
 
-## Stage result envelope
+## Stage result envelope & Stage 5 run receipts
 
-Record these fields after any tool call used to advance a stage:
+Record these fields after any tool call used to advance a stage (and use `research-hub context record-run` for Stage 5 `.research/runs/<run_id>.json` portable receipts across all 7 archetypes + Type C reframing):
 
 ```yaml
 action_id: <stable action id>

@@ -84,6 +84,7 @@ def summarize_pending(
     backend: str = "claude",
     max_papers: int | None = None,
     dry_run: bool = False,
+    no_tools: bool = False,
 ) -> list[SummarizeResult]:
     """Summarize notes whose frontmatter status is pending.
 
@@ -131,7 +132,18 @@ def summarize_pending(
             topic_cluster=str(meta.get("topic_cluster", "") or note_path.parent.name),
         )
         try:
-            raw_response = _invoke_backend(backend, prompt)
+            if no_tools:
+                import inspect as _inspect
+
+                _ib_sig = _inspect.signature(_invoke_backend)
+                if "no_tools" in _ib_sig.parameters or any(
+                    p.kind == _inspect.Parameter.VAR_KEYWORD for p in _ib_sig.parameters.values()
+                ):
+                    raw_response = _invoke_backend(backend, prompt, no_tools=True)
+                else:
+                    raw_response = _invoke_backend(backend, prompt)
+            else:
+                raw_response = _invoke_backend(backend, prompt)
             parsed = parse_summary_response(raw_response)
         except Exception as exc:
             results.append(SummarizeResult(note_path, "error", backend=backend, error=str(exc)))
@@ -443,40 +455,45 @@ def _callout(kind: str, content: str, block_id: str) -> str:
     return "\n".join(lines)
 
 
-def _invoke_backend(backend: str, prompt: str) -> str:
+def _invoke_llm_with_profile(backend: str, prompt: str, *, no_tools: bool = False) -> str:
+    from research_hub.errors import MissingExternalTool
+    from research_hub.llm_cli import invoke_llm_cli
+
+    try:
+        output = invoke_llm_cli(
+            backend,
+            prompt,
+            timeout_sec=_BACKEND_TIMEOUT_SECONDS,
+            no_tools=no_tools,
+        )
+    except MissingExternalTool as exc:
+        raise RuntimeError(f"install backend {backend}: `{backend}` was not found on PATH") from exc
+    return (output or "")[:_MAX_BACKEND_OUTPUT_CHARS]
+
+
+def _invoke_backend(backend: str, prompt: str, *, no_tools: bool = False) -> str:
     if backend == "claude":
-        return _invoke_claude(prompt)
+        return _invoke_claude(prompt, no_tools=no_tools)
     if backend == "codex":
-        return _invoke_codex(prompt)
+        return _invoke_codex(prompt, no_tools=no_tools)
     if backend == "gemini":
-        return _invoke_gemini(prompt)
+        return _invoke_gemini(prompt, no_tools=no_tools)
     raise ValueError(f"unknown backend: {backend}")
 
 
-def _invoke_claude(prompt: str) -> str:
-    """v0.87.2.1: feed prompt via stdin (not argv) to avoid Windows cmd.exe's
-    ~8 KB argv length limit and shell-escape issues. Skill context is dropped
-    from the prompt — Claude Code's `claude --print` mode does NOT activate
-    Skills (those are interactive-mode only), and including the long skill
-    markdown was confusing the model into echoing skill descriptions
-    instead of summarizing the paper.
-    """
-    executable = _require_executable("claude", "claude")
-    return _run_backend_command(
-        [executable, "--print"],
-        "claude",
-        stdin_input=prompt,
-    )
+def _invoke_claude(prompt: str, *, no_tools: bool = False) -> str:
+    """Invoke Claude CLI through the shared adapter/isolation boundary."""
+    return _invoke_llm_with_profile("claude", prompt, no_tools=no_tools)
 
 
-def _invoke_codex(prompt: str) -> str:
-    executable = _require_executable("codex", "codex")
-    return _run_backend_command([executable, "exec", "--full-auto", prompt], "codex")
+def _invoke_codex(prompt: str, *, no_tools: bool = False) -> str:
+    """Invoke Codex CLI through the shared adapter/isolation boundary."""
+    return _invoke_llm_with_profile("codex", prompt, no_tools=no_tools)
 
 
-def _invoke_gemini(prompt: str) -> str:
-    executable = _require_executable("gemini-cli", "gemini")
-    return _run_backend_command([executable, prompt], "gemini")
+def _invoke_gemini(prompt: str, *, no_tools: bool = False) -> str:
+    """Invoke Gemini CLI through the shared adapter/isolation boundary."""
+    return _invoke_llm_with_profile("gemini", prompt, no_tools=no_tools)
 
 
 def _require_executable(executable: str, backend: str) -> str:

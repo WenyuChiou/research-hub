@@ -23,6 +23,7 @@ from research_hub.evidence_harness import (
 from research_hub.doctor import check_agent_collab_harness
 from research_hub.workflow_runtime import (
     WorkflowContractError,
+    _pending_envelope_hash,
     decide_workflow,
     harness_status,
     initialize_workflow,
@@ -52,6 +53,7 @@ def _gated_state(path: Path) -> dict:
     state = _state()
     state["status"] = "waiting_for_human"
     state["pending_action"]["gate"] = "external_write"
+    state["pending_action"]["action_hash"] = _pending_envelope_hash(state["pending_action"])
     _write(path, state)
     return state
 
@@ -328,13 +330,16 @@ def test_signed_release_checkpoint_authorizes_accept(monkeypatch, tmp_path):
         },
         "human_authorization": {"key_hashes": {"owner": key_hash}},
     }
+    pending_sample = copy.deepcopy(_state()["pending_action"])
+    pending_sample["gate"] = "external_write"
+    expected_hash = _pending_envelope_hash(pending_sample)
     decision = {
         "gate": "external_write",
         "actor": "human:owner",
         "decision": "approve",
         "timestamp": "2026-08-31T00:00:00Z",
         "rationale": "approved exact action",
-        "affected_action_hash": "f" * 64,
+        "affected_action_hash": expected_hash,
     }
     decision["authorization"] = {
         "scheme": "hmac-sha256",
@@ -363,7 +368,7 @@ def test_signed_release_checkpoint_authorizes_accept(monkeypatch, tmp_path):
         "decisions": [decision],
         "overrides": [],
         "stop_reason": None,
-        "pending_action_hash": "f" * 64,
+        "pending_action_hash": expected_hash,
         "updated_at": "2026-08-31T00:00:00Z",
     }
     policy_path = tmp_path / "policy.json"
@@ -377,8 +382,8 @@ def test_signed_release_checkpoint_authorizes_accept(monkeypatch, tmp_path):
     )
     state_path = Path(initialized["state_path"])
     state = load_state(state_path)
-    state.update(status="waiting_for_human", pending_action=copy.deepcopy(_state()["pending_action"]))
-    state["pending_action"]["gate"] = "external_write"
+    pending_sample["action_hash"] = expected_hash
+    state.update(status="waiting_for_human", pending_action=pending_sample)
     _write(state_path, state)
     monkeypatch.setenv("RESEARCH_HUB_AGENT_POLICY", str(policy_path))
     monkeypatch.setenv("AGENT_COLLAB_HUMAN_KEYS_JSON", json.dumps({"owner": secret}))
@@ -387,7 +392,7 @@ def test_signed_release_checkpoint_authorizes_accept(monkeypatch, tmp_path):
         outcome="accept",
         actor="human:ignored",
         rationale="untrusted caller text",
-        action_hash="f" * 64,
+        action_hash=expected_hash,
     )
     assert result["ok"] is True
     assert result["decision"]["authorization_source"] == "policy_checkpoint"

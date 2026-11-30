@@ -31,10 +31,16 @@ ISOLATION_CONFIG = ("skills.include_instructions=false", "project_doc_max_bytes=
 
 
 def codex_command() -> list[str]:
-    executable = shutil.which("codex")
+    override = os.environ.get("CODEX_PATH", "").strip()
+    executable = override if override else shutil.which("codex")
     if not executable:
         raise WorkspaceError("Codex CLI is not installed; use a portable handoff", "executor_unavailable")
     path = Path(executable)
+    if override:
+        if not path.is_file():
+            raise WorkspaceError("CODEX_PATH does not point to an existing file", "executor_unavailable")
+        path = path.resolve()
+        executable = str(path)
     if os.name == "nt" and path.suffix.lower() in {".cmd", ".ps1", ".bat"}:
         # npm's known JS entrypoint avoids shell interpolation of user input.
         script = path.parent / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
@@ -120,10 +126,24 @@ def _probe_codex_capability(deadline: float) -> dict:
 
 
 def check_policy(workspace, project_id: str) -> dict | None:
-    from research_hub.workflow_runtime import load_state, _evaluate_configured_policy
+    from research_hub.workflow_runtime import load_state, validate_state_document, _evaluate_configured_policy
     path = safe_path(workspace.root, workspace.project_dir(project_id) / "workflow_state.yml", exists=True)
     try:
-        decision = _evaluate_configured_policy(load_state(path))
+        state = load_state(path)
+        if state.get("status") != "running" or state.get("recovery_status") == "reconcile_required":
+            raise WorkspaceError(
+                f"Workflow is not in a clean running state ({state.get('status')}); executor start is blocked",
+                "policy_blocked",
+            )
+        findings = validate_state_document(state, state_path=path)
+        if findings:
+            raise WorkspaceError(
+                f"Workflow state validation failed: {findings[0]['path']}: {findings[0]['message']}",
+                "policy_blocked",
+            )
+        decision = _evaluate_configured_policy(state)
+    except WorkspaceError:
+        raise
     except (ValueError, OSError) as exc:
         raise WorkspaceError(f"Configured policy failed closed: {exc}", "policy_blocked") from exc
     if decision and (decision.get("decision") != "continue" or decision.get("checkpoint_required") or not decision.get("spawn_allowed")):
@@ -239,7 +259,7 @@ def run_codex(workspace, task: dict, adapter, *, timeout: int = 300, cancelled=l
         atomic_json(receipt, invocation, replace=False)
     # An empty, non-project cwd prevents inheriting the research project's MCP
     # config. User config is ignored; authenticated host identity is retained.
-    with tempfile.TemporaryDirectory(prefix="research-hub-codex-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="research-hub-codex-", ignore_cleanup_errors=True) as temporary:
         cwd = Path(temporary)
         output = cwd / "proposal.txt"
         command = [*codex_command(), "exec", "--ignore-user-config", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--json", "-C", str(cwd), "-o", str(output), "-c", 'web_search="disabled"']

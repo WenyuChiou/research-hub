@@ -70,7 +70,7 @@ def test_invoke_llm_cli_claude_uses_stdin():
 
 
 def test_invoke_llm_cli_codex_uses_inline_prompt():
-    """codex adapter embeds prompt inline in cmd, no stdin."""
+    """codex adapter passes prompt via stdin and '-' instead of exposing prompt on CLI."""
     from research_hub.llm_cli import invoke_llm_cli
 
     mock_proc = MagicMock()
@@ -85,8 +85,9 @@ def test_invoke_llm_cli_codex_uses_inline_prompt():
 
     call_kwargs = mock_run.call_args
     cmd = call_kwargs.args[0] if call_kwargs.args else call_kwargs.kwargs.get("args", [])
-    assert "my prompt" in cmd
-    assert call_kwargs.kwargs.get("input") is None
+    assert "my prompt" not in cmd
+    assert "-" in cmd
+    assert call_kwargs.kwargs.get("input") == "my prompt"
 
 
 def test_invoke_llm_cli_unknown_cli_raises():

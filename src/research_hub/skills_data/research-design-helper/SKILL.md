@@ -87,9 +87,13 @@ status: draft     # draft | reviewed | confirmed | locked (whole-brief approval)
 
 Whole-brief approval uses a single lightweight frontmatter signal (`reviewed`,
 `confirmed`, or `locked`) with `placeholder_segments: []` and a non-`_TODO_`
-Sharpened RQ in §1. Unresolved `_TODO_` or `not-applicable:` notes in §§2–5 may
-remain documented while exploratory work or discussion proceeds, rather than
-requiring brittle field-by-field re-locking on every edit.
+Sharpened RQ in §1 (or `**Central Theorem**` / `**Central Thesis**` for formal
+and qualitative briefs). Unresolved `_TODO_` or `not-applicable: <reason>` notes
+in §§2–5 may remain documented while bounded Stage 4 scaffolding proceeds, rather
+than requiring brittle field-by-field re-locking on every edit. Before Stage 5
+**confirmatory execution** (`target_stage="confirmatory"`), resolve §§3–4 `_TODO_`
+items and `**Falsification condition**` (or mark each genuinely inapplicable item
+with `not-applicable: <reason>`).
 
 If the file already exists, **update don't replace**: keep human-edited sections intact, only fill blanks unless the user explicitly says "regenerate from scratch".
 

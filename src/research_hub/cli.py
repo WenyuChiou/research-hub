@@ -468,6 +468,17 @@ def build_parser() -> argparse.ArgumentParser:
     workflow_migrate.add_argument("--apply", action="store_true", help="Apply atomically after creating a backup")
     workflow_migrate.add_argument("--json", action="store_true")
 
+    workflow_prepare = workflow_sub.add_parser("prepare-action", help="Prepare a gated pending action with envelope hash")
+    workflow_prepare.add_argument("--state", default=".research/workflow_state.yml")
+    workflow_prepare.add_argument("--action-id", required=True)
+    workflow_prepare.add_argument("--gate", required=True, choices=["scope_commitment", "external_write", "experiment_authorization", "semantic_revision", "release_authorization"])
+    workflow_prepare.add_argument("--tool", required=True)
+    workflow_prepare.add_argument("--mode", default="write", choices=["read_only", "preview", "write"])
+    workflow_prepare.add_argument("--scope", default=".research/")
+    workflow_prepare.add_argument("--parameters-hash", default="")
+    workflow_prepare.add_argument("--validation-contract", default="Operator verified candidate and artifacts.")
+    workflow_prepare.add_argument("--json", action="store_true")
+
     config_parser = subparsers.add_parser("config", help="Config maintenance commands")
     config_sub = config_parser.add_subparsers(dest="config_command", required=True)
     config_sub.add_parser(
@@ -1287,6 +1298,9 @@ def build_parser() -> argparse.ArgumentParser:
         "audit", help="Audit .research/ for required fields, freshness, dataset paths",
     )
     context_audit_p.add_argument("--vault", default=None)
+    context_audit_p.add_argument("--project-id", default=None)
+    context_audit_p.add_argument("--target-stage", default=None, choices=["orient", "design", "scaffold", "confirmatory"])
+    context_audit_p.add_argument("--strict", action="store_true", help="Exit 1 on warnings, unready confirmatory brief, or invalid provenance")
     context_compress_p = context_subparsers.add_parser(
         "compress",
         help="Point at the research-context-compressor AI skill (or --print-prompt)",
@@ -1296,6 +1310,46 @@ def build_parser() -> argparse.ArgumentParser:
         "--print-prompt", action="store_true",
         help="Emit the canonical compression prompt for piping into an AI CLI",
     )
+    context_rec_p = context_subparsers.add_parser(
+        "record-run", help="Record a Stage 5 portable run receipt under .research/runs/",
+    )
+    context_rec_p.add_argument("--vault", default=None)
+    context_rec_p.add_argument("--project-id", default=None)
+    context_rec_p.add_argument("--run-id", required=True)
+    context_rec_p.add_argument("--command-text", required=True)
+    context_rec_p.add_argument("--archetype", default=None)
+    context_rec_p.add_argument("--contribution-type", default=None)
+    context_rec_p.add_argument("--status", default="completed")
+    context_rec_p.add_argument(
+        "--classification",
+        choices=["confirmatory", "exploratory"],
+        default=None,
+    )
+    context_rec_p.add_argument("--primary-endpoint", default=None)
+    context_rec_p.add_argument("--deviation-reason", default=None)
+    context_rec_p.add_argument("--seed", default=None)
+    context_rec_p.add_argument("--n-repeats", type=int, default=None)
+    context_rec_p.add_argument("--delegate-model", default=None)
+    context_rec_p.add_argument("--experimental-model", default=None)
+    context_rec_p.add_argument("--prompt-sha256", default=None)
+    context_rec_p.add_argument("--environment-lock-sha256", default=None)
+    context_rec_p.add_argument("--script-path", default=None)
+    context_rec_p.add_argument("--inputs-json", default=None)
+    context_rec_p.add_argument("--controls-json", default=None)
+    context_rec_p.add_argument("--outputs-json", default=None)
+    context_rec_p.add_argument("--notes", default=None)
+
+    context_scope_p = context_subparsers.add_parser(
+        "check-scope", help="Verify Stage 4 delegate edits stayed within allowed paths and compile",
+    )
+    context_scope_p.add_argument("--vault", default=None)
+    context_scope_p.add_argument("--allowed", nargs="*", default=[])
+    context_scope_p.add_argument("--protected", nargs="*", default=None)
+    context_scope_p.add_argument("--expected", nargs="*", default=None)
+    context_scope_p.add_argument("--before-snapshot", default=None, help="Pre-run JSON snapshot path captured before delegate execution")
+    context_scope_p.add_argument("--baseline-commit", default=None, help="Baseline Git commit SHA before delegate execution")
+    context_scope_p.add_argument("--write-snapshot", default=None, help="Write pre-run baseline JSON snapshot for scope verification")
+    context_scope_p.add_argument("--no-compile", action="store_true")
 
     topic_parser = subparsers.add_parser(
         "topic",
