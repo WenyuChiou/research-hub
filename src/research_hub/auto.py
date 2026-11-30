@@ -168,8 +168,18 @@ def auto_pipeline(
     if not isinstance(user_adapters, dict):
         user_adapters = {}
     if llm_cli is None:
+        import inspect as _inspect
+
+        _det_sig = _inspect.signature(detect_llm_cli)
+        _det_params = _det_sig.parameters
+        _has_varkw = any(p.kind == _inspect.Parameter.VAR_KEYWORD for p in _det_params.values())
+        _det_kwargs: dict = {}
+        if "user_adapters" in _det_params or _has_varkw:
+            _det_kwargs["user_adapters"] = user_adapters
+        if "no_tools" in _det_params or _has_varkw:
+            _det_kwargs["no_tools"] = True
         try:
-            effective_cli = detect_llm_cli(user_adapters=user_adapters)
+            effective_cli = detect_llm_cli(**_det_kwargs)
         except TypeError:
             # Preserve older tests/callers that monkeypatch detect_llm_cli
             # with a zero-argument function.
@@ -747,7 +757,18 @@ def _run_summary_step(
     """
     from research_hub.summarize import summarize_cluster
 
-    cli = llm_cli or detect_llm_cli()
+    if llm_cli:
+        cli = llm_cli
+    else:
+        import inspect as _inspect
+
+        _det_sig = _inspect.signature(detect_llm_cli)
+        if "no_tools" in _det_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _det_sig.parameters.values()
+        ):
+            cli = detect_llm_cli(no_tools=True)
+        else:
+            cli = detect_llm_cli()
     if not cli:
         _step_log(report, "summary", True, _elapsed(started, report),
                   "skipped (no supported LLM CLI on PATH)", print_progress)
@@ -757,7 +778,15 @@ def _run_summary_step(
     summary_count = 0
     summary_errors = 0
     try:
-        summary_report = summarize_cluster(cfg, slug, llm_cli=cli, apply=True)
+        import inspect as _inspect
+
+        _sc_sig = _inspect.signature(summarize_cluster)
+        _sc_kwargs: dict = {"llm_cli": cli, "apply": True}
+        if "no_tools" in _sc_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _sc_sig.parameters.values()
+        ):
+            _sc_kwargs["no_tools"] = True
+        summary_report = summarize_cluster(cfg, slug, **_sc_kwargs)
     except Exception as exc:
         summary_errors = 1
         _step_log(report, "summary", False, _elapsed(started, report),
@@ -810,11 +839,16 @@ def _run_summary_step(
     paper_failed = 0
     paper_errors = 0
     try:
+        import inspect as _inspect
         from research_hub.paper_summarize import summarize_pending
 
-        results = summarize_pending(
-            cfg, cluster_slug_filter=slug, backend=cli, dry_run=False
-        )
+        _sp_sig = _inspect.signature(summarize_pending)
+        _sp_kwargs: dict = {"cluster_slug_filter": slug, "backend": cli, "dry_run": False}
+        if "no_tools" in _sp_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _sp_sig.parameters.values()
+        ):
+            _sp_kwargs["no_tools"] = True
+        results = summarize_pending(cfg, **_sp_kwargs)
         # v0.88.8: SummarizeResult exposes its outcome under `.action`,
         # not `.status` — v0.88.6 read the wrong attribute, so the count
         # always logged as "0 done" even when 12+ paper notes had actually
@@ -881,7 +915,18 @@ def _run_crystal_step(
     prompt_path = artifacts_dir / "crystal-prompt.md"
     prompt_path.write_text(prompt, encoding="utf-8")
 
-    cli_name = llm_cli or detect_llm_cli()
+    import inspect as _inspect
+
+    if llm_cli:
+        cli_name = llm_cli
+    else:
+        _det_sig = _inspect.signature(detect_llm_cli)
+        if "no_tools" in _det_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _det_sig.parameters.values()
+        ):
+            cli_name = detect_llm_cli(no_tools=True)
+        else:
+            cli_name = detect_llm_cli()
     if cli_name is None:
         _step_log(report, "crystals", False, _elapsed(started, report),
                   f"no LLM CLI on PATH (supported adapters not found); prompt saved to {prompt_path}",
@@ -893,7 +938,13 @@ def _run_crystal_step(
         # cards × ~50 papers' worth of context); the default 180 s
         # _invoke_llm_cli timeout was tripping out in real Stage B runs
         # with full-size clusters. Bump to 600 s for this step only.
-        raw_response = _invoke_llm_cli(cli_name, prompt, timeout_sec=600.0)
+        _inv_sig = _inspect.signature(_invoke_llm_cli)
+        _inv_kwargs: dict = {"timeout_sec": 600.0}
+        if "no_tools" in _inv_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _inv_sig.parameters.values()
+        ):
+            _inv_kwargs["no_tools"] = True
+        raw_response = _invoke_llm_cli(cli_name, prompt, **_inv_kwargs)
     except Exception as exc:
         _step_log(report, "crystals", False, _elapsed(started, report),
                   f"{cli_name} failed: {exc}; prompt saved to {prompt_path}",
@@ -931,10 +982,28 @@ def _run_cluster_overview_step(
     print_progress: bool,
 ) -> None:
     """Best-effort cluster overview autofill after ingest."""
+    import inspect as _inspect
     from research_hub.cluster_overview import overview_cluster
 
+    if llm_cli:
+        cli = llm_cli
+    else:
+        _det_sig = _inspect.signature(detect_llm_cli)
+        if "no_tools" in _det_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _det_sig.parameters.values()
+        ):
+            cli = detect_llm_cli(no_tools=True)
+        else:
+            cli = detect_llm_cli()
+
     try:
-        overview_report = overview_cluster(cfg, slug, llm_cli=llm_cli, apply=True)
+        _ov_sig = _inspect.signature(overview_cluster)
+        _ov_kwargs: dict = {"llm_cli": cli, "apply": True}
+        if "no_tools" in _ov_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _ov_sig.parameters.values()
+        ):
+            _ov_kwargs["no_tools"] = True
+        overview_report = overview_cluster(cfg, slug, **_ov_kwargs)
     except Exception as exc:
         _step_log(report, "cluster_overview", False, _elapsed(started, report),
                   f"overview step failed: {exc}", print_progress)
@@ -1232,7 +1301,18 @@ def _run_fit_check_step(
             )
         return kept
 
-    cli = llm_cli or detect_llm_cli()
+    if llm_cli:
+        cli = llm_cli
+    else:
+        import inspect as _inspect
+
+        _det_sig = _inspect.signature(detect_llm_cli)
+        if "no_tools" in _det_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _det_sig.parameters.values()
+        ):
+            cli = detect_llm_cli(no_tools=True)
+        else:
+            cli = detect_llm_cli()
     if not cli:
         for paper in papers:
             quarantine_paper(
@@ -1260,11 +1340,17 @@ def _run_fit_check_step(
         except Exception:
             pass
 
+        import inspect as _inspect
+
         prompt = emit_prompt(slug, papers, definition=definition)
-        try:
-            raw = _invoke_llm_cli(cli, prompt, user_adapters=user_adapters)
-        except TypeError:
-            raw = _invoke_llm_cli(cli, prompt)
+        _inv_sig = _inspect.signature(_invoke_llm_cli)
+        _has_varkw = any(p.kind == _inspect.Parameter.VAR_KEYWORD for p in _inv_sig.parameters.values())
+        _invoke_kwargs: dict = {}
+        if "user_adapters" in _inv_sig.parameters or _has_varkw:
+            _invoke_kwargs["user_adapters"] = user_adapters
+        if "no_tools" in _inv_sig.parameters or _has_varkw:
+            _invoke_kwargs["no_tools"] = True
+        raw = _invoke_llm_cli(cli, prompt, **_invoke_kwargs)
         payload = _extract_first_json(raw)
         if payload is None:
             for paper in papers:

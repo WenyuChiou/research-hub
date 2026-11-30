@@ -1,47 +1,41 @@
 #!/usr/bin/env python3
-"""Validate `.paper/claims.yml` files against the anti-leakage schema.
+"""Validate `.paper/claims.yml` files against the anti-leakage & typed-evidence schema.
 
 Usage:
 
-    python scripts/check_claims_schema.py [--evidence-root PATH] <path-to-claims.yml> [<more-paths>...]
+    python scripts/check_claims_schema.py [--evidence-root PATH] [--figures-file PATH] [--strict] <path-to-claims.yml> [<more-paths>...]
 
-If no paths are given, prints a usage message and exits with code 2.
-The actual schema / validator behavior is exercised by the test suite
-at ``tests/test_check_claims_schema.py``.
+Enforces the anti-leakage rule from ``skills/paper-memory-builder/SKILL.md``:
 
-Enforces the anti-leakage rule from
-``skills/paper-memory-builder/SKILL.md`` §"Anti-leakage rule":
-
-    An active claim with empty or absent ``evidence_artifacts`` MUST have
-    ``status: gap`` plus a non-empty ``gap_reason``. Editorially removed
-    claims use ``status: rejected`` and may omit evidence or use an empty
-    array without ``gap_reason``; rejection is not scientific contradiction.
-    A gap requires gap_reason even when evidence pointers are present.
-
-Validation is read-only: it does not coerce statuses, renumber IDs, or
-remove unknown fields. It checks structure, not scientific support.
-
-Exits non-zero on validation errors with human-readable
-location pointer (e.g. ``claims[3].status``). Designed to be called
-from CI alongside the rest of the test suite.
-
-Requires: PyYAML + jsonschema (both already declared in the project's
-test dependencies).
+    An active claim with empty or absent ``evidence_artifacts`` (and no valid
+    ``manuscript_anchors``) MUST have ``status: gap`` plus a non-empty
+    ``gap_reason``. Editorially removed claims use ``status: rejected`` and
+    may omit evidence without ``gap_reason``; rejection is editorial removal,
+    not scientific contradiction.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 from typing import Iterable
 
-import yaml
-from jsonschema import Draft202012Validator
-
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from jsonschema import Draft202012Validator  # noqa: E402
+
+from research_hub.paper_memory import (  # noqa: E402
+    _load_json_schema,
+    check_evidence_artifacts,
+    format_schema_path,
+    validate_claims_file,
+)
+
+
 SCHEMA_PATH = (
     REPO_ROOT
     / "skills"
@@ -52,117 +46,56 @@ SCHEMA_PATH = (
 
 
 def _load_schema() -> dict:
-    with SCHEMA_PATH.open(encoding="utf-8") as f:
-        return json.load(f)
+    return _load_json_schema("claims.schema.json")
 
 
 def _format_path(absolute_path) -> str:
-    """Render jsonschema's absolute_path deque as a dotted path with
-    bracketed integer indexes, e.g. ``claims[3].status``."""
-    parts: list[str] = []
-    for p in absolute_path:
-        if isinstance(p, int):
-            if not parts:
-                parts.append(f"[{p}]")
-            else:
-                parts[-1] = parts[-1] + f"[{p}]"
-        else:
-            parts.append(str(p))
-    return ".".join(parts) if parts else "<root>"
+    return format_schema_path(absolute_path)
 
 
-def _check_evidence_artifacts(
-    path: Path,
-    data: object,
-    evidence_root: Path,
-) -> list[str]:
-    """Verify non-rejected claims' evidence_artifacts resolve inside
-    ``evidence_root`` and exist on disk."""
-    if not isinstance(data, dict):
-        return []
-    claims = data.get("claims")
-    if not isinstance(claims, list):
-        return []
-
-    root_resolved = evidence_root.resolve()
-    errors: list[str] = []
-    for idx, claim in enumerate(claims):
-        if not isinstance(claim, dict):
-            continue
-        if claim.get("status") == "rejected":
-            continue
-        artifacts = claim.get("evidence_artifacts")
-        if not isinstance(artifacts, list):
-            continue
-        for art_idx, artifact in enumerate(artifacts):
-            if not isinstance(artifact, str) or not artifact.strip():
-                continue
-            loc = f"claims[{idx}].evidence_artifacts[{art_idx}]"
-            art_path = Path(artifact)
-            if art_path.is_absolute() or art_path.anchor:
-                errors.append(
-                    f"{path}: {loc}: artifact path {artifact!r} must be relative to --evidence-root ({evidence_root})"
-                )
-                continue
-            try:
-                resolved = (root_resolved / art_path).resolve()
-            except OSError as exc:
-                errors.append(
-                    f"{path}: {loc}: artifact path {artifact!r} cannot be resolved under --evidence-root ({evidence_root}): {exc}"
-                )
-                continue
-            if not resolved.is_relative_to(root_resolved):
-                errors.append(
-                    f"{path}: {loc}: artifact path {artifact!r} escapes --evidence-root ({evidence_root})"
-                )
-                continue
-            if resolved == root_resolved:
-                errors.append(
-                    f"{path}: {loc}: artifact path {artifact!r} must name a path inside --evidence-root, not the root directory itself"
-                )
-                continue
-            if not resolved.exists():
-                errors.append(
-                    f"{path}: {loc}: artifact {artifact!r} does not exist under --evidence-root ({evidence_root})"
-                )
-    return errors
+def _check_evidence_artifacts(path: Path, data: object, evidence_root: Path) -> list[str]:
+    return check_evidence_artifacts(path, data, evidence_root, strict=False)
 
 
 def validate_file(
     path: Path,
     validator: Draft202012Validator,
     evidence_root: Path | None = None,
+    *,
+    figures_file: Path | None = None,
+    strict: bool = False,
 ) -> list[str]:
-    """Return a list of human-readable error strings; empty list = clean."""
-    if not path.exists():
-        return [f"{path}: file not found"]
-    try:
-        with path.open(encoding="utf-8") as f:
-            data = yaml.safe_load(f)
-    except yaml.YAMLError as exc:
-        return [f"{path}: YAML parse error: {exc}"]
-    if data is None:
-        return [f"{path}: file is empty"]
-    errors = sorted(
-        validator.iter_errors(data), key=lambda e: list(e.absolute_path)
+    return validate_claims_file(
+        path,
+        validator,
+        evidence_root=evidence_root,
+        figures_file=figures_file,
+        strict=strict,
     )
-    out = [f"{path}: {_format_path(err.absolute_path)}: {err.message}" for err in errors]
-    if evidence_root is not None:
-        out.extend(_check_evidence_artifacts(path, data, evidence_root))
-    return out
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="check_claims_schema.py",
-        usage="%(prog)s [--evidence-root PATH] <path-to-claims.yml> [<more-paths>...]",
+        usage="%(prog)s [--evidence-root PATH] [--figures-file PATH] [--strict] <path-to-claims.yml> [<more-paths>...]",
         description="Validate .paper/claims.yml files against the anti-leakage schema.",
     )
     parser.add_argument(
         "--evidence-root",
         type=Path,
         default=None,
-        help="Optional root directory; when set, verify non-empty evidence_artifacts on non-rejected claims resolve safely inside PATH and exist on disk.",
+        help="Optional root directory; when set, verify non-empty evidence_artifacts on non-rejected claims resolve safely inside PATH and exist on disk as files.",
+    )
+    parser.add_argument(
+        "--figures-file",
+        type=Path,
+        default=None,
+        help="Optional .paper/figures.yml path to check two-way reciprocity with claims[].figure_or_table.",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Require verifiable evidence_artifacts or typed manuscript_anchors on every supported claim.",
     )
     parser.add_argument(
         "paths",
@@ -187,7 +120,7 @@ def main(argv: Iterable[str]) -> int:
     if not parsed.paths:
         print(
             "usage: python scripts/check_claims_schema.py "
-            "[--evidence-root PATH] <path-to-claims.yml> [<more-paths>...]",
+            "[--evidence-root PATH] [--figures-file PATH] [--strict] <path-to-claims.yml> [<more-paths>...]",
             file=sys.stderr,
         )
         return 2
@@ -205,7 +138,15 @@ def main(argv: Iterable[str]) -> int:
 
     all_errors: list[str] = []
     for arg in parsed.paths:
-        all_errors.extend(validate_file(Path(arg), validator, evidence_root=evidence_root))
+        all_errors.extend(
+            validate_file(
+                Path(arg),
+                validator,
+                evidence_root=evidence_root,
+                figures_file=parsed.figures_file,
+                strict=bool(parsed.strict),
+            )
+        )
 
     if all_errors:
         print(
@@ -218,9 +159,7 @@ def main(argv: Iterable[str]) -> int:
         return 1
 
     n_files = len(parsed.paths)
-    print(
-        f"claims schema check OK ({n_files} file{'s' if n_files != 1 else ''})"
-    )
+    print(f"claims schema check OK ({n_files} file{'s' if n_files != 1 else ''})")
     return 0
 
 

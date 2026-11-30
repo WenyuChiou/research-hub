@@ -44,6 +44,64 @@ def process_alive(pid: int) -> bool:
         return True
 
 
+def process_start_token(pid: int) -> str | None:
+    """Return an OS-specific process creation token to detect PID reuse."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        api.OpenProcess.restype = wintypes.HANDLE
+        api.GetProcessTimes.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+        ]
+        api.GetProcessTimes.restype = wintypes.BOOL
+        api.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = api.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        try:
+            creation = wintypes.FILETIME()
+            exit_t = wintypes.FILETIME()
+            kernel = wintypes.FILETIME()
+            user = wintypes.FILETIME()
+            if not api.GetProcessTimes(
+                handle, ctypes.byref(creation), ctypes.byref(exit_t), ctypes.byref(kernel), ctypes.byref(user)
+            ):
+                return None
+            return f"nt:{creation.dwHighDateTime}:{creation.dwLowDateTime}"
+        finally:
+            api.CloseHandle(handle)
+    stat_path = Path(f"/proc/{pid}/stat")
+    if stat_path.is_file():
+        try:
+            raw = stat_path.read_text(encoding="utf-8", errors="replace")
+            rparen = raw.rfind(")")
+            if rparen != -1:
+                fields = raw[rparen + 2 :].split()
+                if len(fields) > 19:
+                    return f"proc:{fields[19]}"
+        except OSError:
+            return None
+    return None
+
+
+def owner_alive(pid: int, expected_token: str | None = None) -> bool:
+    """Check whether ``pid`` is alive AND still the same process instance when token is known."""
+    if not process_alive(pid):
+        return False
+    if expected_token is not None:
+        current_token = process_start_token(pid)
+        if current_token is not None and current_token != expected_token:
+            return False
+    return True
+
+
 class WindowsJob:
     def __init__(self):
         import ctypes

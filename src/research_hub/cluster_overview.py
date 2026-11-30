@@ -393,7 +393,8 @@ def apply_overview(cfg, cluster_slug, payload, *, force: bool = False) -> Overvi
     )
 
 
-def overview_cluster(cfg, cluster_slug, *, llm_cli=None, apply=False, force=False) -> OverviewReport:
+def overview_cluster(cfg, cluster_slug, *, llm_cli=None, apply=False, force=False, no_tools: bool = False) -> OverviewReport:
+    import inspect as _inspect
     from research_hub.llm_cli import (
         _extract_first_json,
         detect_llm_cli,
@@ -408,7 +409,18 @@ def overview_cluster(cfg, cluster_slug, *, llm_cli=None, apply=False, force=Fals
         report.error = str(exc)
         return report
 
-    cli = llm_cli or detect_llm_cli()
+    if llm_cli:
+        cli = llm_cli
+    elif no_tools:
+        _det_sig = _inspect.signature(detect_llm_cli)
+        if "no_tools" in _det_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _det_sig.parameters.values()
+        ):
+            cli = detect_llm_cli(no_tools=True)
+        else:
+            cli = detect_llm_cli()
+    else:
+        cli = detect_llm_cli()
     if not cli:
         prompt_dir = Path(cfg.research_hub_dir) / "artifacts" / cluster_slug
         prompt_dir.mkdir(parents=True, exist_ok=True)
@@ -419,7 +431,16 @@ def overview_cluster(cfg, cluster_slug, *, llm_cli=None, apply=False, force=Fals
 
     report.cli_used = cli
     try:
-        raw = _invoke_llm_cli(cli, prompt)
+        if no_tools:
+            _inv_sig = _inspect.signature(_invoke_llm_cli)
+            if "no_tools" in _inv_sig.parameters or any(
+                p.kind == _inspect.Parameter.VAR_KEYWORD for p in _inv_sig.parameters.values()
+            ):
+                raw = _invoke_llm_cli(cli, prompt, no_tools=True)
+            else:
+                raw = _invoke_llm_cli(cli, prompt)
+        else:
+            raw = _invoke_llm_cli(cli, prompt)
     except Exception as exc:
         report.ok = False
         report.error = f"LLM CLI {cli!r} invocation failed: {exc}"

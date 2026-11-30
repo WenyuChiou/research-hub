@@ -116,6 +116,32 @@ class WorkspaceService:
                 return replay_profile(self.workspace, project_id, **values)
             if operation == "show":
                 return self.workspace.snapshot(project_id)
+            if operation == "decision-preview":
+                from .core import build_decision_preview
+                return {"ok": True, "preview": build_decision_preview(self.workspace, project_id)}
+            if operation == "run-receipt-save":
+                from research_hub.run_provenance import record_run_receipt
+                project = self.workspace.project(project_id)
+                self.workspace.project_dir(project_id)
+                ws_root = getattr(self.workspace, "raw_root", self.workspace.root)
+                return record_run_receipt(
+                    ws_root,
+                    project_id=project_id,
+                    default_archetype=project.get("archetype", "empirical"),
+                    default_contribution_type=project.get("contribution_type"),
+                    **values,
+                )
+            if operation == "run-receipt-list":
+                from research_hub.run_provenance import load_run_receipts, summarize_trial_ledger
+                self.workspace.project(project_id)
+                self.workspace.project_dir(project_id)
+                ws_root = getattr(self.workspace, "raw_root", self.workspace.root)
+                return {
+                    "ok": True,
+                    "project_id": project_id,
+                    "trial_summary": summarize_trial_ledger(ws_root, project_id=project_id),
+                    "receipts": load_run_receipts(ws_root, project_id=project_id),
+                }
             if operation == "preview_text":
                 return self.preview_text(project_id, **values)
             if operation in {"native-summary-context", "native-summary-import", "native-summary-read", "native-summary-export"}:
@@ -183,6 +209,10 @@ class WorkspaceService:
             from .actions import ActionService
             actions = ActionService(self.workspace)
             if operation == "prepare":
+                if "include_restricted_sources" in values and not isinstance(
+                    values["include_restricted_sources"], bool
+                ):
+                    raise WorkspaceError("include_restricted_sources must be a boolean", "invalid_request")
                 return {"ok": True, "action": actions.prepare_delivery(**values)}
             action_id = values.pop("action_id")
             if operation == "show":

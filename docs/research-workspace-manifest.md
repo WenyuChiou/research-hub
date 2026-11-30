@@ -327,6 +327,13 @@ claims:
 ```
 
 **Required per claim**: `id`, `text`, `status`.
+**Optional provenance fields (v1.5.0+)**: `evidence_type`, `execution_status`, `scientific_outcome`, `manuscript_anchors`, `run_ids`, `artifact_digests`, `figure_or_table`. Keep real file paths in `evidence_artifacts` and prose anchors in `manuscript_anchors`.
+
+## Schema: `.research/runs/<run_id>.json` (Stage 5 portable run receipts, v1.5.0+)
+
+Written via `research-hub context record-run` (or `WorkspaceService` `run-receipt-save`) and validated against `research-run-receipt-1.0.json`:
+- Binds `archetype`, optional `contribution_type`, `design_revision` (`brief_sha256`, `plan_version`, `classification: confirmatory | exploratory`, `deviation_reason`), `execution` (`status`, `command_or_procedure`, `git_commit`, `seed`, `n_repeats`, separate `delegate_model` vs `experimental_model`, `prompt_sha256`), `inputs` (`split_role`, `entity_key`, `temporal_cutoff`), `controls` (`control_role`, `matched_baseline_run_id`, `outcome_polarity`), and `outputs` (`path`, `sha256`).
+- Run `research-hub context audit --strict` at stage transitions to verify run digests, `N_trials` matrix coverage, confirmatory brief readiness, and `.paper/` claims/figures reciprocity.
 
 ## Schema: `.paper/figures.yml`
 

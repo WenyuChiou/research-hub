@@ -77,5 +77,11 @@ def test_workspace_docs_describe_current_isolation_and_human_bounds():
 
 def test_reviewed_visual_assets_have_exact_provenance():
     provenance = json.loads((ROOT / "docs/workspace-visual-provenance.json").read_text(encoding="utf-8"))
+    tracked_pngs = {
+        p.name
+        for p in (ROOT / "docs/images").glob("*.png")
+        if p.name.startswith(("workspace-", "showcase-", "hero-", "social-"))
+    }
+    assert set(provenance["assets"]) == tracked_pngs
     for filename, record in provenance["assets"].items():
         assert hashlib.sha256((ROOT / "docs/images" / filename).read_bytes()).hexdigest() == record["sha256"]

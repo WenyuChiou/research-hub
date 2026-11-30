@@ -32,13 +32,19 @@ claims:
 
 ### Anti-leakage rule (binding)
 
-An active claim with empty or absent `evidence_artifacts` MUST have
-`status: gap` and a non-empty `gap_reason`. Never emit such a claim as
-`status: draft` or `status: supported` — that would leak an
-unsupported claim into the downstream writing/audit pipeline as if it
-were backed by evidence.
+An active claim with empty or absent `evidence_artifacts` (and no valid
+`manuscript_anchors` on a `draft` or non-empirical `source_passage` /
+`formal_proof` / `qualitative_coding` / `conceptual_mapping` claim) MUST have
+`status: gap` and a non-empty `gap_reason`. Never emit an unsupported claim as
+`status: draft` or `status: supported`. Keep file paths in `evidence_artifacts`
+and section/citation pointers in `manuscript_anchors` so `--evidence-root`
+validates disk files without failing on prose anchors.
 
-`status: rejected` means editorial removal, not scientific contradiction.
+`status: rejected` means editorial removal, not scientific contradiction. Keep
+`execution_status` (`completed | aborted | not_applicable`) and
+`scientific_outcome` (`supporting | null | falsified | mixed | inconclusive`)
+separate from editorial `status`: a verified null or falsifying run can hold
+`status: supported` with `scientific_outcome: falsified` (or `null`).
 It permits absent or empty `evidence_artifacts` without `gap_reason`.
 A `gap` may have evidence pointers but always requires `gap_reason`;
 pointers alone do not prove support or justify promotion.
@@ -71,10 +77,16 @@ leave the original file unchanged, rather than coercing statuses or deleting
 fields. The validator checks structure, not evidence existence or scientific
 support; it does not implement the editorial transitions above.
 
-The structural rules are enforced by `scripts/check_claims_schema.py` (CI) and
-the JSON Schema at `references/claims.schema.json`. If you edit
-`.paper/claims.yml` by hand, run `python scripts/check_claims_schema.py
-<path-to-claims.yml>` before committing.
+The structural rules are enforced by `scripts/check_claims_schema.py` (CI) /
+`research-hub-check-claims` (wheel CLI) and `references/claims.schema.json`,
+and displays by `scripts/check_figures_schema.py` / `research-hub-check-figures`
+and `references/figures.schema.json`.
+If you edit `.paper/claims.yml` or `.paper/figures.yml` by hand, run:
+
+```bash
+research-hub-check-claims --evidence-root . --figures-file .paper/figures.yml .paper/claims.yml
+research-hub-check-figures --evidence-root . --claims-file .paper/claims.yml .paper/figures.yml
+```
 
 ## `.paper/figures.yml`
 
@@ -82,13 +94,21 @@ the JSON Schema at `references/claims.schema.json`. If you edit
 figures:
   - id: "Fig1"
     file: "outputs/figures/Fig1_study_area.png"
+    source_data:
+      - path: "data/gauges.csv"
+    generating_script: "scripts/plot_study_area.py"
+    units: "km"
+    denominator_n: 12
+    uncertainty_metric: "not-applicable: descriptive site map"
     panels: ["a) site map", "b) gauge locations"]
     key_numbers: ["12 gauges", "1985-2024 record length"]
     supports_claims: []
     caption_in_manuscript: "Figure 1. Study area..."
+tables: []
 ```
 
-**Required per figure:** `id`, `file`, `supports_claims` (may be `[]`).
+**Required per display (`figures[]` / `tables[]`):** `id`, `file`, `supports_claims` (may be `[]`).
+**Strict provenance (for displays backing `status: supported` claims):** provide `source_data` / `generating_script` (and `document_sha256` + `embedded_locator` when `file` uses an `embedded-in-*` sentinel), or an explicit `provenance_na_reason: "not-applicable: <reason>"`. Keep `claims[].figure_or_table` and `supports_claims` symmetric.
 
 ### `file:` sentinel values (v0.3.16+)
 

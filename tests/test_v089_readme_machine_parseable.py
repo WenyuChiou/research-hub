@@ -37,18 +37,21 @@ def test_researcher_first_visuals_and_preview_install_are_bilingual():
     root = Path(__file__).resolve().parents[1]
     for readme, locale in (("README.md", "en"), ("README.zh-TW.md", "zh-TW")):
         text = (root / readme).read_text(encoding="utf-8")
+        hero = f"docs/images/hero-ecosystem.{locale}.png"
         lifecycle = f"docs/images/workspace-lifecycle.{locale}.png"
         screenshot = f"docs/images/workspace-ui.{locale}.png"
         writing = f"docs/images/workspace-writing.{locale}.png"
-        assert lifecycle in text[:2500]
-        assert text.index(lifecycle) < text.index(screenshot) < text.index(writing)
-        # Main quickstart uses the current source clone + one-command launcher;
+        assert hero in text[:1500]
+        assert text.index(hero) < text.index(screenshot) < text.index(lifecycle) < text.index(writing)
+        # Main quickstart uses PyPI install + one-command launcher ahead of source clone;
         # historical detached-checkout pins live in docs/readme-verification-history.md.
         assert "git checkout --detach 1f0726a7e92a1231e633963f17236a2f5c1eab8f" not in text
+        assert "pip install -U research-hub-pipeline" in text
+        assert "research-hub open --demo" in text
         for executable in ("./.venv/bin/python", r".\.venv\Scripts\python.exe"):
             assert f"{executable} -m research_hub open --demo" in text
         assert "docs/workspace-architecture.md" in text
-        for relative in (lifecycle, screenshot, writing):
+        for relative in (hero, lifecycle, screenshot, writing, "docs/images/social-preview.png"):
             assert (root / relative).is_file()
 
 

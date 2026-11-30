@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import glob as _glob
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -117,6 +118,16 @@ def _project_root_from_args(args, cfg) -> Path:
     raise ValueError("--vault is required when no research-hub config is loaded")
 
 
+def _raw_project_root_from_args(args, cfg) -> Path:
+    """Return the un-resolved project root path so symlinked ancestors remain observable."""
+    explicit = getattr(args, "vault", None) or getattr(args, "project_root", None)
+    if explicit:
+        return Path(explicit).expanduser()
+    if cfg is not None and getattr(cfg, "research_hub_dir", None):
+        return Path(cfg.research_hub_dir).parent
+    raise ValueError("--vault is required when no research-hub config is loaded")
+
+
 def context_init(args, cfg) -> int:
     """Create a `.research/` skeleton at the resolved project root.
 
@@ -158,7 +169,10 @@ _REMOTE_URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 def _load_yaml_checked(path: Path) -> tuple[dict | None, str | None]:
     if not path.exists():
         return None, None
-    text = path.read_text(encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return None, f"unreadable ({type(exc).__name__})"
     try:
         import yaml  # type: ignore[import-not-found]
         loaded = yaml.safe_load(text)
@@ -178,27 +192,90 @@ def _load_yaml_safe(path: Path) -> dict:
     return loaded if loaded is not None else {}
 
 
-def context_audit(args, cfg) -> int:
-    """Audit `.research/` for schema correctness, freshness, and upstream staleness.
+def _is_linked_or_escaped(target: Path, workspace_root: Path) -> bool:
+    """Return True if target or any intermediate component under workspace_root is a symlink/reparse point or escapes root."""
+    abs_root = Path(os.path.abspath(workspace_root))
+    abs_target = Path(os.path.abspath(target))
+    try:
+        rel = abs_target.relative_to(abs_root)
+    except ValueError:
+        return True
+    cur = abs_root
+    try:
+        if cur.is_symlink() or (cur.exists() and (getattr(cur.lstat(), "st_file_attributes", 0) & 0x400)):
+            return True
+    except OSError:
+        return True
+    for part in rel.parts:
+        cur = cur / part
+        try:
+            if cur.is_symlink() or (cur.exists() and (getattr(cur.lstat(), "st_file_attributes", 0) & 0x400)):
+                return True
+        except OSError:
+            return True
+    try:
+        return abs_target.resolve() != (abs_root.resolve() / rel)
+    except OSError:
+        return True
 
-    Prints `[OK]` / `[WARN]` lines, exits 0 unless any FAIL appears
-    (audit currently does not produce FAILs — only OK / WARN / INFO).
+
+def context_audit(args, cfg) -> int:
+    """Audit `.research/` and optional `.paper/` memory for schema, runs, and provenance.
+
+    By default prints `[OK]` / `[WARN]` lines and returns 0 (advisory orientation,
+    Decision #7). Pass `--strict` to return exit code 1 when any warning/error
+    is present at a stage transition or release boundary.
     """
     from research_hub.design_brief import check_design_brief_readiness
+    from research_hub.paper_memory import validate_claims_file, validate_figures_file
+    from research_hub.run_provenance import _has_any_linked_ancestor, _validate_project_id, verify_run_receipts
 
+    raw_root = _raw_project_root_from_args(args, cfg)
     root = _project_root_from_args(args, cfg)
-    research_dir = root / ".research"
+    raw_project_id = getattr(args, "project_id", None)
+    strict = bool(getattr(args, "strict", False))
+    target_stage = getattr(args, "target_stage", None) or ("confirmatory" if strict else "scaffold")
+    if _has_any_linked_ancestor(raw_root) or _is_linked_or_escaped(raw_root, root):
+        print(f"[context audit] root: {raw_root}")
+        print("  [WARN] vault/project root must not be or traverse a symlink or junction")
+        return 1 if strict else 0
+    project_id: str | None = None
+    if raw_project_id is not None:
+        try:
+            project_id = _validate_project_id(raw_project_id)
+        except ValueError as exc:
+            print(f"[context audit] root: {root}")
+            print(f"  [WARN] {exc}")
+            return 1 if strict else 0
+        research_dir = root / ".research" / "projects" / project_id
+        if _is_linked_or_escaped(research_dir, root):
+            print(f"[context audit] root: {root}")
+            print(f"  [WARN] selected project directory .research/projects/{project_id} must not be a symlink or escape workspace")
+            return 1 if strict else 0
+        if not research_dir.is_dir():
+            print(f"[context audit] root: {root}")
+            print(f"  [WARN] selected project directory .research/projects/{project_id} does not exist")
+            return 1 if strict else 0
+    else:
+        research_dir = root / ".research"
+        if _is_linked_or_escaped(research_dir, root):
+            print(f"[context audit] root: {root}")
+            print("  [WARN] .research/ must not be a symlink or escape workspace")
+            return 1 if strict else 0
 
     if not research_dir.exists():
         print(f"[context audit] root: {root}")
         print("  [WARN] .research/ does not exist — run `research-hub context init` first")
-        return 0
+        return 1 if strict else 0
 
     print(f"[context audit] root: {root}")
     issues = 0
     manifest: dict | None = None
     manifest_path = research_dir / "project_manifest.yml"
-    if not manifest_path.exists():
+    if _is_linked_or_escaped(manifest_path, root):
+        print("  [WARN] project_manifest.yml must not be a symlink or escape workspace")
+        issues += 1
+    elif not manifest_path.exists():
         print("  [WARN] project_manifest.yml is missing")
         issues += 1
     else:
@@ -252,62 +329,90 @@ def context_audit(args, cfg) -> int:
         if isinstance(provenance, dict)
         else ""
     )
+    gaps_path = research_dir / "topic_dossier.gaps.yml"
+    has_safe_gaps = not _is_linked_or_escaped(gaps_path, root)
     gaps_warnings_emitted: set[str] = set()
-    if brief_path.exists():
-        brief = check_design_brief_readiness(
-            brief_path, dossier_gaps_path=research_dir / "topic_dossier.gaps.yml"
-        )
-        if brief["placeholder_segments"]:
-            print(
-                "  [WARN] design_brief.md contains placeholder_segments: "
-                f"{brief['placeholder_segments']}"
+    if _is_linked_or_escaped(brief_path, root):
+        print("  [WARN] design_brief.md must not be a symlink or escape workspace")
+        issues += 1
+    elif brief_path.exists():
+        try:
+            brief = check_design_brief_readiness(
+                brief_path,
+                dossier_gaps_path=gaps_path if has_safe_gaps else None,
+                target_stage=target_stage,
             )
+        except (ValueError, OSError) as exc:
+            print(f"  [WARN] design_brief.md is unreadable or invalid ({type(exc).__name__})")
             issues += 1
-        for reason in brief["blocking_reasons"]:
-            if brief["placeholder_segments"] and reason.startswith(
-                "brief still contains placeholder_segments:"
-            ):
-                continue
-            print(f"  [WARN] design_brief.md not ready: {reason}")
-            issues += 1
-        if recorded_from_gap and recorded_from_gap != brief["source"]:
-            print(
-                "  [WARN] project_manifest.yml provenance.from_gap "
-                f"({recorded_from_gap!r}) disagrees with design_brief.md "
-                f"source ({brief['source']!r})"
-            )
-            issues += 1
-        if (
-            recorded_brief_status
-            and recorded_brief_status.lower() != str(brief["status"]).lower()
-        ):
-            print(
-                "  [WARN] project_manifest.yml provenance.brief_status "
-                f"({recorded_brief_status!r}) disagrees with design_brief.md "
-                f"status ({brief['status']!r})"
-            )
-            issues += 1
-        for warning in brief["advisory_warnings"]:
-            if warning.startswith(("upstream gaps file", "could not inspect upstream gaps file")):
-                print(f"  [WARN] {warning}")
-                gaps_warnings_emitted.add(warning)
+            brief = None
+        if brief is not None:
+            if brief["placeholder_segments"]:
+                print(
+                    "  [WARN] design_brief.md contains placeholder_segments: "
+                    f"{brief['placeholder_segments']}"
+                )
                 issues += 1
-        if recorded_brief_sha and brief["sha256"] and recorded_brief_sha != brief["sha256"]:
-            print(
-                "  [WARN] project_manifest.yml provenance.brief_sha256 is stale "
-                "relative to design_brief.md"
-            )
-            issues += 1
-        elif (
-            not recorded_brief_sha
-            and manifest_path.exists()
-            and brief_path.stat().st_mtime > manifest_path.stat().st_mtime
-        ):
-            print(
-                "  [WARN] design_brief.md is newer than project_manifest.yml "
-                "(refresh manifest provenance)"
-            )
-            issues += 1
+            for reason in brief["blocking_reasons"]:
+                if brief["placeholder_segments"] and reason.startswith(
+                    "brief still contains placeholder_segments:"
+                ):
+                    continue
+                print(f"  [WARN] design_brief.md not ready: {reason}")
+                issues += 1
+            if recorded_from_gap and recorded_from_gap != brief["source"]:
+                print(
+                    "  [WARN] project_manifest.yml provenance.from_gap "
+                    f"({recorded_from_gap!r}) disagrees with design_brief.md "
+                    f"source ({brief['source']!r})"
+                )
+                issues += 1
+            if (
+                recorded_brief_status
+                and recorded_brief_status.lower() != str(brief["status"]).lower()
+            ):
+                print(
+                    "  [WARN] project_manifest.yml provenance.brief_status "
+                    f"({recorded_brief_status!r}) disagrees with design_brief.md "
+                    f"status ({brief['status']!r})"
+                )
+                issues += 1
+            manifest_rq = str(manifest.get("research_question") or "").strip() if isinstance(manifest, dict) else ""
+            if (
+                brief.get("approved")
+                and brief.get("sharpened_rq")
+                and manifest_rq
+                and manifest_rq != brief["sharpened_rq"]
+            ):
+                print(
+                    "  [WARN] project_manifest.yml research_question diverges from approved design_brief.md §1 RQ"
+                )
+                issues += 1
+            for warning in brief["advisory_warnings"]:
+                if warning.startswith(("upstream gaps file", "could not inspect upstream gaps file")):
+                    print(f"  [WARN] {warning}")
+                    gaps_warnings_emitted.add(warning)
+                    issues += 1
+            if recorded_brief_sha and brief["sha256"] and recorded_brief_sha != brief["sha256"]:
+                print(
+                    "  [WARN] project_manifest.yml provenance.brief_sha256 is stale "
+                    "relative to design_brief.md"
+                )
+                issues += 1
+            elif (
+                not recorded_brief_sha
+                and manifest_path.exists()
+            ):
+                try:
+                    brief_newer = brief_path.stat().st_mtime > manifest_path.stat().st_mtime
+                except OSError:
+                    brief_newer = False
+                if brief_newer:
+                    print(
+                        "  [WARN] design_brief.md is newer than project_manifest.yml "
+                        "(refresh manifest provenance)"
+                    )
+                    issues += 1
     elif recorded_brief_sha or recorded_brief_status or recorded_from_gap:
         print(
             "  [WARN] project_manifest.yml records design_brief provenance, "
@@ -315,8 +420,10 @@ def context_audit(args, cfg) -> int:
         )
         issues += 1
 
-    gaps_path = research_dir / "topic_dossier.gaps.yml"
-    if gaps_path.exists():
+    if _is_linked_or_escaped(gaps_path, root):
+        print("  [WARN] topic_dossier.gaps.yml must not be a symlink or escape workspace")
+        issues += 1
+    elif gaps_path.exists():
         gaps_doc, gaps_err = _load_yaml_checked(gaps_path)
         gaps_msg: str | None = None
         if gaps_err or gaps_doc is None:
@@ -330,9 +437,17 @@ def context_audit(args, cfg) -> int:
             issues += 1
 
     sqlite_path = research_dir / "workspace.sqlite3"
-    if sqlite_path.exists():
-        sqlite_mtime = sqlite_path.stat().st_mtime
-        if manifest_path.exists() and sqlite_mtime > manifest_path.stat().st_mtime + 1.0:
+    if _is_linked_or_escaped(sqlite_path, root):
+        print("  [WARN] workspace.sqlite3 must not be a symlink or escape workspace")
+        issues += 1
+    elif sqlite_path.exists():
+        try:
+            sqlite_mtime = sqlite_path.stat().st_mtime
+            manifest_mtime = manifest_path.stat().st_mtime if manifest_path.exists() else None
+        except OSError:
+            sqlite_mtime = None
+            manifest_mtime = None
+        if sqlite_mtime is not None and manifest_mtime is not None and sqlite_mtime > manifest_mtime + 1.0:
             print(
                 "  [WARN] workspace.sqlite3 is newer than project_manifest.yml "
                 "(curation/screening may have changed)"
@@ -340,31 +455,65 @@ def context_audit(args, cfg) -> int:
             issues += 1
 
     em_path = research_dir / "experiment_matrix.yml"
-    if em_path.exists():
+    matrix_ids: set[str] = set()
+    completed_experiment_ids: list[str] = []
+    if _is_linked_or_escaped(em_path, root):
+        print("  [WARN] experiment_matrix.yml must not be a symlink or escape workspace")
+        issues += 1
+    elif em_path.exists():
         em, em_err = _load_yaml_checked(em_path)
         if em_err or em is None:
             print(f"  [WARN] experiment_matrix.yml invalid: {em_err}")
+            issues += 1
+        elif "experiments" not in em:
+            print("  [WARN] experiment_matrix.yml missing `experiments` key")
             issues += 1
         else:
             raw_experiments = em.get("experiments")
             if raw_experiments is None:
                 experiments: list = []
+                print("  [WARN] experiment_matrix.yml `experiments` must be a list")
+                issues += 1
             elif not isinstance(raw_experiments, list):
                 print("  [WARN] experiment_matrix.yml `experiments` must be a list")
                 experiments = []
                 issues += 1
             else:
                 experiments = raw_experiments
-            ids = [str(e.get("id", "")).strip() for e in experiments if isinstance(e, dict)]
-            dup_ids = [i for i in ids if i and ids.count(i) > 1]
-            if dup_ids:
-                print(f"  [WARN] experiment_matrix.yml has duplicate IDs: {sorted(set(dup_ids))}")
-                issues += 1
-            elif raw_experiments is None or isinstance(raw_experiments, list):
-                print(f"  [OK]   experiment_matrix.yml: {len(experiments)} experiment(s), unique IDs")
+                bad_rows = 0
+                ids: list[str] = []
+                for idx, entry in enumerate(experiments):
+                    if not isinstance(entry, dict):
+                        print(f"  [WARN] experiment_matrix.yml experiments[{idx}] must be a mapping")
+                        bad_rows += 1
+                        continue
+                    eid = str(entry.get("id") or "").strip()
+                    estatus = str(entry.get("status") or "").strip()
+                    if not eid:
+                        print(f"  [WARN] experiment_matrix.yml experiments[{idx}] is missing `id`")
+                        bad_rows += 1
+                    else:
+                        ids.append(eid)
+                        matrix_ids.add(eid)
+                        if estatus.lower() == "complete":
+                            completed_experiment_ids.append(eid)
+                    if not estatus:
+                        print(f"  [WARN] experiment_matrix.yml experiments[{idx}] is missing `status`")
+                        bad_rows += 1
+                dup_ids = [i for i in ids if ids.count(i) > 1]
+                if dup_ids:
+                    print(f"  [WARN] experiment_matrix.yml has duplicate IDs: {sorted(set(dup_ids))}")
+                    issues += 1
+                elif bad_rows:
+                    issues += bad_rows
+                else:
+                    print(f"  [OK]   experiment_matrix.yml: {len(experiments)} experiment(s), unique IDs")
 
     dd_path = research_dir / "data_dictionary.yml"
-    if dd_path.exists():
+    if _is_linked_or_escaped(dd_path, root):
+        print("  [WARN] data_dictionary.yml must not be a symlink or escape workspace")
+        issues += 1
+    elif dd_path.exists():
         dd, dd_err = _load_yaml_checked(dd_path)
         if dd_err or dd is None:
             print(f"  [WARN] data_dictionary.yml invalid: {dd_err}")
@@ -410,11 +559,138 @@ def context_audit(args, cfg) -> int:
             else:
                 print(f"  [OK]   data_dictionary.yml: {len(datasets)} dataset(s); all paths exist")
 
+    try:
+        raw_root = _raw_project_root_from_args(args, cfg)
+        run_report = verify_run_receipts(raw_root, project_id=project_id, strict=strict)
+    except (ValueError, OSError) as exc:
+        print(f"  [WARN] {exc}")
+        issues += 1
+        run_report = {
+            "receipts": [],
+            "failed_run_ids": [],
+            "errors": [],
+            "warnings": [],
+            "trial_ledger": {},
+        }
+    runs_list = run_report["receipts"]
+    failed_rids = set(run_report.get("failed_run_ids") or [])
+    from research_hub.run_provenance import _is_valid_run_id
+
+    completed_run_ids = {
+        str(r.get("run_id"))
+        for r in runs_list
+        if not r.get("_corrupt")
+        and _is_valid_run_id(r.get("run_id"))
+        and str(r.get("run_id")) not in failed_rids
+        and isinstance(r.get("execution"), dict)
+        and r["execution"].get("status") == "completed"
+    }
+    if runs_list:
+        ledger = run_report["trial_ledger"]
+        print(
+            "  [INFO] runs ledger: "
+            f"{ledger['total_attempts']} total "
+            f"({ledger['confirmatory_attempts']} confirmatory, "
+            f"{ledger['exploratory_attempts']} exploratory, "
+            f"{ledger['failed_attempts']} failed/abandoned, "
+            f"{ledger['null_or_falsified_attempts']} null/falsified)"
+        )
+        for err in run_report["errors"]:
+            print(f"  [WARN] {err}")
+            issues += 1
+        for warn in run_report["warnings"]:
+            print(f"  [WARN] {warn}")
+            issues += 1
+        if em_path.exists() and not _is_linked_or_escaped(em_path, root):
+            missing_in_matrix = [
+                str(r.get("run_id"))
+                for r in runs_list
+                if r.get("run_id") and str(r.get("run_id")) not in matrix_ids
+            ]
+            if missing_in_matrix:
+                print(
+                    "  [WARN] run receipt(s) missing from experiment_matrix.yml: "
+                    f"{missing_in_matrix}"
+                )
+                issues += 1
+        elif strict and not em_path.exists():
+            print("  [WARN] experiment_matrix.yml is missing alongside recorded Stage 5 runs")
+            issues += 1
+        run_log = research_dir / "run_log.md"
+        if _is_linked_or_escaped(run_log, root):
+            print("  [WARN] run_log.md must not be a symlink or escape workspace")
+            issues += 1
+        elif not run_log.exists():
+            print("  [WARN] run_log.md is missing alongside recorded Stage 5 runs")
+            issues += 1
+
+    if completed_experiment_ids:
+        untracked_completed = [eid for eid in completed_experiment_ids if eid not in completed_run_ids]
+        if untracked_completed:
+            print(
+                "  [WARN] completed experiment_matrix row(s) lack portable run receipts: "
+                f"{untracked_completed}"
+            )
+            issues += 1
+        if strict and (not brief_path.exists() or _is_linked_or_escaped(brief_path, root)):
+            print(
+                "  [WARN] completed experiment(s) require .research/design_brief.md in strict mode"
+            )
+            issues += 1
+
+    paper_dir = (research_dir / ".paper") if project_id is not None else (root / ".paper")
+    claims_path = paper_dir / "claims.yml"
+    figures_path = paper_dir / "figures.yml"
+    if _is_linked_or_escaped(paper_dir, root):
+        print("  [WARN] .paper/ must not be a symlink or escape workspace")
+        issues += 1
+    else:
+        figures_linked_or_escaped = _is_linked_or_escaped(figures_path, root)
+        claims_linked_or_escaped = _is_linked_or_escaped(claims_path, root)
+        has_safe_figures = (not figures_linked_or_escaped) and figures_path.exists()
+        if claims_linked_or_escaped:
+            print("  [WARN] .paper/claims.yml must not be a symlink or escape workspace")
+            issues += 1
+        elif claims_path.exists():
+            claim_errs = validate_claims_file(
+                claims_path,
+                evidence_root=root,
+                figures_file=figures_path if has_safe_figures else None,
+                strict=strict,
+                run_receipts=run_report["receipts"],
+                receipt_digests=run_report.get("receipt_digests"),
+                discover_companion=not figures_linked_or_escaped,
+            )
+            if claim_errs:
+                for err in claim_errs:
+                    print(f"  [WARN] {err}")
+                issues += len(claim_errs)
+            else:
+                print("  [OK]   .paper/claims.yml validated")
+        has_safe_claims = (not claims_linked_or_escaped) and claims_path.exists()
+        if figures_linked_or_escaped:
+            print("  [WARN] .paper/figures.yml must not be a symlink or escape workspace")
+            issues += 1
+        elif figures_path.exists():
+            fig_errs = validate_figures_file(
+                figures_path,
+                evidence_root=root,
+                claims_file=claims_path if has_safe_claims else None,
+                strict=strict,
+                discover_companion=not claims_linked_or_escaped,
+            )
+            if fig_errs:
+                for err in fig_errs:
+                    print(f"  [WARN] {err}")
+                issues += len(fig_errs)
+            else:
+                print("  [OK]   .paper/figures.yml validated")
+
     if issues == 0:
         print("\n[context audit] all checks passed")
     else:
         print(f"\n[context audit] {issues} warning(s); review above")
-    return 0  # WARNs are non-fatal
+    return 1 if (strict and issues > 0) else 0
 
 
 def context_compress(args, cfg) -> int:
@@ -438,11 +714,170 @@ def context_compress(args, cfg) -> int:
     print("       \"Compress this project context for future agents.\"")
     print()
     print("  2. Pipe the canonical prompt into a CLI assistant directly:")
-    print("       research-hub context compress --print-prompt | codex exec --full-auto")
+    print("       research-hub context compress --print-prompt | codex exec --sandbox workspace-write -")
     print()
     print("  After compression runs, verify the result with:")
     print("       research-hub context audit")
     return 0
+
+
+def context_record_run(args, cfg) -> int:
+    """Record a portable Stage 5 run receipt under `.research/runs/<run_id>.json`."""
+    from research_hub.run_provenance import record_run_receipt
+
+    raw_root = _raw_project_root_from_args(args, cfg)
+    try:
+        inputs = json.loads(args.inputs_json) if getattr(args, "inputs_json", None) else []
+        outputs = json.loads(args.outputs_json) if getattr(args, "outputs_json", None) else []
+        controls = json.loads(args.controls_json) if getattr(args, "controls_json", None) else {}
+        res = record_run_receipt(
+            raw_root,
+            run_id=args.run_id,
+            command_or_procedure=args.command_text,
+            archetype=getattr(args, "archetype", None),
+            project_id=getattr(args, "project_id", None),
+            contribution_type=getattr(args, "contribution_type", None),
+            status=getattr(args, "status", "completed") or "completed",
+            classification=getattr(args, "classification", None),
+            primary_endpoint=getattr(args, "primary_endpoint", None),
+            deviation_reason=getattr(args, "deviation_reason", None),
+            seed=getattr(args, "seed", None),
+            n_repeats=getattr(args, "n_repeats", None),
+            delegate_model=getattr(args, "delegate_model", None),
+            experimental_model=getattr(args, "experimental_model", None),
+            prompt_sha256=getattr(args, "prompt_sha256", None),
+            environment_lock_sha256=getattr(args, "environment_lock_sha256", None),
+            script_path=getattr(args, "script_path", None),
+            inputs=inputs,
+            controls=controls,
+            outputs=outputs,
+            notes=getattr(args, "notes", None),
+        )
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2, ensure_ascii=False))
+        return 1
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0 if res.get("ok") else 1
+
+
+def context_check_scope(args, cfg) -> int:
+    """Verify delegate edits stayed inside declared paths and compiled cleanly."""
+    import tempfile
+
+    from research_hub.run_provenance import _has_any_linked_ancestor, _is_linked_node, capture_tree_snapshot, verify_delegate_scope
+
+    raw_root_arg = getattr(args, "vault", None) or getattr(args, "project_root", None)
+    if raw_root_arg:
+        raw_root = Path(raw_root_arg).expanduser()
+    elif cfg is not None and getattr(cfg, "research_hub_dir", None):
+        raw_root = Path(cfg.research_hub_dir).parent
+    else:
+        raw_root = _project_root_from_args(args, cfg)
+    root = _project_root_from_args(args, cfg)
+    write_snapshot_path = getattr(args, "write_snapshot", None)
+    if _is_linked_or_escaped(raw_root, root) or not root.exists() or not root.is_dir():
+        err_msg = f"Workspace root does not exist or is unsafe: {raw_root}"
+        if write_snapshot_path:
+            print(json.dumps({"ok": False, "error": err_msg}, indent=2, ensure_ascii=False))
+        else:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "inventory_error": err_msg,
+                        "changed_files": [],
+                        "protected_violations": [],
+                        "out_of_scope": [],
+                        "missing_expected": [],
+                        "empty_expected": [],
+                        "compiled_python_files": [],
+                        "compile_errors": [],
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+        return 1
+    if write_snapshot_path:
+        snap = capture_tree_snapshot(raw_root)
+        bad_snap = [
+            f"{k} ({v})"
+            for k, v in snap.items()
+            if isinstance(v, str) and v.startswith(("__symlink__", "__symlink_error__", "__unreadable__"))
+        ]
+        if bad_snap:
+            print(
+                json.dumps(
+                    {"ok": False, "error": f"Workspace snapshot incomplete or unsafe: {bad_snap[:5]}"},
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+            return 1
+        snap_dest = Path(write_snapshot_path).expanduser()
+        if (
+            _has_any_linked_ancestor(snap_dest)
+            or _is_linked_node(snap_dest)
+            or not snap_dest.parent.exists()
+            or not snap_dest.parent.is_dir()
+            or (snap_dest.exists() and not snap_dest.is_file())
+        ):
+            print(
+                json.dumps(
+                    {"ok": False, "error": "Unsafe or invalid snapshot destination path"},
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+            return 1
+        fd, tmp_snap = tempfile.mkstemp(prefix=".snap.", suffix=".tmp", dir=str(snap_dest.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(snap, indent=2, ensure_ascii=False) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            if _has_any_linked_ancestor(snap_dest) or _is_linked_node(snap_dest):
+                raise OSError("Linked snapshot destination")
+            os.replace(tmp_snap, snap_dest)
+        except OSError as exc:
+            Path(tmp_snap).unlink(missing_ok=True)
+            print(
+                json.dumps(
+                    {"ok": False, "error": f"Unable to write snapshot atomically: {type(exc).__name__}"},
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+            return 1
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "snapshot_path": str(write_snapshot_path),
+                    "files": sum(1 for k in snap if not k.startswith("/")),
+                },
+                indent=2,
+            )
+        )
+        return 0
+    before_snapshot = None
+    before_path = getattr(args, "before_snapshot", None)
+    if before_path:
+        before_snapshot = json.loads(Path(before_path).read_text(encoding="utf-8"))
+    allowed = [p for p in getattr(args, "allowed", []) or []]
+    protected = list(getattr(args, "protected", []) or (".research", ".paper", ".git"))
+    expected = [p for p in getattr(args, "expected", []) or []]
+    report = verify_delegate_scope(
+        raw_root,
+        allowed_paths=allowed,
+        protected_paths=protected,
+        expected_files=expected,
+        before_snapshot=before_snapshot,
+        baseline_commit=getattr(args, "baseline_commit", None),
+        compile_python=not getattr(args, "no_compile", False),
+    )
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0 if report.get("ok") else 1
 
 
 def dispatch(args, cfg) -> int:
@@ -454,5 +889,9 @@ def dispatch(args, cfg) -> int:
         return context_audit(args, cfg)
     if sub == "compress":
         return context_compress(args, cfg)
+    if sub == "record-run":
+        return context_record_run(args, cfg)
+    if sub == "check-scope":
+        return context_check_scope(args, cfg)
     print(f"unknown context subcommand: {sub!r}", flush=True)
     return 2

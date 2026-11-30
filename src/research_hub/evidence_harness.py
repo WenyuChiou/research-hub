@@ -10,6 +10,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from research_hub.run_provenance import _safe_short_ref, safe_schema_error_message
+
 
 @dataclass(frozen=True)
 class ResearchAgentProfile:
@@ -65,32 +67,56 @@ def validate_evidence_packet(
         path = "$" + "".join(
             f"[{part}]" if isinstance(part, int) else f".{part}" for part in error.path
         )
-        findings.append({"path": path, "message": error.message})
+        findings.append({"path": path, "message": safe_schema_error_message(error, path)})
+    if not isinstance(packet, dict):
+        return findings
 
-    sources = [source for source in packet.get("sources", []) if isinstance(source, dict)]
-    source_ids = [source.get("source_id") for source in sources]
-    source_by_id = {source.get("source_id"): source for source in sources}
+    raw_sources = packet.get("sources") if isinstance(packet.get("sources"), list) else []
+    sources = [source for source in raw_sources if isinstance(source, dict)]
+    source_ids = [source["source_id"] for source in sources if isinstance(source.get("source_id"), str)]
+    source_by_id = {source["source_id"]: source for source in sources if isinstance(source.get("source_id"), str)}
     duplicate_source_ids = sorted({source_id for source_id in source_ids if source_ids.count(source_id) > 1})
     if duplicate_source_ids:
-        findings.append({"path": "$.sources", "message": "duplicate source IDs: " + ", ".join(duplicate_source_ids)})
-    claims = [claim for claim in packet.get("claims", []) if isinstance(claim, dict)]
-    claim_ids = [claim.get("claim_id") for claim in claims]
+        findings.append(
+            {
+                "path": "$.sources",
+                "message": "duplicate source IDs: " + ", ".join(_safe_short_ref(sid, limit=64) for sid in duplicate_source_ids),
+            }
+        )
+    raw_claims = packet.get("claims") if isinstance(packet.get("claims"), list) else []
+    claims = [claim for claim in raw_claims if isinstance(claim, dict)]
+    claim_ids = [claim["claim_id"] for claim in claims if isinstance(claim.get("claim_id"), str)]
     duplicate_claim_ids = sorted({claim_id for claim_id in claim_ids if claim_ids.count(claim_id) > 1})
     if duplicate_claim_ids:
-        findings.append({"path": "$.claims", "message": "duplicate claim IDs: " + ", ".join(duplicate_claim_ids)})
-    for index, claim in enumerate(packet.get("claims", [])):
+        findings.append(
+            {
+                "path": "$.claims",
+                "message": "duplicate claim IDs: " + ", ".join(_safe_short_ref(cid, limit=64) for cid in duplicate_claim_ids),
+            }
+        )
+    for index, claim in enumerate(raw_claims):
         if not isinstance(claim, dict):
             continue
-        linked = set(claim.get("supporting_source_ids", [])) | set(claim.get("opposing_source_ids", []))
+        raw_supp = (
+            [sid for sid in claim["supporting_source_ids"] if isinstance(sid, str)]
+            if isinstance(claim.get("supporting_source_ids"), list)
+            else []
+        )
+        raw_opp = (
+            [sid for sid in claim["opposing_source_ids"] if isinstance(sid, str)]
+            if isinstance(claim.get("opposing_source_ids"), list)
+            else []
+        )
+        linked = set(raw_supp) | set(raw_opp)
         unknown = sorted(linked - set(source_ids))
         if unknown:
             findings.append(
                 {
                     "path": f"$.claims[{index}]",
-                    "message": "claim references unknown sources: " + ", ".join(unknown),
+                    "message": "claim references unknown sources: " + ", ".join(_safe_short_ref(sid, limit=64) for sid in unknown),
                 }
             )
-        if claim.get("verification_status") == "supported" and not claim.get("supporting_source_ids"):
+        if claim.get("verification_status") == "supported" and not raw_supp:
             findings.append(
                 {
                     "path": f"$.claims[{index}].verification_status",
@@ -98,25 +124,27 @@ def validate_evidence_packet(
                 }
             )
         if claim.get("verification_status") == "supported":
+            raw_records = claim.get("verification_records") if isinstance(claim.get("verification_records"), list) else []
             records = {
-                record.get("source_id"): record.get("status")
-                for record in claim.get("verification_records", [])
-                if isinstance(record, dict)
+                record["source_id"]: record.get("status")
+                for record in raw_records
+                if isinstance(record, dict) and isinstance(record.get("source_id"), str)
             }
-            for source_id in claim.get("supporting_source_ids", []):
+            for source_id in raw_supp:
                 source = source_by_id.get(source_id, {})
+                safe_sid = _safe_short_ref(source_id, limit=64)
                 if source.get("identity_status") != "verified":
                     findings.append(
                         {
                             "path": f"$.claims[{index}].supporting_source_ids",
-                            "message": f"supported claim relies on non-verified source: {source_id}",
+                            "message": f"supported claim relies on non-verified source: {safe_sid}",
                         }
                     )
                 if records.get(source_id) != "supports":
                     findings.append(
                         {
                             "path": f"$.claims[{index}].verification_records",
-                            "message": f"evidence verifier did not confirm claim support: {source_id}",
+                            "message": f"evidence verifier did not confirm claim support: {safe_sid}",
                         }
                     )
     if source_audit is not None and not findings:

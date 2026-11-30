@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import uuid
 from copy import deepcopy
 
@@ -16,6 +17,15 @@ TERMINAL = {"completed", "failed", "cancelled", "declined"}
 # It is deliberately not a JSON parameter exposed through MCP or generic REST.
 _LOCAL_HUMAN = object()
 _EXECUTOR = object()
+_WRITING_SKILLS = frozenset({"academic-writing-skills", "paper-review"})
+_ACTIVE_EXECUTIONS: set[str] = set()
+_ACTIVE_EXECUTIONS_LOCK = threading.Lock()
+
+
+def _task_requires_writing_adapter(task: dict) -> bool:
+    operation = task.get("operation")
+    skill = task.get("request", {}).get("skill")
+    return operation == "audit" or skill in _WRITING_SKILLS
 
 
 class TaskService:
@@ -36,6 +46,11 @@ class TaskService:
         if row is None:
             raise WorkspaceError("Unknown task", "not_found")
         return json.loads(row[0])
+
+    def get_status(self, task_id: str) -> str:
+        """Lightweight status lookup without disk-hashing freshness projection (for polling)."""
+        with self.workspace.db() as connection:
+            return self.get(task_id, connection)["status"]
 
     def _with_freshness(self, task: dict) -> dict:
         """Attach a live, read-only projection without changing the task record."""
@@ -521,7 +536,10 @@ class TaskService:
             request["records"] = []
         elif source_selection is not None:
             raise WorkspaceError("Source selection is only supported for the abstract draft profile", "unsupported_capability")
-        elif normalized_source_ids is None and os.environ.get("RESEARCH_HUB_WRITING_ADAPTER", "").strip():
+        elif (
+            (operation == "audit" or task_skill in _WRITING_SKILLS)
+            and os.environ.get("RESEARCH_HUB_WRITING_ADAPTER", "").strip()
+        ):
             adapter = WritingAdapter()
             state = adapter.bind(self.workspace, project_id)
             request.update(adapter_sha256=adapter.sha256, manuscript_state_path=state.relative_to(self.workspace.root).as_posix(), manuscript_state_sha256=file_hash(state), manuscript_state=json.loads(state.read_text(encoding="utf-8")))
@@ -548,7 +566,7 @@ class TaskService:
                           "execution_status": "handoff_exported_not_executed",
                           "instructions_for_executor": "Return the result as draft_response. No tools, writes, or approval; skill CLI steps are not authorized. " + response_instruction(task_profile_version(task)),
                           **payload(self.workspace, task)}
-            elif task["request"].get("revision_context"):
+            elif task["request"].get("revision_context") or task["operation"] != "paper-abstract-draft":
                 from .executor import input_excerpts
                 packet["untrusted_excerpts"] = input_excerpts(self.workspace, task)
             if task["operation"] == "paper-abstract-draft":
@@ -567,11 +585,14 @@ class TaskService:
             self._save(db, task)
         return {"ok": True, "packet": packet, "task": task}
 
-    def import_result(self, task_id: str, *, prose: str = "", status: str = "completed", artifacts=None, input_hash: str | None = None, execution_proof=None, draft_response=None) -> dict:
+    def import_result(self, task_id: str, *, prose: str = "", status: str = "completed", artifacts=None, input_hash: str | None = None, execution_proof=None, draft_response=None, execution_id: str | None = None) -> dict:
         with self.workspace.db(write=True) as db:
             task = self.get(task_id, db)
-            if task["status"] not in {"ready", "awaiting_agent", "running", "blocked"}:
+            allowed_states = {"ready", "awaiting_agent", "running"} if execution_proof is _EXECUTOR else {"ready", "awaiting_agent", "running", "blocked"}
+            if task["status"] not in allowed_states:
                 raise WorkspaceError("Task does not accept results in this state", "invalid_transition")
+            if execution_proof is _EXECUTOR and execution_id is not None and task.get("execution_id") != execution_id:
+                raise WorkspaceError("Executor attempt was superseded or stale", "invalid_transition")
             if task["status"] == "running" and execution_proof is not _EXECUTOR:
                 raise WorkspaceError("A live executor owns this task; recover only after it exits", "executor_active")
             self.check_inputs(task)
@@ -592,6 +613,28 @@ class TaskService:
             if len(prose) > 2_000_000:
                 raise WorkspaceError("Result is too large; use a scoped artifact", "invalid_output")
             output_files = []
+            other_tasks = [
+                (row_id, json.loads(row_body))
+                for row_id, row_body in db.execute("SELECT id, body FROM tasks WHERE id != ?", (task["id"],))
+            ]
+            other_proposal_prefixes = tuple(f"proposals/{other_id}-" for other_id, _other_doc in other_tasks)
+            other_abstract_paths: set[str] = set()
+            for _other_id, other_doc in other_tasks:
+                if other_doc.get("operation") != "paper-abstract-draft":
+                    continue
+                for group in (
+                    (other_doc.get("result") or {}).get("artifacts") or [],
+                    (other_doc.get("request") or {}).get("artifacts") or [],
+                    ((other_doc.get("request") or {}).get("revision_context") or {}).get("artifacts") or [],
+                ):
+                    for art in group:
+                        if isinstance(art, dict) and isinstance(art.get("path"), str):
+                            other_abstract_paths.add(art["path"])
+                for att in other_doc.get("attempts") or []:
+                    if isinstance(att, dict) and isinstance(att.get("result"), dict):
+                        for art in att["result"].get("artifacts") or []:
+                            if isinstance(art, dict) and isinstance(art.get("path"), str):
+                                other_abstract_paths.add(art["path"])
             for item in artifacts or []:
                 if not isinstance(item, dict) or not isinstance(item.get("path"), str):
                     raise WorkspaceError("Invalid result artifact")
@@ -602,7 +645,9 @@ class TaskService:
                 inputs = task["request"]["artifacts"] + task["request"].get("revision_context", {}).get("artifacts", [])
                 if any(a.get("path") == relative for a in inputs) or relative.startswith(".research/"):
                     raise WorkspaceError("Result cannot replace a source artifact", "invalid_output")
-                output_files.append({"path": path.relative_to(self.workspace.root).as_posix(), "sha256": item["sha256"]})
+                if any(relative.startswith(px) for px in other_proposal_prefixes) or relative in other_abstract_paths:
+                    raise WorkspaceError("Result cannot claim another task's proposal or restricted artifact", "invalid_output")
+                output_files.append({"path": relative, "sha256": item["sha256"]})
             result = {"status": status, "prose": prose, "artifacts": output_files,
                       "input_hash": digest(task["request"]), "received_at": now(), "semantic_acceptance": "pending"}
             if binding_report is not None:
@@ -657,8 +702,16 @@ class TaskService:
             task = self.get(task_id, db)
             if task["status"] != "running":
                 raise WorkspaceError("Only an interrupted running task needs recovery", "invalid_transition")
-            from .process_guard import process_alive
-            if task.get("owner_pid") and process_alive(task["owner_pid"]):
+            from .process_guard import owner_alive
+            exec_id = task.get("execution_id")
+            with _ACTIVE_EXECUTIONS_LOCK:
+                still_running_in_thread = bool(exec_id and exec_id in _ACTIVE_EXECUTIONS)
+            exited_thread = bool(
+                task.get("launch_mode") == "thread"
+                and task.get("owner_pid") == os.getpid()
+                and not still_running_in_thread
+            )
+            if not exited_thread and task.get("owner_pid") and owner_alive(task["owner_pid"], task.get("owner_start_token")):
                 raise WorkspaceError("Executor host is still alive; cancel it before recovery", "executor_active")
             task["status"] = "blocked"
             task["blocker"] = "Execution outcome is unknown. Inspect retained output before importing a result or creating a corrected task. No external action was replayed."
@@ -674,7 +727,8 @@ class TaskService:
             self._save(db, task)
         return task
 
-    def claim(self, task_id: str) -> dict:
+    def claim(self, task_id: str, *, launch_mode: str = "direct", execution_id: str | None = None) -> dict:
+        from .process_guard import process_start_token
         from .writing import WritingAdapter
         with self.workspace.db(write=True) as db:
             task = self.get(task_id, db)
@@ -682,44 +736,69 @@ class TaskService:
                 raise WorkspaceError("Task is not eligible for connected execution", "invalid_transition")
             self.check_inputs(task)
             # Configured policy failures must stop execution, not fall back.
-            from .executor import check_policy
+            from .executor import _load_skill_material, check_policy
             check_policy(self.workspace, task["project_id"])
             if task["operation"] == "paper-abstract-draft":
                 from .research_draft import AbstractDraftAdapter, task_profile_version
                 adapter = AbstractDraftAdapter(task_profile_version(task))
                 expected_adapter = task["request"]["research_draft"]["profile_sha256"]
-            else:
+                adapter_sha = adapter.sha256
+            elif _task_requires_writing_adapter(task):
                 adapter = WritingAdapter()
                 expected_adapter = task["request"].get("adapter_sha256")
-            if expected_adapter != adapter.sha256:
+                adapter_sha = adapter.sha256
+            else:
+                if task["request"].get("adapter_sha256") is not None:
+                    raise WorkspaceError("Bundled non-writing tasks do not use a writing bundle", "stale_input")
+                _load_skill_material(None, task["request"]["skill"])
+                expected_adapter = None
+                adapter_sha = None
+            if expected_adapter != adapter_sha:
                 raise WorkspaceError("Prepare a new task with the configured writing bundle", "stale_input")
             task["status"] = "running"
-            task["execution_id"] = uuid.uuid4().hex
+            task["launch_mode"] = launch_mode
+            task["execution_id"] = execution_id or uuid.uuid4().hex
             task["owner_pid"] = os.getpid()
-            task["adapter_sha256"] = adapter.sha256
+            task["owner_start_token"] = process_start_token(os.getpid())
+            task["adapter_sha256"] = adapter_sha
             self._save(db, task)
         return task
 
     def start(self, task_id: str) -> dict:
-        return self.execute_claimed(self.claim(task_id))
+        return self.execute_claimed(self.claim(task_id, launch_mode="direct"))
 
     def launch(self, task_id: str) -> dict:
         """Commit running before dispatch; duplicate requests cannot run twice."""
         from threading import Thread
-        task = self.claim(task_id)
-        def worker():
-            try:
-                self.execute_claimed(task)
-            except Exception:
-                # execute_claimed persists the failure; never report completion.
-                return
+        exec_id = uuid.uuid4().hex
+        with _ACTIVE_EXECUTIONS_LOCK:
+            _ACTIVE_EXECUTIONS.add(exec_id)
         try:
+            task = self.claim(task_id, launch_mode="thread", execution_id=exec_id)
+
+            def worker():
+                try:
+                    self.execute_claimed(task)
+                except Exception:
+                    # execute_claimed persists the failure; never report completion.
+                    return
+                finally:
+                    with _ACTIVE_EXECUTIONS_LOCK:
+                        _ACTIVE_EXECUTIONS.discard(exec_id)
+
             Thread(target=worker, name=f"research-task-{task_id}", daemon=True).start()
         except Exception as exc:
-            with self.workspace.db(write=True) as db:
-                task["status"] = "failed"
-                task["error"] = f"Executor dispatch failed: {type(exc).__name__}"
-                self._save(db, task)
+            with _ACTIVE_EXECUTIONS_LOCK:
+                _ACTIVE_EXECUTIONS.discard(exec_id)
+            try:
+                with self.workspace.db(write=True) as db:
+                    persisted = self.get(task_id, db)
+                    if persisted.get("status") == "running" and persisted.get("execution_id") == exec_id:
+                        persisted["status"] = "failed"
+                        persisted["error"] = f"Executor dispatch failed: {type(exc).__name__}"
+                        self._save(db, persisted)
+            except WorkspaceError:
+                pass
             raise
         return task
 
@@ -727,17 +806,35 @@ class TaskService:
         from .executor import run_codex
         from .writing import WritingAdapter
         task_id = task["id"]
+        with self.workspace.db() as db:
+            live = self.get(task_id, db)
+            if live.get("status") != "running" or live.get("execution_id") != task.get("execution_id"):
+                return live
+        proposal: os.PathLike | None = None
         try:
             if task["operation"] == "paper-abstract-draft":
                 from .research_draft import AbstractDraftAdapter, task_profile_version
                 adapter = AbstractDraftAdapter(task_profile_version(task))
-            else:
+            elif _task_requires_writing_adapter(task):
                 adapter = WritingAdapter()
+            else:
+                adapter = None
             self.check_inputs(task)
             if task["operation"] == "audit":
+                from .executor import check_policy
+                check_policy(self.workspace, task["project_id"])
+                with self.workspace.db() as db:
+                    live_before = self.get(task_id, db)
+                    if live_before.get("status") != "running" or live_before.get("execution_id") != task.get("execution_id"):
+                        return live_before
                 report = adapter.audit(self.workspace, task["project_id"])
-                return self.import_result(task_id, prose=encoded(report), status="completed" if report["ok"] else "failed", input_hash=digest(task["request"]), execution_proof=_EXECUTOR)
-            result = run_codex(self.workspace, task, adapter, cancelled=lambda: self.get(task_id)["status"] != "running")
+                check_policy(self.workspace, task["project_id"])
+                with self.workspace.db() as db:
+                    live_after = self.get(task_id, db)
+                    if live_after.get("status") != "running" or live_after.get("execution_id") != task.get("execution_id"):
+                        return live_after
+                return self.import_result(task_id, prose=encoded(report), status="completed" if report["ok"] else "failed", input_hash=digest(task["request"]), execution_proof=_EXECUTOR, execution_id=task.get("execution_id"))
+            result = run_codex(self.workspace, task, adapter, cancelled=lambda: self.get_status(task_id) != "running")
             with self.workspace.db(write=True) as db:
                 current = self.get(task_id, db)
                 current["execution_provenance"] = result.get("provenance")
@@ -748,7 +845,7 @@ class TaskService:
                 from .research_draft import parse_response
                 response = parse_response(result["prose"])
                 return self.import_result(task_id, draft_response=response,
-                                          input_hash=digest(task["request"]), execution_proof=_EXECUTOR)
+                                          input_hash=digest(task["request"]), execution_proof=_EXECUTOR, execution_id=task.get("execution_id"))
             artifacts = []
             if result["status"] == "completed":
                 proposal = safe_path(self.workspace.root, f"proposals/{task_id}-{task['execution_id']}.md")
@@ -758,7 +855,26 @@ class TaskService:
                     stream.flush()
                     os.fsync(stream.fileno())
                 artifacts = [{"path": proposal.relative_to(self.workspace.root).as_posix(), "sha256": file_hash(proposal)}]
-            return self.import_result(task_id, prose=result["prose"], status=result["status"], artifacts=artifacts, input_hash=digest(task["request"]), execution_proof=_EXECUTOR)
+            return self.import_result(task_id, prose=result["prose"], status=result["status"], artifacts=artifacts, input_hash=digest(task["request"]), execution_proof=_EXECUTOR, execution_id=task.get("execution_id"))
+        except WorkspaceError as exc:
+            if exc.code == "invalid_transition" and self.get_status(task_id) == "cancelled":
+                if proposal is not None:
+                    try:
+                        from pathlib import Path
+                        Path(proposal).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                with self.workspace.db() as db:
+                    return self.get(task_id, db)
+            from .executor import diagnostic_provenance
+            with self.workspace.db(write=True) as db:
+                current = self.get(task_id, db)
+                current["execution_provenance"] = diagnostic_provenance(self.workspace, task)
+                if current["status"] == "running":
+                    current["status"] = "failed"
+                    current["error"] = str(exc)
+                self._save(db, current)
+            raise
         except Exception as exc:
             from .executor import diagnostic_provenance
             with self.workspace.db(write=True) as db:

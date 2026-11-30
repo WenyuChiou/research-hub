@@ -588,6 +588,7 @@ def summarize_cluster(
     paper_keys: list[str] | None = None,
     skip_existing: bool = True,
     provenance: str = "legacy_parent_apply_invocation",
+    no_tools: bool = False,
 ) -> SummaryReport:
     """End-to-end: emit prompt → invoke LLM → parse → optionally apply.
 
@@ -630,7 +631,20 @@ def summarize_cluster(
         report.error = str(exc)
         return report
 
-    cli = llm_cli or detect_llm_cli()
+    import inspect as _inspect
+
+    if llm_cli:
+        cli = llm_cli
+    elif no_tools:
+        _det_sig = _inspect.signature(detect_llm_cli)
+        if "no_tools" in _det_sig.parameters or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _det_sig.parameters.values()
+        ):
+            cli = detect_llm_cli(no_tools=True)
+        else:
+            cli = detect_llm_cli()
+    else:
+        cli = detect_llm_cli()
     if not cli:
         # Prompt-only fallback: no model invocation or destination apply.
         prompt_dir = Path(cfg.research_hub_dir) / "artifacts" / cluster_slug
@@ -643,7 +657,16 @@ def summarize_cluster(
 
     report.cli_used = cli
     try:
-        raw = _invoke_llm_cli(cli, prompt)
+        if no_tools:
+            _inv_sig = _inspect.signature(_invoke_llm_cli)
+            if "no_tools" in _inv_sig.parameters or any(
+                p.kind == _inspect.Parameter.VAR_KEYWORD for p in _inv_sig.parameters.values()
+            ):
+                raw = _invoke_llm_cli(cli, prompt, no_tools=True)
+            else:
+                raw = _invoke_llm_cli(cli, prompt)
+        else:
+            raw = _invoke_llm_cli(cli, prompt)
     except Exception as exc:
         report.ok = False
         report.error = f"LLM CLI {cli!r} invocation failed: {exc}"

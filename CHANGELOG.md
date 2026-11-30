@@ -12,6 +12,27 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-29
+
+### Highlights
+- **User-First Quick Start & Hero Walkthrough (`README.md`, `README.zh-TW.md`):** Reorganized the homepage around a single-screen Hero ecosystem poster (`hero-ecosystem`), immediate two-line PyPI launch (`pip install -U research-hub-pipeline && research-hub open --demo`), 3-step onboarding checklist, and curated workstation tour, paired with a new `1280×640` GitHub Social Preview (`social-preview.png`).
+- **Stage 4–5 Experiment Isolation & Immutable Run Receipts:** Confine delegated code edits to approved paths (`research-hub context check-scope`) and record tamper-evident SHA-256 execution ledgers (`research-hub context record-run`) across confirmatory and exploratory runs.
+- **Typed Paper Claims & Figures Reciprocity:** Enforce two-way linking between `.paper/claims.yml` and `.paper/figures.yml` (including standalone tables, source-data hashes, and strict file/receipt verification via `research-hub-check-claims` and `research-hub-check-figures`).
+- **Decision Preview & Controlled Local Delivery:** Surface plain-language readiness, trial counts, and evidence states directly in project snapshots while keeping restricted raw sources local unless explicitly authorized for export.
+
+### Added
+- **Scope Confinement & Run Receipt Ledger (`run_provenance.py`, `schemas/research-run-receipt-1.0.json`, `context_cli.py`):** Added `research-hub context check-scope` (supporting Git + filesystem snapshots, `--baseline-commit`, symlink/junction blocking, and redacted syntax-error reporting) and locked `research-hub context record-run` receipts tracking confirmatory plan versions, trial denominators, builder vs. experimental models, and split/control metadata.
+- **Confirmatory Design Brief Readiness (`design_brief.py`):** Added `target_stage="confirmatory"` readiness checks requiring resolved validation plans and explicit falsification conditions across all seven research archetypes.
+- **Claims & Figures Strict Validators (`paper_memory.py`, `scripts/check_claims_schema.py`, `scripts/check_figures_schema.py`):** Added `figures.schema.json`, table/source/script SHA-256 verification, separated manuscript anchors from filesystem evidence artifacts, and strict canonical project-scoped run receipt cross-checks.
+- **Workspace Decision Preview & Delivery Guard (`workspace/core.py`, `workspace/service.py`, `workspace/actions.py`):** Added `decision-preview`, `run-receipt-save`, and `run-receipt-list` workspace operations and restricted-source redaction by default on delivery bundles (blocking legacy unredacted pending deliveries from acceptance or execution).
+
+### Fixed
+- **Workflow Resumption & External Action Reconciliation (`workflow_runtime.py`, `cli_workflow.py`):** Prevented stale acceptance bypasses on resume, preserved unresolved external-action reconciliation states across revise/decline/cancel, isolated sibling project design briefs, and failed closed when runtime roots or lock paths traverse symlinks/junctions.
+- **Connected Task Routing, Process Liveness & Windows Parity (`workspace/tasks.py`, `workspace/process_guard.py`, `workspace/executor.py`, `workspace/agent_chat.py`, `locks.py`, `context_cli.py`):** Bypassed writing-style rewriting for bundled frame/synthesize tasks, preserved Windows PID reuse guards and atomic lock creation, surfaced failed sync hooks accurately in the AI Assistant, and handled unreadable/corrupt YAML or ledger entries without masking downstream audit issues.
+
+### Changed
+- Bumped package version to `1.5.0` and plugin version to `0.5.47`.
+
 ## [1.4.0] - 2026-11-28
 
 ### Added

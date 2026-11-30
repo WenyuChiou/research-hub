@@ -11,6 +11,7 @@ from research_hub.workflow_runtime import (
     decide_workflow,
     initialize_workflow,
     migrate_workflow,
+    prepare_gated_action,
     resume_workflow,
     validate_workflow,
     workflow_status,
@@ -70,6 +71,18 @@ def dispatch_workflow(args) -> int:
             result = resume_workflow(args.state)
         elif command == "migrate":
             result = migrate_workflow(args.state, apply=args.apply)
+        elif command == "prepare-action":
+            scope = [s.strip() for s in str(args.scope).split(",") if s.strip()]
+            payload = {
+                "action_id": args.action_id,
+                "tool": args.tool,
+                "mode": args.mode,
+                "scope": scope or [".research/"],
+                "input_hashes": [],
+                "parameters_hash": args.parameters_hash or ("0" * 64),
+                "validation_contract": args.validation_contract,
+            }
+            result = prepare_gated_action(args.state, payload, gate=args.gate)
         else:  # pragma: no cover - argparse prevents this
             raise WorkflowContractError(f"unknown workflow command: {command}")
     except Exception as exc:

@@ -75,16 +75,19 @@ non-figure evidence. When scanning, look for:
   artifact; `academic-writing-skills` reviewer-response workflow uses
   these.
 
-Populate `claims[].evidence_artifacts` with the artifact PATH (relative
-to the paper repo root), not the artifact contents. Example:
+Populate `claims[].evidence_artifacts` with **repo-relative artifact PATHs** (files under the paper repo root) and `claims[].manuscript_anchors` with non-filesystem section/passage locators (like `"Result section §4.2"`). Also record `evidence_type` (`run_receipt`, `dataset_output`, `source_passage`, `formal_proof`, `qualitative_coding`, or `conceptual_mapping`), `run_ids`, `execution_status`, and `scientific_outcome` where applicable so null or falsified findings stay cleanly separated from editorial `rejected` drops:
 
 ```yaml
 - id: C8
   text: "Chi-squared test on coping-appraisal keywords yields χ²=891, p<0.0001..."
+  evidence_type: "dataset_output"
+  execution_status: "completed"
+  scientific_outcome: "supporting"
   evidence_artifacts:
     - "outputs/llm-abm_decision_log.csv"        # raw per-agent text used in chi-sq
     - "scripts/analyze_appraisal_keywords.py"   # script that ran the test
-    - "Result section §4.2 (chi-squared paragraph)"  # manuscript anchor
+  manuscript_anchors:
+    - "Result section §4.2 (chi-squared paragraph)"
   figure_or_table: ["TabS5"]
   status: draft
 ```
@@ -172,12 +175,12 @@ evidence for human assessment, not automatic rejection. On validation
 failure, report diagnostics and leave the original file unchanged; do not
 coerce statuses (including invalid `dropped`) or renumber claims.
 
-The structural rules are enforced by `scripts/check_claims_schema.py` against
+The structural rules are enforced by `research-hub-check-claims` (and `check_claims_schema.py` in a source checkout) against
 the JSON Schema at `references/claims.schema.json`. Run the validator
 manually after editing `.paper/claims.yml` by hand:
 
 ```bash
-python scripts/check_claims_schema.py <path-to-claims.yml>
+research-hub-check-claims --strict <path-to-claims.yml>
 ```
 
 ## See also
