@@ -36,8 +36,11 @@ def codex_command() -> list[str]:
     if not executable:
         raise WorkspaceError("Codex CLI is not installed; use a portable handoff", "executor_unavailable")
     path = Path(executable)
-    if override and not path.is_file():
-        raise WorkspaceError("CODEX_PATH does not point to an existing file", "executor_unavailable")
+    if override:
+        if not path.is_file():
+            raise WorkspaceError("CODEX_PATH does not point to an existing file", "executor_unavailable")
+        path = path.resolve()
+        executable = str(path)
     if os.name == "nt" and path.suffix.lower() in {".cmd", ".ps1", ".bat"}:
         # npm's known JS entrypoint avoids shell interpolation of user input.
         script = path.parent / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"

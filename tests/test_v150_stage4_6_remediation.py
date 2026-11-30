@@ -8746,7 +8746,7 @@ def test_option1_must_fix_remediations(tmp_path: Path, capsys: pytest.CaptureFix
         return SimpleNamespace(returncode=0, stdout="ok", stderr="")
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("os.name", "nt")
+        mp.setattr("sys.platform", "win32")
         mp.setattr("shutil.which", _fake_which)
         mp.setattr("subprocess.run", _fake_run)
         out = llm_cli.invoke_llm_cli("codex", "SECRET_PROMPT_TEXT")
@@ -8862,6 +8862,70 @@ def test_option1_must_fix_remediations(tmp_path: Path, capsys: pytest.CaptureFix
         assert _matches_prefix("src\\evil.py", "src/") is False
         assert _matches_prefix(" src/evil.py", "src/") is False
         assert _matches_prefix("src/ok.py", "src/") is True
+
+    # 5. Modifying .git/config or adding .git/hooks/pre-commit after capture_tree_snapshot fails via protected_violations
+    hook_path = dirty_ws / ".git" / "hooks" / "pre-commit"
+    hook_path.parent.mkdir(parents=True, exist_ok=True)
+    hook_path.write_text("#!/bin/sh\necho pwn\n", encoding="utf-8")
+    (dirty_ws / ".git" / "config").write_text("[core]\n\tbare = false\n\tfsmonitor = evil\n", encoding="utf-8")
+    rep_git_ctrl = verify_delegate_scope(
+        dirty_ws, allowed_paths=["src/"], before_snapshot=snap_d, baseline_commit=base_d, compile_python=False
+    )
+    assert rep_git_ctrl["ok"] is False
+    assert ".git/config" in rep_git_ctrl["protected_violations"]
+    assert ".git/hooks/pre-commit" in rep_git_ctrl["protected_violations"]
+
+    # 6. Unreadable design_brief.md degrades readiness_level='unavailable' instead of crashing project preview
+    from research_hub.workspace.core import build_decision_preview
+
+    unr_ws_dir = tmp_path / "opt1_unreadable_brief"
+    unr_ws_dir.mkdir()
+    unr_ws = Workspace(unr_ws_dir)
+    unr_proj = unr_ws.create_project(id="unrb", title="UnrB")
+    unr_brief = unr_ws.project_dir(unr_proj["id"]) / "design_brief.md"
+    unr_brief.write_text("---\nstatus: locked\n---\n", encoding="utf-8")
+    orig_read_bytes = Path.read_bytes
+
+    def _deny_brief_bytes(self: Path, *args, **kwargs):
+        if self == unr_brief.resolve():
+            raise PermissionError("brief locked")
+        return orig_read_bytes(self, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as br_mp:
+        br_mp.setattr(Path, "read_bytes", _deny_brief_bytes)
+        prev_unr = build_decision_preview(unr_ws, unr_proj["id"])
+        assert prev_unr["readiness_level"] == "unavailable"
+        assert prev_unr["evidence_states"]["brief_readiness"] == "unavailable"
+        assert any("unreadable" in w for w in prev_unr["run_warnings"])
+
+    # 7. record_run_receipt succeeds when git executable is absent on PATH
+    no_git_ws = tmp_path / "opt1_missing_git_exec"
+    (no_git_ws / ".research" / "runs").mkdir(parents=True)
+    (no_git_ws / ".research" / "design_brief.md").write_text(
+        "---\nstatus: locked\nplaceholder_segments: []\n---\n\n"
+        "## 1. Question\n**Sharpened RQ**: Q\n\n## 3. Identifiability\nSplit\n\n## 4. Validation plan\nOLS\n",
+        encoding="utf-8",
+    )
+    orig_sub_run = subprocess.run
+
+    def _no_git_run(cmd, *args, **kwargs):
+        if list(cmd) and str(cmd[0]) == "git":
+            raise FileNotFoundError("git not found")
+        return orig_sub_run(cmd, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as ng_mp:
+        ng_mp.setattr(subprocess, "run", _no_git_run)
+        rec_nogit = record_run_receipt(
+            no_git_ws,
+            run_id="r-nogit-1",
+            command_or_procedure="python run.py",
+            archetype="empirical",
+            classification="exploratory",
+            status="started",
+            controls={"control_role": "primary", "outcome_polarity": "supporting"},
+        )["receipt"]
+        assert rec_nogit["execution"]["git_commit"] is None
+        assert rec_nogit["execution"]["git_dirty"] is None
 
 
 

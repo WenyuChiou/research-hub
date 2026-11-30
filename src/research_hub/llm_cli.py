@@ -152,7 +152,7 @@ def _is_no_tool_capable(cli_name: str, adapter: dict) -> bool:
 def _resolve_codex_launcher(resolved: str) -> list[str]:
     """Resolve Windows Codex npm shims directly to node + codex.js so arguments never pass through cmd.exe."""
     path = Path(resolved)
-    if os.name == "nt" and path.suffix.lower() in {".cmd", ".ps1", ".bat"}:
+    if sys.platform == "win32" and path.suffix.lower() in {".cmd", ".ps1", ".bat"}:
         script = path.parent / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
         node = shutil.which("node")
         if not node or not script.is_file():

@@ -33,6 +33,7 @@ _TERMINAL_RUN_STATUSES = frozenset({"completed", "failed", "abandoned", "cancell
 _SNAPSHOT_ROOT_VCS_KEY = "/__root_vcs__"
 _SNAPSHOT_NESTED_VCS_PREFIX = "/__nested_vcs__/"
 _SNAPSHOT_ENCLOSING_VCS_KEY = "/__enclosing_vcs__"
+_SNAPSHOT_GIT_CTRL_PREFIX = "/__git_ctrl__/"
 
 
 def _utc_now() -> str:
@@ -399,6 +400,51 @@ def _git_status_paths(project_root: Path) -> list[str]:
     return [rel for code, rel in entries if code != "!!"] if ok else []
 
 
+def _capture_git_control_metadata(git_dir: Path, snapshot_prefix: str, snapshot: dict[str, str]) -> None:
+    """Capture tamper-sensitive Git control files (.git/config, description, hooks/*, info/*) without mutable commit state."""
+    for entry_name in ("config", "description", "hooks", "info"):
+        target = git_dir / entry_name
+        rel_key = f"{snapshot_prefix}/{entry_name}"
+        if _is_linked_node(target):
+            try:
+                snapshot[rel_key] = f"__symlink__:{os.readlink(target)}"
+            except OSError as exc:
+                snapshot[rel_key] = f"__symlink_error__:{type(exc).__name__}"
+            continue
+        if target.is_file():
+            try:
+                snapshot[rel_key] = _file_sha256(target)
+            except OSError as exc:
+                snapshot[rel_key] = f"__unreadable__:{type(exc).__name__}"
+        elif target.is_dir():
+            for dp, dns, fns in os.walk(target):
+                kept_dns: list[str] = []
+                for sd in sorted(dns):
+                    sd_path = Path(dp) / sd
+                    sd_rel = f"{snapshot_prefix}/{sd_path.relative_to(git_dir).as_posix()}"
+                    if _is_linked_node(sd_path):
+                        try:
+                            snapshot[sd_rel] = f"__symlink__:{os.readlink(sd_path)}"
+                        except OSError as exc:
+                            snapshot[sd_rel] = f"__symlink_error__:{type(exc).__name__}"
+                        continue
+                    kept_dns.append(sd)
+                dns[:] = kept_dns
+                for sfn in sorted(fns):
+                    sf_path = Path(dp) / sfn
+                    sf_rel = f"{snapshot_prefix}/{sf_path.relative_to(git_dir).as_posix()}"
+                    if _is_linked_node(sf_path):
+                        try:
+                            snapshot[sf_rel] = f"__symlink__:{os.readlink(sf_path)}"
+                        except OSError as exc:
+                            snapshot[sf_rel] = f"__symlink_error__:{type(exc).__name__}"
+                        continue
+                    try:
+                        snapshot[sf_rel] = _file_sha256(sf_path)
+                    except OSError as exc:
+                        snapshot[sf_rel] = f"__unreadable__:{type(exc).__name__}"
+
+
 def capture_tree_snapshot(root: str | Path) -> dict[str, str]:
     """Capture SHA-256 digests of files under ``root`` (excluding `.git/`)."""
     raw_root = Path(root)
@@ -504,9 +550,13 @@ def capture_tree_snapshot(root: str | Path) -> dict[str, str]:
                 if d.lower() == ".git":
                     if Path(dirpath) == base:
                         snapshot[_SNAPSHOT_ROOT_VCS_KEY] = "__vcs_dir__"
+                        _capture_git_control_metadata(d_path, f"{_SNAPSHOT_GIT_CTRL_PREFIX}.git", snapshot)
                     else:
                         rel_parent = Path(dirpath).relative_to(base).as_posix()
                         snapshot[f"{_SNAPSHOT_NESTED_VCS_PREFIX}{rel_parent}"] = "__vcs_dir__"
+                        _capture_git_control_metadata(
+                            d_path, f"{_SNAPSHOT_GIT_CTRL_PREFIX}{rel_parent}/.git", snapshot
+                        )
                 continue
             kept_dirs.append(d)
         dirnames[:] = kept_dirs
@@ -905,6 +955,8 @@ def verify_delegate_scope(
             elif p == _SNAPSHOT_ENCLOSING_VCS_KEY:
                 enclosing_vcs_changed = True
                 mapped = ".git"
+            elif p.startswith(_SNAPSHOT_GIT_CTRL_PREFIX):
+                mapped = p[len(_SNAPSHOT_GIT_CTRL_PREFIX):]
             else:
                 mapped = p
             if mapped not in seen_changed:
@@ -1919,13 +1971,16 @@ def record_run_receipt(
 
         sampled_git_commit: str | None = None
         sampled_git_dirty: bool | None = None
-        git_head = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if git_head.returncode == 0:
+        try:
+            git_head = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            git_head = None
+        if git_head is not None and git_head.returncode == 0:
             sampled_git_commit = git_head.stdout.strip()
             lock_rel = (runs_dir / ".run_ledger.lock").relative_to(root).as_posix()
             status_ok, status_entries, _status_err = _git_status_entries(root)

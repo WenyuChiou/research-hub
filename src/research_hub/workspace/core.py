@@ -727,18 +727,24 @@ def build_decision_preview(
 
     proj = project or workspace.project(project_id)
     proj_dir = workspace.project_dir(project_id)
-    brief_path = safe_path(workspace.root, proj_dir / "design_brief.md")
-    brief_info = check_design_brief_readiness(brief_path, target_stage="confirmatory")
-    if not brief_info["exists"]:
-        readiness_level = "missing"
-    elif brief_info["ready_for_confirmatory"]:
-        readiness_level = "confirmatory_ready"
-    elif not brief_info["blocking_reasons"] or all("§§" in r or "§3" in r or "§4" in r or "Falsification" in r for r in brief_info["blocking_reasons"]):
-        # Check scaffold readiness separately so plain state distinguishes draft vs scaffold vs confirmatory
-        scaffold_info = check_design_brief_readiness(brief_path, target_stage="scaffold")
-        readiness_level = "scaffold_ready" if scaffold_info["ready_for_downstream"] else "draft"
-    else:
-        readiness_level = "draft"
+    brief_warnings: list[str] = []
+    try:
+        brief_path = safe_path(workspace.root, proj_dir / "design_brief.md")
+        brief_info = check_design_brief_readiness(brief_path, target_stage="confirmatory")
+        if not brief_info["exists"]:
+            readiness_level = "missing"
+        elif brief_info["ready_for_confirmatory"]:
+            readiness_level = "confirmatory_ready"
+        elif not brief_info["blocking_reasons"] or all("§§" in r or "§3" in r or "§4" in r or "Falsification" in r for r in brief_info["blocking_reasons"]):
+            # Check scaffold readiness separately so plain state distinguishes draft vs scaffold vs confirmatory
+            scaffold_info = check_design_brief_readiness(brief_path, target_stage="scaffold")
+            readiness_level = "scaffold_ready" if scaffold_info["ready_for_downstream"] else "draft"
+        else:
+            readiness_level = "draft"
+    except (OSError, UnicodeError, ValueError) as exc:
+        brief_info = {"exists": True, "ready_for_confirmatory": False, "sharpened_rq": ""}
+        readiness_level = "unavailable"
+        brief_warnings.append(f"design_brief.md is unreadable ({type(exc).__name__})")
 
     try:
         run_verification = verify_run_receipts(getattr(workspace, "raw_root", workspace.root), project_id=project_id, strict=True)
@@ -872,7 +878,7 @@ def build_decision_preview(
         "brief_readiness": readiness_level,
         "output_bytes_verified": (not stale_artifacts) and (not run_errors) and (has_completed_run_outputs or has_output_artifacts),
         "run_imported": trial_summary["total_attempts"] > 0 and run_verification["ok"],
-        "stale_upstream_digest": bool(stale_artifacts) or bool(run_verification["warnings"]) or bool(run_errors),
+        "stale_upstream_digest": bool(stale_artifacts) or bool(brief_warnings) or bool(run_verification["warnings"]) or bool(run_errors),
     }
 
     is_brief_approved = readiness_level in {"scaffold_ready", "confirmatory_ready"}
@@ -927,7 +933,7 @@ def build_decision_preview(
         "evidence_states": evidence_states,
         "stale_artifacts": stale_artifacts,
         "affected_claims": affected_claims,
-        "run_warnings": run_verification["warnings"],
+        "run_warnings": brief_warnings + list(run_verification["warnings"]),
         "run_errors": run_errors,
         "next_consequential_action": next_action,
     }
