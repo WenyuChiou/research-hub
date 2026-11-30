@@ -727,9 +727,9 @@ def build_decision_preview(
 
     proj = project or workspace.project(project_id)
     proj_dir = workspace.project_dir(project_id)
+    brief_path = safe_path(workspace.root, proj_dir / "design_brief.md")
     brief_warnings: list[str] = []
     try:
-        brief_path = safe_path(workspace.root, proj_dir / "design_brief.md")
         brief_info = check_design_brief_readiness(brief_path, target_stage="confirmatory")
         if not brief_info["exists"]:
             readiness_level = "missing"
@@ -741,7 +741,7 @@ def build_decision_preview(
             readiness_level = "scaffold_ready" if scaffold_info["ready_for_downstream"] else "draft"
         else:
             readiness_level = "draft"
-    except (OSError, UnicodeError, ValueError) as exc:
+    except (OSError, UnicodeError) as exc:
         brief_info = {"exists": True, "ready_for_confirmatory": False, "sharpened_rq": ""}
         readiness_level = "unavailable"
         brief_warnings.append(f"design_brief.md is unreadable ({type(exc).__name__})")
