@@ -20,6 +20,7 @@ import {
   cleanBareDoi,
   makeCiteKey,
   resolveObsidianVaultName,
+  resolveReadingScope,
 } from "./citations";
 import { ErrorMessage } from "./components";
 import { zhTW, type Translate } from "./i18n";
@@ -127,11 +128,7 @@ function collectTags(record: ResearchRecord): string[] {
 }
 
 function rawScope(record: ResearchRecord): string {
-  return (
-    text(record.data.reading_level).trim() ||
-    text(record.data.reading_scope).trim() ||
-    "unknown"
-  );
+  return resolveReadingScope(record.data);
 }
 
 function savedSummary(record: ResearchRecord): string {
@@ -618,6 +615,7 @@ export function AgentHandoffModal({
   projectTitle,
   workspace,
   liveIntegrations,
+  citeKeyMap,
   locale: explicitLocale,
   t,
   onClose,
@@ -636,6 +634,7 @@ export function AgentHandoffModal({
   projectTitle?: string;
   workspace?: Workspace | null;
   liveIntegrations?: IntegrationLiveState;
+  citeKeyMap?: ReadonlyMap<string, string>;
   locale?: Locale;
   t: Translate;
   onClose: () => void;
@@ -844,8 +843,8 @@ export function AgentHandoffModal({
   const obsidianVaultName = resolveObsidianVaultName(workspace, liveIntegrations);
   const obsidianAppUri = buildObsidianUri(obsidianVaultName);
   const exportKeyMap = useMemo(
-    () => buildCiteKeyMap(filteredRecords.length ? filteredRecords : targetRecords),
-    [filteredRecords, targetRecords],
+    () => citeKeyMap ?? buildCiteKeyMap(filteredRecords.length ? filteredRecords : targetRecords),
+    [citeKeyMap, filteredRecords, targetRecords],
   );
 
   const presets: { id: HandoffPresetId; title: string; desc: string }[] = [
@@ -1147,6 +1146,7 @@ export function AgentHandoffModal({
               projectTitle={projectTitle}
               sources={targetRecords}
               selectedIds={workspaceSourceIds}
+              citeKeyMap={exportKeyMap}
               workspace={workspace}
               liveIntegrations={liveIntegrations}
               locale={locale}

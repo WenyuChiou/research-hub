@@ -19,6 +19,7 @@ import {
   formatPandocCite,
   makeCiteKey,
   resolveObsidianVaultName,
+  resolveReadingScope,
 } from "./citations";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -182,20 +183,37 @@ export function categoryName(value: string, t: Translate) {
 export type ScopeTone = "full" | "abstract" | "metadata" | "unknown";
 
 export function readingScopeTone(record: ResearchRecord): ScopeTone {
-  const scope = text(record.data.reading_level).trim() || text(record.data.reading_scope).trim();
+  const scope = resolveReadingScope(record.data);
   if (scope === "full-text") return "full";
-  if (scope === "abstract" || scope === "abstract-snippet") return "abstract";
-  if (scope === "metadata" || scope === "note-metadata") return "metadata";
+  if (
+    scope === "abstract" ||
+    scope === "abstract-only" ||
+    scope === "abstract-snippet" ||
+    scope === "selected-sections" ||
+    scope === "partial-body" ||
+    scope === "excerpt"
+  )
+    return "abstract";
+  if (
+    scope === "metadata" ||
+    scope === "metadata-only" ||
+    scope === "note-metadata" ||
+    scope === "title-only"
+  )
+    return "metadata";
   return "unknown";
 }
 
 function readingScope(record: ResearchRecord, t: Translate) {
-  const scope = text(record.data.reading_level).trim() || text(record.data.reading_scope).trim();
+  const scope = resolveReadingScope(record.data);
   if (scope === "abstract-snippet") return t("catalogAbstractSnippet");
-  if (scope === "abstract") return t("catalogAbstractOnly");
-  if (scope === "metadata") return t("catalogMetadataOnly");
+  if (scope === "abstract" || scope === "abstract-only") return t("catalogAbstractOnly");
+  if (scope === "metadata" || scope === "metadata-only" || scope === "title-only")
+    return t("catalogMetadataOnly");
   if (scope === "note-metadata") return t("libraryMetadataOnly");
   if (scope === "full-text") return t("catalogFullTextDeclared");
+  if (scope === "selected-sections" || scope === "partial-body" || scope === "excerpt")
+    return t("catalogAbstractSnippet");
   return t("catalogUnknownScope");
 }
 
@@ -2236,6 +2254,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
           projectTitle={projectTitle}
           workspace={workspace}
           liveIntegrations={liveIntegrations}
+          citeKeyMap={citeKeyMap}
           locale={locale}
           t={t}
           onClose={() => setHandoffOpen(false)}
