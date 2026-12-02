@@ -13,10 +13,10 @@ from .tasks import _LOCAL_HUMAN
 
 def add_workspace_parsers(subparsers):
     for resource, operations in {
-        "project": ("create", "demo", "list", "show", "decision-preview", "register", "record", "search", "discovery-check", "discovery-save", "discovery-replay", "native-summary-context", "native-summary-compose", "native-summary-import", "native-summary-read", "native-summary-export"),
-        "manuscript": ("bind", "state", "audit", "impact"),
-        "task": ("audit-batch", "create", "list", "show", "run", "handoff", "import", "decide", "cancel", "recover"),
-        "action": ("prepare", "show", "decide", "execute", "reconcile"),
+        "project": ("create", "demo", "list", "show", "paper-authority", "decision-preview", "register", "record", "search", "discovery-check", "discovery-save", "discovery-replay", "native-summary-context", "native-summary-compose", "native-summary-import", "native-summary-read", "native-summary-export"),
+        "manuscript": ("bind", "rebind", "state", "audit", "impact", "envelope", "verify-numbers"),
+        "task": ("audit-batch", "create", "list", "show", "preview", "run", "handoff", "import", "decide", "cancel", "recover"),
+        "action": ("prepare", "show", "decide", "execute", "reconcile", "recover"),
     }.items():
         parent = subparsers.add_parser(resource, help=f"Research workspace {resource} operations")
         children = parent.add_subparsers(dest="workspace_operation", required=True)
@@ -40,7 +40,10 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("--title", required=True)
                 parser.add_argument("--archetype", choices=list(SUPPORTED_ARCHETYPES), default="empirical")
                 parser.add_argument("--contribution-type", choices=["empirical_delta", "methodological", "reframing", "synthesis"], default=None)
+                parser.add_argument("--paper-dir-scope", choices=["project", "root", "none"], default=None)
                 parser.add_argument("--goal", default="")
+            if resource == "project" and operation == "paper-authority":
+                parser.add_argument("--scope", choices=["project", "root", "none"], required=True)
             if resource == "project" and operation in {"discovery-check", "discovery-save"}:
                 parser.add_argument("--path", required=True, help="Explicit native observations JSON inside root")
             if resource == "project" and operation == "discovery-replay":
@@ -85,6 +88,8 @@ def add_workspace_parsers(subparsers):
                     parser.add_argument("--include-restricted-sources", action="store_true")
                 else:
                     parser.add_argument("action_id")
+                    if operation == "recover":
+                        parser.add_argument("--resolution", choices=["inspect", "retry", "abandon"], default="inspect")
             if resource == "task" and operation == "import":
                 parser.add_argument("--file", required=True, help="Host result JSON including input_hash, prose, status and artifacts")
             if resource in {"task", "action"} and operation == "decide":
@@ -94,6 +99,20 @@ def add_workspace_parsers(subparsers):
             if resource == "manuscript" and operation == "audit":
                 parser.add_argument("--check", choices=["state", "consistency", "prose", "candidate", "docx", "regression"], default="state")
                 parser.add_argument("--candidate")
+            if resource == "manuscript" and operation == "envelope":
+                parser.add_argument("--manuscript")
+                parser.add_argument("--target")
+                parser.add_argument("--mode", choices=["plan", "draft", "revise", "proofread", "review"], default="revise")
+                parser.add_argument("--task")
+                parser.add_argument("--companion", nargs="*")
+                parser.add_argument("--max-tokens", type=int, default=4500)
+            if resource == "manuscript" and operation == "verify-numbers":
+                parser.add_argument("--mode", choices=["strict_preservation", "curated_salience"], default="curated_salience")
+                parser.add_argument("--before")
+                parser.add_argument("--after")
+                parser.add_argument("--reply-json")
+                parser.add_argument("--source", nargs="*")
+                parser.add_argument("--spine")
 
 
 def dispatch_workspace(args) -> int:
@@ -108,7 +127,11 @@ def dispatch_workspace(args) -> int:
     batch = getattr(args, "batch", False)
     existing_records = getattr(args, "existing_records", None)
     values = {key: value for key, value in vars(args).items() if key in {
-        "artifact_id", "id", "title", "archetype", "goal", "path", "role", "kind", "query", "limit", "operation", "mode", "instructions", "task_id", "task_ids", "action_id", "outcome", "actor", "rationale", "candidate", "source_record_id"}}
+        "artifact_id", "id", "title", "archetype", "goal", "path", "role", "kind", "query", "limit",
+        "operation", "mode", "instructions", "task_id", "task_ids", "action_id", "outcome", "actor",
+        "rationale", "candidate", "source_record_id", "resolution", "manuscript", "target", "task",
+        "companion", "max_tokens", "before", "after", "reply_json", "source", "spine",
+    } and value is not None}
     proof = None
     try:
         if batch and not (source_preview or source_apply):
@@ -135,6 +158,10 @@ def dispatch_workspace(args) -> int:
             )
         if getattr(args, "contribution_type", None) is not None:
             values["contribution_type"] = args.contribution_type
+        if getattr(args, "paper_dir_scope", None) is not None:
+            values["paper_dir_scope"] = args.paper_dir_scope
+        if resource == "project" and operation == "paper-authority":
+            values["paper_dir_scope"] = args.scope
         if getattr(args, "include_restricted_sources", False):
             values["include_restricted_sources"] = True
         if getattr(args, "data", None):

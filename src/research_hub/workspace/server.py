@@ -179,6 +179,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     and segments[4] == "artifacts" and segments[6] == "text"):
                 return self._result(self.server._call("project", "preview_text",
                                                   {"project_id": segments[3], "artifact_id": segments[5]}))
+            if len(segments) == 5 and segments[:3] == ["api", "v1", "tasks"] and segments[4] == "preview":
+                return self._result(self.server._call("task", "preview", {"task_id": segments[3]}))
             if len(segments) == 4 and segments[:2] == ["api", "v1"]:
                 resource = {"projects": "project", "tasks": "task", "actions": "action"}.get(segments[2])
                 if resource:
@@ -368,8 +370,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             elif len(parts) == 5 and parts[:2] == ["api", "v1"]:
                 if parts[2] == "projects":
                     data["project_id"] = parts[3]
-                    operation = {"artifacts": "register", "records": "record", "search": "search", "tasks": "create", "bind": "bind", "audit": "audit", "impact": "impact", "delivery": "prepare", "source-text": "source_text", "working-summary": "working-summary-save"}.get(parts[4])
-                    resource = "task" if parts[4] == "tasks" else "action" if parts[4] == "delivery" else "manuscript" if parts[4] in {"bind", "audit", "impact"} else "project"
+                    operation = {
+                        "artifacts": "register", "records": "record", "search": "search", "tasks": "create",
+                        "bind": "bind", "rebind": "rebind", "audit": "audit", "impact": "impact",
+                        "envelope": "envelope", "verify-numbers": "verify-numbers",
+                        "paper-authority": "paper-authority", "delivery": "prepare",
+                        "source-text": "source_text", "working-summary": "working-summary-save",
+                    }.get(parts[4])
+                    resource = (
+                        "task" if parts[4] == "tasks"
+                        else "action" if parts[4] == "delivery"
+                        else "manuscript" if parts[4] in {"bind", "rebind", "audit", "impact", "envelope", "verify-numbers"}
+                        else "project"
+                    )
                 elif parts[2] == "tasks":
                     resource = "task"
                     data["task_id"] = parts[3]
@@ -379,7 +392,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 elif parts[2] == "actions":
                     resource = "action"
                     data["action_id"] = parts[3]
-                    operation = {"decision": "decide", "execute": "execute", "reconcile": "reconcile"}.get(parts[4])
+                    operation = {"decision": "decide", "execute": "execute", "reconcile": "reconcile", "recover": "recover"}.get(parts[4])
                     if operation == "decide" and self.server.human and hmac.compare_digest(self.headers.get("X-Human-Token", ""), self.server.human):
                         proof = _LOCAL_HUMAN
             if not operation:

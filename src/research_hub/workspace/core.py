@@ -36,6 +36,7 @@ SUPPORTED_CONTRIBUTION_TYPES = (
     "reframing",
     "synthesis",
 )
+SUPPORTED_PAPER_DIR_SCOPES = ("project", "root", "none")
 SUPPORTED_ARTIFACT_EXTENSIONS = frozenset({
     ".md", ".tex", ".docx", ".pdf", ".csv", ".tsv", ".json", ".txt",
     ".png", ".svg", ".jpg", ".jpeg", ".xlsx", ".bib", ".py", ".r",
@@ -309,6 +310,114 @@ def _validate_source_curation(data: dict) -> dict:
     return normalized
 
 
+def _inspect_paper_dir(root_path: Path, rel_dir: str) -> dict | None:
+    candidate = safe_path(root_path, rel_dir)
+    if not candidate.is_dir():
+        return None
+    files: dict[str, str] = {}
+    for fname in ("claims.yml", "figures.yml"):
+        fpath = safe_path(root_path, f"{rel_dir}/{fname}")
+        if fpath.is_file():
+            files[fname] = file_hash(fpath)
+    if not files:
+        return None
+    return {"relative_path": rel_dir, "path": str(candidate), "files": files}
+
+
+def resolve_project_paper_authority(
+    root: Path,
+    project_id: str | None = None,
+    *,
+    project_meta: dict | None = None,
+    multi_project: bool = False,
+) -> dict:
+    """Resolve the single authoritative .paper/ directory for a project."""
+    root_path = Path(root).resolve()
+    configured_scope = project_meta.get("paper_dir_scope") if isinstance(project_meta, dict) else None
+    if configured_scope is not None:
+        if configured_scope not in SUPPORTED_PAPER_DIR_SCOPES:
+            raise WorkspaceError("Unsupported paper_dir_scope; use 'project', 'root', or 'none'", "invalid_request")
+        if configured_scope == "none":
+            return {
+                "status": "absent",
+                "scope": "sql_only",
+                "configured_scope": "none",
+                "path": None,
+                "relative_path": None,
+                "files": {},
+                "warning": None,
+            }
+        if configured_scope == "project":
+            if not project_id:
+                raise WorkspaceError("project_id is required when paper_dir_scope is 'project'", "invalid_request")
+            rel = f".research/projects/{project_id}/.paper"
+            info = _inspect_paper_dir(root_path, rel)
+            if info:
+                return {"status": "active", "scope": "project", "configured_scope": "project", **info, "warning": None}
+            return {
+                "status": "absent",
+                "scope": "sql_only",
+                "configured_scope": "project",
+                "path": None,
+                "relative_path": None,
+                "files": {},
+                "warning": f"Configured project .paper/ at {rel} has no claims.yml or figures.yml.",
+            }
+        info = _inspect_paper_dir(root_path, ".paper")
+        if info:
+            return {"status": "active", "scope": "root", "configured_scope": "root", **info, "warning": None}
+        return {
+            "status": "absent",
+            "scope": "sql_only",
+            "configured_scope": "root",
+            "path": None,
+            "relative_path": None,
+            "files": {},
+            "warning": "Configured root .paper/ has no claims.yml or figures.yml.",
+        }
+
+    project_info = _inspect_paper_dir(root_path, f".research/projects/{project_id}/.paper") if project_id else None
+    root_info = _inspect_paper_dir(root_path, ".paper")
+    if project_info and root_info:
+        return {
+            "status": "ambiguous",
+            "scope": "ambiguous",
+            "configured_scope": None,
+            "path": None,
+            "relative_path": None,
+            "candidates": [project_info["relative_path"], root_info["relative_path"]],
+            "files": {},
+            "warning": (
+                f"Ambiguous .paper/ authority: both {project_info['relative_path']} and "
+                f"{root_info['relative_path']} contain claims.yml/figures.yml; "
+                "configure paper_dir_scope ('project', 'root', or 'none')."
+            ),
+        }
+    if project_info:
+        return {"status": "active", "scope": "project", "configured_scope": None, **project_info, "warning": None}
+    if root_info:
+        if not multi_project:
+            return {"status": "active", "scope": "root", "configured_scope": None, **root_info, "warning": None}
+        return {
+            "status": "absent",
+            "scope": "sql_only",
+            "configured_scope": None,
+            "path": None,
+            "relative_path": None,
+            "files": {},
+            "warning": "Root .paper/ is ignored in multi-project workspaces unless paper_dir_scope is explicitly set to 'root'.",
+        }
+    return {
+        "status": "absent",
+        "scope": "sql_only",
+        "configured_scope": None,
+        "path": None,
+        "relative_path": None,
+        "files": {},
+        "warning": None,
+    }
+
+
 class Workspace:
     def __init__(self, root: str | Path):
         from research_hub.run_provenance import _has_any_linked_ancestor
@@ -384,6 +493,7 @@ class Workspace:
         archetype: str = "empirical",
         goal: str = "",
         contribution_type: str | None = None,
+        paper_dir_scope: str | None = None,
     ) -> dict:
         if not isinstance(id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", id):
             raise WorkspaceError("Project ID must be 1–63 lowercase letters, digits or hyphens")
@@ -397,9 +507,13 @@ class Workspace:
             raise WorkspaceError(
                 f"Unsupported contribution_type ({', '.join(SUPPORTED_CONTRIBUTION_TYPES)})"
             )
+        if paper_dir_scope is not None and paper_dir_scope not in SUPPORTED_PAPER_DIR_SCOPES:
+            raise WorkspaceError("Unsupported paper_dir_scope; use 'project', 'root', or 'none'")
         project = {"id": id, "title": title.strip(), "archetype": archetype, "goal": goal, "created_at": now()}
         if contribution_type is not None:
             project["contribution_type"] = contribution_type
+        if paper_dir_scope is not None:
+            project["paper_dir_scope"] = paper_dir_scope
         with self.db(write=True) as db:
             if db.execute("SELECT 1 FROM projects WHERE id=?", (id,)).fetchone():
                 raise WorkspaceError("Project already exists; existing data was preserved", "conflict")
@@ -411,6 +525,22 @@ class Workspace:
             else:
                 initialize_workflow(self.root, workflow_id=f"workspace-{id}", state_path=workflow_path)
             db.execute("INSERT INTO projects VALUES (?,?)", (id, encoded(project)))
+        return project
+
+    def configure_project(self, project_id: str, *, paper_dir_scope: str | None = None) -> dict:
+        if paper_dir_scope is not None and paper_dir_scope not in SUPPORTED_PAPER_DIR_SCOPES:
+            raise WorkspaceError("Unsupported paper_dir_scope; use 'project', 'root', or 'none'", "invalid_request")
+        with self.db(write=True) as db:
+            row = db.execute("SELECT body FROM projects WHERE id=?", (project_id,)).fetchone()
+            if row is None:
+                raise WorkspaceError("Unknown project", "not_found")
+            project = json.loads(row[0])
+            if paper_dir_scope is None:
+                project.pop("paper_dir_scope", None)
+            else:
+                project["paper_dir_scope"] = paper_dir_scope
+            project["updated_at"] = now()
+            db.execute("UPDATE projects SET body=? WHERE id=?", (encoded(project), project_id))
         return project
 
     def project(self, project_id: str) -> dict:
@@ -706,11 +836,25 @@ class Workspace:
                 check_alignment(self, project_id, state)
             except (WorkspaceError, TypeError, KeyError, AttributeError) as exc:
                 warnings.append(f"Manuscript authority needs review: {exc}")
+        paper_authority = resolve_project_paper_authority(
+            self.root,
+            project_id,
+            project_meta=project,
+            multi_project=len(self.list_projects()) > 1,
+        )
+        if paper_authority.get("warning"):
+            warnings.append(paper_authority["warning"])
+        from .actions import ActionService
         with self.db() as db:
-            actions = [json.loads(r[0]) for r in db.execute("SELECT body FROM actions WHERE project=? ORDER BY rowid DESC", (project_id,))]
+            actions = [
+                ActionService.redact_action_for_read(json.loads(r[0]))
+                for r in db.execute("SELECT body FROM actions WHERE project=? ORDER BY rowid DESC", (project_id,))
+            ]
         from .native_summary import snapshot_records
         return {"ok": True, "project": project, "artifacts": artifacts, "records": snapshot_records(self.records(project_id)), "actions": actions,
-                "tasks": TaskService(self).list(project_id), "manuscript": state, "workflow": workflow, "decision_preview": build_decision_preview(self, project_id, project=project, workflow=workflow, artifacts=artifacts), "warnings": warnings}
+                "tasks": TaskService(self).list(project_id), "manuscript": state, "workflow": workflow,
+                "paper_authority": paper_authority,
+                "decision_preview": build_decision_preview(self, project_id, project=project, workflow=workflow, artifacts=artifacts), "warnings": warnings}
 
 
 def build_decision_preview(
