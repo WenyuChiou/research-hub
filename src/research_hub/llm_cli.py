@@ -89,8 +89,8 @@ _BUILTIN_ADAPTERS: dict[str, dict] = {
     },
 }
 
-# Detection order - preferred CLIs first
-_DETECTION_ORDER = ("claude", "codex", "gemini", "opencode", "aichat", "cursor")
+# Detection order - preferred CLIs first (retired gemini is excluded from auto-selection)
+_DETECTION_ORDER = ("claude", "codex", "opencode", "aichat", "cursor")
 
 
 def _patched_auto_symbol(name: str, original):
@@ -149,6 +149,18 @@ def _is_no_tool_capable(cli_name: str, adapter: dict) -> bool:
     return bool(adapter.get("read_only_no_tools", False))
 
 
+def _resolve_cli_executable(cli_name: str) -> Optional[str]:
+    """Resolve an LLM CLI executable, honoring CODEX_PATH before PATH lookup."""
+    if cli_name == "codex":
+        override = os.environ.get("CODEX_PATH", "").strip()
+        if override:
+            candidate = Path(override)
+            if candidate.is_file():
+                return str(candidate)
+            return None
+    return shutil.which(cli_name)
+
+
 def _resolve_codex_launcher(resolved: str) -> list[str]:
     """Resolve Windows Codex npm shims directly to node + codex.js so arguments never pass through cmd.exe."""
     path = Path(resolved)
@@ -159,6 +171,24 @@ def _resolve_codex_launcher(resolved: str) -> list[str]:
             raise RuntimeError("Unsupported Codex launcher shim; install the official CLI")
         return [node, str(script)]
     return [resolved]
+
+
+def verify_llm_cli_no_tools(cli_name: str) -> bool:
+    """Return True iff cli_name is a built-in CLI whose no-tool isolation profile verifies."""
+    adapter = _BUILTIN_ADAPTERS.get(cli_name)
+    if not adapter or not _is_no_tool_capable(cli_name, adapter):
+        return False
+    resolved = _resolve_cli_executable(cli_name)
+    if not resolved:
+        return False
+    try:
+        if cli_name == "codex":
+            _verify_codex_no_tools(resolved)
+        elif cli_name == "claude":
+            _verify_claude_no_tools(resolved)
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 def _verify_codex_no_tools(resolved: str) -> None:
@@ -208,7 +238,7 @@ def detect_llm_cli(
 ) -> Optional[str]:
     """Return the first LLM CLI found on PATH, or None.
 
-    Detection order: claude -> codex -> gemini -> opencode -> aichat -> cursor,
+    Detection order: claude -> codex -> opencode -> aichat -> cursor,
     then any additional user-defined adapters.
 
     user_adapters: optional dict from config.json llm_cli_adapters (same schema
@@ -228,9 +258,9 @@ def detect_llm_cli(
         return patched()
 
     adapters = dict(_BUILTIN_ADAPTERS) if no_tools else _get_adapters(user_adapters)
-    # Check built-in order first, then any extra user-defined keys
+    # Check built-in order first (excluding retired built-ins like gemini), then user-defined keys
     detection_order = list(_DETECTION_ORDER) + [
-        k for k in adapters if k not in _DETECTION_ORDER
+        k for k in adapters if k not in _DETECTION_ORDER and k not in _BUILTIN_ADAPTERS
     ]
     for name in detection_order:
         adapter = adapters.get(name)
@@ -238,7 +268,7 @@ def detect_llm_cli(
             continue
         if no_tools and not _is_no_tool_capable(name, adapter):
             continue
-        resolved = shutil.which(name)
+        resolved = _resolve_cli_executable(name)
         if not resolved:
             continue
         if no_tools:
@@ -292,7 +322,7 @@ def invoke_llm_cli(
             f"LLM CLI '{cli_name}' lacks a verified no-tool read-only profile for untrusted prompts"
         )
 
-    resolved = shutil.which(cli_name)
+    resolved = _resolve_cli_executable(cli_name)
     if not resolved:
         raise MissingExternalTool(
             cli_name,

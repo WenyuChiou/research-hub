@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import subprocess
-import tempfile
 from typing import Any
+
+from research_hub.errors import MissingExternalTool
+from research_hub.llm_cli import (
+    _extract_first_json,
+    _resolve_cli_executable,
+    detect_llm_cli,
+    invoke_llm_cli,
+    verify_llm_cli_no_tools,
+)
 
 from .core import Workspace, WorkspaceError, digest
 
@@ -160,7 +166,12 @@ class WorkspaceAgentBridge:
         self.sync_hooks = sync_hooks
 
     def status(self) -> dict[str, Any]:
-        cli_presence = {name: bool(shutil.which(name)) for name in ("claude", "codex", "gemini")}
+        detected_cli = detect_llm_cli(no_tools=True)
+        cli_availability = {
+            "claude": detected_cli == "claude" or verify_llm_cli_no_tools("claude"),
+            "codex": detected_cli == "codex" or verify_llm_cli_no_tools("codex"),
+            "gemini": False,
+        }
         engines: list[dict[str, Any]] = [
             {"id": "auto", "label": "Auto (Fast + CLI)", "available": True},
             {"id": "fast", "label": "Workspace Fast Commander", "available": True},
@@ -169,9 +180,8 @@ class WorkspaceAgentBridge:
             engines.append({
                 "id": name,
                 "label": name.capitalize(),
-                "available": cli_presence[name],
+                "available": cli_availability[name],
             })
-        detected_cli = next((name for name in ("claude", "codex", "gemini") if cli_presence[name]), None)
         return {
             "ok": True,
             "available_engines": engines,
@@ -442,11 +452,16 @@ class WorkspaceAgentBridge:
     def _plan_via_cli(
         self, cli_name: str, project_id: str, message: str, catalog: list[dict[str, Any]]
     ) -> tuple[str, list[dict[str, Any]]]:
-        from research_hub.llm_cli import _extract_first_json
-
-        executable = shutil.which(cli_name)
-        if not executable:
-            raise WorkspaceError(f"Requested CLI engine '{cli_name}' is not installed on PATH", "cli_unavailable")
+        if cli_name not in {"claude", "codex"}:
+            raise WorkspaceError(
+                "Requested CLI engine lacks verified no-tool isolation",
+                "cli_unavailable",
+            )
+        if not _resolve_cli_executable(cli_name):
+            raise WorkspaceError(
+                f"Requested CLI engine '{cli_name}' is not installed on PATH",
+                "cli_unavailable",
+            )
 
         compact_catalog = [
             {
@@ -479,27 +494,31 @@ class WorkspaceAgentBridge:
             f"Current project sources:\n{json.dumps(compact_catalog, ensure_ascii=False)}\n\n"
             f"User request:\n{message}\n"
         )
-        # Read-only isolated execution: run CLI inside a blank temp directory without auto-approve flags.
-        cmd_map = {
-            "claude": [executable, "-p"],
-            "codex": [executable, "exec", "--sandbox", "read-only", "--skip-git-repo-check", "-"],
-            "gemini": [executable, "-p", ""],
-        }
-        cmd = cmd_map[cli_name]
-        with tempfile.TemporaryDirectory(prefix="rh-agent-ro-") as tmpdir:
-            proc = subprocess.run(
-                cmd,
-                input=prompt,
-                text=True,
-                encoding="utf-8",
-                capture_output=True,
-                timeout=60.0,
-                cwd=tmpdir,
-                check=False,
-            )
-        if proc.returncode != 0:
-            raise RuntimeError(f"CLI exited with code {proc.returncode}")
-        raw = proc.stdout or ""
+        # Read-only isolated execution via llm_cli no_tools=True profile.
+        try:
+            raw = invoke_llm_cli(cli_name, prompt, timeout_sec=60.0, no_tools=True)
+        except MissingExternalTool as exc:
+            raise WorkspaceError(
+                f"Requested CLI engine '{cli_name}' is not installed on PATH",
+                "cli_unavailable",
+            ) from exc
+        except (RuntimeError, ValueError) as exc:
+            err_text = str(exc)
+            if any(
+                marker in err_text
+                for marker in (
+                    "no-tool",
+                    "isolation",
+                    "Unsupported Codex launcher",
+                    "disabling all required",
+                    "Unknown LLM CLI",
+                )
+            ):
+                raise WorkspaceError(
+                    "Requested CLI engine lacks verified no-tool isolation",
+                    "cli_unavailable",
+                ) from exc
+            raise
         parsed = _extract_first_json(raw)
         if isinstance(parsed, dict) and isinstance(parsed.get("reply"), str):
             validated = self._sanitize_proposed_actions(parsed.get("actions"), catalog)
@@ -592,29 +611,61 @@ class WorkspaceAgentBridge:
             )
         return reply, actions
 
-    def _bind_preview_targets(self, project_id: str, actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _bind_preview_targets(
+        self, project_id: str, actions: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], list[str]]:
         """Bind live sync_zotero proposals to read-only dry-run digests before user confirmation."""
-        if self.sync_hooks is None:
-            return actions
         bound: list[dict[str, Any]] = []
+        preview_errors: list[str] = []
         for action in actions:
             entry = dict(action)
             if entry.get("type") == "sync_zotero" and entry.get("dry_run") is False:
+                if self.sync_hooks is None:
+                    preview_errors.append(
+                        "無法建立 Zotero 正式寫入提案：目前伺服器模式未啟用本機整合，無法執行 Dry-run 預覽驗證。"
+                        " (Cannot propose live Zotero sync: dry-run preview failed because local integrations are unavailable.)"
+                    )
+                    continue
                 try:
                     preview_req: dict[str, Any] = {"dry_run": True}
                     if entry.get("selected_source_ids"):
                         preview_req["selected_source_ids"] = entry["selected_source_ids"]
                     preview = self.sync_hooks.sync_zotero(project_id, preview_req)
-                    if isinstance(preview.get("destination_library"), str) and preview["destination_library"]:
-                        entry["expected_library"] = preview["destination_library"]
-                    if isinstance(preview.get("plan_digest"), str) and preview["plan_digest"]:
-                        entry["expected_plan_digest"] = preview["plan_digest"]
-                    if isinstance(preview.get("source_revisions"), dict):
-                        entry["expected_revisions"] = preview["source_revisions"]
-                except Exception:
-                    pass
+                except Exception as exc:
+                    reason = _clean_text(str(exc), limit=200) or type(exc).__name__
+                    preview_errors.append(
+                        f"無法建立 Zotero 正式寫入提案：Dry-run 預覽驗證失敗（{reason}），已取消本次寫入提案；請修正後重新預覽。"
+                        f" (Cannot propose live Zotero sync: dry-run preview failed ({reason}); live write proposal was invalidated.)"
+                    )
+                    continue
+
+                if not isinstance(preview, dict) or preview.get("status") != "ready":
+                    status_val = preview.get("status") if isinstance(preview, dict) else "invalid"
+                    preview_errors.append(
+                        f"無法建立 Zotero 正式寫入提案：Dry-run 預覽狀態為 `{status_val}`（尚未就緒），已取消本次寫入提案；請先完成 Zotero 設定並重新預覽。"
+                        f" (Cannot propose live Zotero sync: dry-run preview status is '{status_val}' instead of 'ready'; live write proposal was invalidated.)"
+                    )
+                    continue
+
+                dest_lib = preview.get("destination_library")
+                plan_dig = preview.get("plan_digest")
+                src_revs = preview.get("source_revisions")
+                if (
+                    not isinstance(dest_lib, str) or not dest_lib.strip()
+                    or not isinstance(plan_dig, str) or not plan_dig.strip()
+                    or not isinstance(src_revs, dict) or not src_revs
+                ):
+                    preview_errors.append(
+                        "無法建立 Zotero 正式寫入提案：Dry-run 預覽缺少目標書庫、計畫摘要或文獻修訂雜湊，已取消本次寫入提案；請重新執行預覽。"
+                        " (Cannot propose live Zotero sync: dry-run preview is missing destination_library, plan_digest, or source_revisions; live write proposal was invalidated.)"
+                    )
+                    continue
+
+                entry["expected_library"] = dest_lib.strip()
+                entry["expected_plan_digest"] = plan_dig.strip()
+                entry["expected_revisions"] = dict(src_revs)
             bound.append(entry)
-        return bound
+        return bound, preview_errors
 
     def chat(self, project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Strictly read-only chat turn: analyzes project catalog and proposes actions."""
@@ -641,7 +692,10 @@ class WorkspaceAgentBridge:
             if matched:
                 actions = self._sanitize_proposed_actions(actions, catalog)
                 reply, actions = self._enforce_batch_limit(reply, actions)
-                actions = self._bind_preview_targets(project_id, actions)
+                actions, preview_errors = self._bind_preview_targets(project_id, actions)
+                if preview_errors:
+                    notice = "\n\n".join(preview_errors)
+                    reply = f"{reply}\n\n{notice}".strip() if reply else notice
                 plan_digest = digest({"project_id": project_id, "actions": actions})
                 return {
                     "ok": True,
@@ -653,18 +707,27 @@ class WorkspaceAgentBridge:
                 }
 
         cli_choice = None
-        if engine in {"claude", "codex", "gemini"}:
-            if shutil.which(engine):
+        if engine == "gemini":
+            raise WorkspaceError(
+                "Requested CLI engine lacks verified no-tool isolation",
+                "cli_unavailable",
+            )
+        if engine in {"claude", "codex"}:
+            if _resolve_cli_executable(engine):
                 cli_choice = engine
             else:
                 raise WorkspaceError(f"Requested CLI engine '{engine}' is not installed on PATH", "cli_unavailable")
         elif engine == "auto":
-            cli_choice = next((name for name in ("claude", "codex", "gemini") if shutil.which(name)), None)
+            cli_choice = detect_llm_cli(no_tools=True)
 
         if cli_choice is not None:
             try:
                 reply, actions = self._plan_via_cli(cli_choice, project_id, message, catalog)
                 engine_used = cli_choice
+            except WorkspaceError:
+                if engine != "auto":
+                    raise
+                reply, actions, _ = self._plan_fast(project_id, message, catalog)
             except Exception:
                 reply, actions, _ = self._plan_fast(project_id, message, catalog)
 
@@ -680,7 +743,10 @@ class WorkspaceAgentBridge:
 
         actions = self._sanitize_proposed_actions(actions, catalog)
         reply, actions = self._enforce_batch_limit(reply, actions)
-        actions = self._bind_preview_targets(project_id, actions)
+        actions, preview_errors = self._bind_preview_targets(project_id, actions)
+        if preview_errors:
+            notice = "\n\n".join(preview_errors)
+            reply = f"{reply}\n\n{notice}".strip() if reply else notice
         plan_digest = digest({"project_id": project_id, "actions": actions})
         return {
             "ok": True,
@@ -729,8 +795,22 @@ class WorkspaceAgentBridge:
                 if len(merged) > 30:
                     raise WorkspaceError("tags supports at most 30 entries", "invalid_request")
                 sim_tags[sid] = merged
-            elif atype in {"bundle_notebooklm", "upload_notebooklm", "sync_zotero", "pack_obsidian"} and self.sync_hooks is None:
-                raise WorkspaceError("Sync hooks are unavailable in this server mode", "integrations_unavailable")
+            elif atype in {"bundle_notebooklm", "upload_notebooklm", "sync_zotero", "pack_obsidian"}:
+                if self.sync_hooks is None:
+                    raise WorkspaceError("Sync hooks are unavailable in this server mode", "integrations_unavailable")
+                if atype == "sync_zotero" and action.get("dry_run") is False:
+                    exp_lib = action.get("expected_library")
+                    exp_dig = action.get("expected_plan_digest")
+                    exp_revs = action.get("expected_revisions")
+                    if (
+                        not isinstance(exp_lib, str) or not exp_lib.strip()
+                        or not isinstance(exp_dig, str) or not exp_dig.strip()
+                        or not isinstance(exp_revs, dict) or not exp_revs
+                    ):
+                        raise WorkspaceError(
+                            "Zotero live write requires a verified dry-run preview digest; re-run preview.",
+                            "stale_preview",
+                        )
 
         results: list[dict[str, Any]] = []
 
@@ -809,12 +889,21 @@ class WorkspaceAgentBridge:
                     if action.get("selected_source_ids"):
                         zot_payload["selected_source_ids"] = action["selected_source_ids"]
                     if not zot_payload["dry_run"]:
-                        if action.get("expected_library"):
-                            zot_payload["expected_library"] = action["expected_library"]
-                        if action.get("expected_revisions"):
-                            zot_payload["expected_revisions"] = action["expected_revisions"]
-                        if action.get("expected_plan_digest"):
-                            zot_payload["expected_plan_digest"] = action["expected_plan_digest"]
+                        exp_lib = action.get("expected_library")
+                        exp_dig = action.get("expected_plan_digest")
+                        exp_revs = action.get("expected_revisions")
+                        if (
+                            not isinstance(exp_lib, str) or not exp_lib.strip()
+                            or not isinstance(exp_dig, str) or not exp_dig.strip()
+                            or not isinstance(exp_revs, dict) or not exp_revs
+                        ):
+                            raise WorkspaceError(
+                                "Zotero live write requires a verified dry-run preview digest; re-run preview.",
+                                "stale_preview",
+                            )
+                        zot_payload["expected_library"] = exp_lib
+                        zot_payload["expected_revisions"] = exp_revs
+                        zot_payload["expected_plan_digest"] = exp_dig
                     hook_res = self.sync_hooks.sync_zotero(project_id, zot_payload)
                 else:
                     hook_payload = {}

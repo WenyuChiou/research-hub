@@ -772,6 +772,32 @@ def _cmd_paper_gaps(cfg, args) -> None:
         cross_cluster_gap,
     )
     from research_hub.llm_cli import detect_llm_cli, invoke_llm_cli
+    import inspect as _inspect
+
+    def _accepts_no_tools(fn) -> bool:
+        try:
+            params = _inspect.signature(fn).parameters
+        except (TypeError, ValueError):
+            return False
+        return "no_tools" in params or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+
+    def _detect_isolated_cli() -> str | None:
+        if _accepts_no_tools(detect_llm_cli):
+            try:
+                return detect_llm_cli(no_tools=True)
+            except TypeError:
+                return detect_llm_cli()
+        return detect_llm_cli()
+
+    def _invoke_isolated_cli(cli: str, text: str) -> str:
+        if _accepts_no_tools(invoke_llm_cli):
+            try:
+                return invoke_llm_cli(cli, text, timeout_sec=300, no_tools=True)
+            except TypeError:
+                return invoke_llm_cli(cli, text, timeout_sec=300)
+        return invoke_llm_cli(cli, text, timeout_sec=300)
 
     slug = str(args.cluster).strip()
     no_llm = bool(getattr(args, "no_llm", False))
@@ -793,7 +819,7 @@ def _cmd_paper_gaps(cfg, args) -> None:
             return
         cross_prompt = emit_cross_cluster_gap_prompt(digest_a, digest_b)
         cross_prompt_path = save_gap_prompt(cfg, f"{slug}-x-{compare_slug}", cross_prompt)
-        cli_name = None if no_llm else (forced_cli or detect_llm_cli())
+        cli_name = None if no_llm else (forced_cli or _detect_isolated_cli())
         if cli_name is None:
             print(
                 f"[gaps] No LLM CLI detected (or --no-llm).\n"
@@ -802,7 +828,7 @@ def _cmd_paper_gaps(cfg, args) -> None:
             return
         print(f"[gaps] Invoking {cli_name} for cross-cluster analysis ({slug} x {compare_slug})...")
         try:
-            gap_text = invoke_llm_cli(cli_name, cross_prompt, timeout_sec=300)
+            gap_text = _invoke_isolated_cli(cli_name, cross_prompt)
         except Exception as exc:
             print(f"[gaps] LLM invocation failed: {exc}", file=sys.stderr)
             print(f"[gaps] Prompt saved: {cross_prompt_path}", file=sys.stderr)
@@ -829,7 +855,7 @@ def _cmd_paper_gaps(cfg, args) -> None:
     prompt_path = save_gap_prompt(cfg, slug, prompt)
 
     # Determine whether to invoke an LLM CLI
-    cli_name = None if no_llm else (forced_cli or detect_llm_cli())
+    cli_name = None if no_llm else (forced_cli or _detect_isolated_cli())
 
     if cli_name is None:
         print(
@@ -844,7 +870,7 @@ def _cmd_paper_gaps(cfg, args) -> None:
 
     print(f"[gaps] Invoking {cli_name}...")
     try:
-        gap_text = invoke_llm_cli(cli_name, prompt, timeout_sec=300)
+        gap_text = _invoke_isolated_cli(cli_name, prompt)
     except Exception as exc:
         print(f"[gaps] LLM invocation failed: {exc}", file=sys.stderr)
         print(f"[gaps] Prompt saved for manual use: {prompt_path}")
