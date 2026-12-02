@@ -445,7 +445,7 @@ def build_parser() -> argparse.ArgumentParser:
     workflow_init.add_argument("--checkpoint", default=None)
     workflow_init.add_argument("--json", action="store_true")
 
-    for workflow_command in ("status", "validate", "resume"):
+    for workflow_command in ("status", "validate", "resume", "complete"):
         workflow_child = workflow_sub.add_parser(workflow_command)
         workflow_child.add_argument("--state", default=".research/workflow_state.yml")
         workflow_child.add_argument("--json", action="store_true")
@@ -475,6 +475,20 @@ def build_parser() -> argparse.ArgumentParser:
     workflow_prepare.add_argument("--tool", required=True)
     workflow_prepare.add_argument("--mode", default="write", choices=["read_only", "preview", "write"])
     workflow_prepare.add_argument("--scope", default=".research/")
+    workflow_prepare.add_argument(
+        "--input-hash",
+        action="append",
+        default=[],
+        dest="input_hashes",
+        help="Repeatable 64-char SHA-256 input digest to bind to the pending action",
+    )
+    workflow_prepare.add_argument(
+        "--candidate-file",
+        action="append",
+        default=[],
+        dest="candidate_files",
+        help="Repeatable workspace-relative candidate file path to hash and bind to release_authorization",
+    )
     workflow_prepare.add_argument("--parameters-hash", default="")
     workflow_prepare.add_argument("--validation-contract", default="Operator verified candidate and artifacts.")
     workflow_prepare.add_argument("--json", action="store_true")

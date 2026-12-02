@@ -1318,6 +1318,7 @@ def prepare_gated_action(
                 f"cannot prepare a gated action for terminal workflow: {document['status']}"
             )
         envelope = {**deepcopy(action), "gate": gate}
+        raw_candidate_files = envelope.pop("candidate_files", None)
         envelope.setdefault("retry_count", 0)
         envelope.setdefault("max_retries", 1)
         envelope.setdefault("resource_bounds", {})
@@ -1352,6 +1353,93 @@ def prepare_gated_action(
                 if brief_sha not in [str(h).strip().lower() for h in in_hashes]:
                     in_hashes.append(brief_sha)
                 envelope["input_hashes"] = in_hashes
+        elif gate == "release_authorization":
+            if document.get("current_stage") != "release":
+                raise WorkflowContractError("release_authorization requires current_stage == 'release'")
+            resolved_root, nested_project_dir, _ = _derive_workflow_roots(destination)
+            configured_wf_root = os.environ.get("RESEARCH_HUB_WORKFLOW_ROOT")
+            if configured_wf_root and _raw_path_is_linked(configured_wf_root):
+                raise WorkflowContractError(
+                    "RESEARCH_HUB_WORKFLOW_ROOT must not traverse a symlink or junction"
+                )
+            trusted_wf_root = (
+                Path(configured_wf_root).expanduser().resolve()
+                if configured_wf_root
+                else None
+            )
+            in_hashes = [
+                str(h).strip().lower()
+                for h in list(envelope.get("input_hashes") or [])
+                if isinstance(h, str) and str(h).strip()
+            ]
+            if raw_candidate_files is not None:
+                if not isinstance(raw_candidate_files, (list, tuple)):
+                    raise WorkflowContractError("candidate_files must be a list of workspace-relative file paths")
+                manifest_map: dict[str, str] = {}
+                research_root = (resolved_root / ".research").resolve()
+                for raw_cand in raw_candidate_files:
+                    if (
+                        not isinstance(raw_cand, str)
+                        or not raw_cand.strip()
+                        or raw_cand != raw_cand.strip()
+                        or any(ch in raw_cand for ch in ("\r", "\n", "\x00"))
+                    ):
+                        raise WorkflowContractError(
+                            f"release_authorization candidate_file {raw_cand!r} must be a trimmed non-empty relative path"
+                        )
+                    cand_obj = Path(raw_cand)
+                    if (
+                        cand_obj.is_absolute()
+                        or cand_obj.anchor
+                        or ".." in cand_obj.parts
+                        or _rel_traverses_link(resolved_root, cand_obj)
+                    ):
+                        raise WorkflowContractError(
+                            f"release_authorization candidate_file {raw_cand!r} must stay safely inside workflow root without symlinks"
+                        )
+                    try:
+                        cand = (resolved_root / cand_obj).resolve()
+                    except OSError as exc:
+                        raise WorkflowContractError(
+                            f"release_authorization candidate_file {raw_cand!r} cannot be resolved: {type(exc).__name__}"
+                        ) from exc
+                    if (
+                        not cand.is_relative_to(resolved_root)
+                        or (trusted_wf_root is not None and not cand.is_relative_to(trusted_wf_root))
+                        or cand != (resolved_root / cand_obj)
+                    ):
+                        raise WorkflowContractError(
+                            f"release_authorization candidate_file {raw_cand!r} escapes workflow root or traverses a symlink"
+                        )
+                    if nested_project_dir is not None and cand.is_relative_to(research_root):
+                        if not _strict_project_member(cand, nested_project_dir, resolved_root, cand_obj):
+                            raise WorkflowContractError(
+                                f"release_authorization candidate_file {raw_cand!r} inside .research/ must belong to the selected project"
+                            )
+                    if not cand.is_file():
+                        raise WorkflowContractError(
+                            f"release_authorization candidate_file {raw_cand!r} does not exist as a file"
+                        )
+                    cand_sha = hashlib.sha256(cand.read_bytes()).hexdigest().lower()
+                    rel_posix = cand.relative_to(resolved_root).as_posix()
+                    manifest_map[rel_posix] = cand_sha
+                    if cand_sha not in in_hashes:
+                        in_hashes.append(cand_sha)
+                if manifest_map:
+                    manifest_sha = _canonical_hash(dict(sorted(manifest_map.items())))
+                    bounds = dict(envelope.get("resource_bounds") or {})
+                    bounds["candidate_manifest_sha256"] = manifest_sha
+                    envelope["resource_bounds"] = bounds
+                    cur_param = str(envelope.get("parameters_hash") or "").strip().lower()
+                    if not cur_param or cur_param == ("0" * 64):
+                        envelope["parameters_hash"] = manifest_sha
+            envelope["input_hashes"] = in_hashes
+            params_hash = str(envelope.get("parameters_hash") or "").strip().lower()
+            envelope["parameters_hash"] = params_hash
+            if not in_hashes or not params_hash or params_hash == ("0" * 64):
+                raise WorkflowContractError(
+                    "release_authorization requires verified candidate input_hashes and non-zero candidate parameters_hash"
+                )
         expected_hash = _pending_envelope_hash(envelope)
         if action.get("action_hash") and action["action_hash"] != expected_hash:
             raise WorkflowContractError(
@@ -1645,6 +1733,116 @@ def resume_workflow(path: str | Path) -> dict[str, Any]:
         _require_valid(document, state_path=destination)
         _atomic_write_yaml(destination, document)
         return {"ok": True, "resumed": True, "policy_decision": policy_decision, "state": document}
+
+
+def complete_workflow(path: str | Path) -> dict[str, Any]:
+    """Transition a release-stage workflow with accepted release_authorization to 'completed'."""
+
+    if _state_path_is_linked(path):
+        raise WorkflowContractError(
+            "workflow state path or project directory must not be a symlink or escape its workspace"
+        )
+    destination = Path(path).expanduser().resolve()
+    with file_lock(destination):
+        document = load_state(destination)
+        _require_valid(document, state_path=destination)
+        if document.get("schema_version") != CURRENT_SCHEMA_VERSION:
+            raise WorkflowContractError("migrate workflow state to 1.1 before completing")
+        if document.get("current_stage") != "release":
+            raise WorkflowContractError("cannot complete workflow unless current_stage == 'release'")
+        if document.get("status") not in {"running", "completed"}:
+            raise WorkflowContractError(
+                f"cannot complete workflow from status {document.get('status')!r}"
+            )
+        if document.get("pending_external_action") is not None:
+            raise WorkflowContractError(
+                "cannot complete workflow while pending_external_action is unresolved"
+            )
+        if document.get("recovery_status") not in {"clean", "recovered"}:
+            raise WorkflowContractError(
+                f"cannot complete workflow with recovery_status {document.get('recovery_status')!r}"
+            )
+
+        decisions = document.get("decisions") or []
+        active_release_accepts: dict[str, dict[str, Any]] = {}
+        for dec in decisions:
+            if not isinstance(dec, dict) or dec.get("gate") != "release_authorization":
+                continue
+            dec_hash = str(dec.get("action_hash") or "")
+            outcome = dec.get("outcome")
+            if outcome == "accept":
+                active_release_accepts[dec_hash] = dec
+            elif outcome in {"decline", "cancel", "revise"}:
+                active_release_accepts.pop(dec_hash, None)
+
+        pending = document.get("pending_action")
+        if pending is not None:
+            if not isinstance(pending, dict) or pending.get("gate") != "release_authorization":
+                raise WorkflowContractError(
+                    "cannot complete workflow while a non-release_authorization pending_action is present"
+                )
+            pending_hash = pending.get("action_hash")
+            envelope_hash = _pending_envelope_hash(pending)
+            if not pending_hash or pending_hash != envelope_hash:
+                raise WorkflowContractError(
+                    "pending release_authorization envelope hash mismatch; re-prepare before completing"
+                )
+            matching_accept = active_release_accepts.get(str(pending_hash))
+            if (
+                matching_accept is None
+                or matching_accept.get("action_id") != pending.get("action_id")
+                or matching_accept.get("scope") != list(pending.get("scope", []))
+                or matching_accept.get("parameters_hash") != pending.get("parameters_hash")
+                or matching_accept.get("resource_bounds") != pending.get("resource_bounds", {})
+                or matching_accept.get("authorization_source")
+                not in {"policy_checkpoint", "local_tty", "legacy_migration"}
+                or (
+                    matching_accept.get("authorization_source") != "legacy_migration"
+                    and (
+                        matching_accept.get("preview_hash") != envelope_hash
+                        or str(matching_accept.get("parameters_hash") or "").lower() in {"", "0" * 64}
+                    )
+                )
+            ):
+                raise WorkflowContractError(
+                    "pending release_authorization action lacks a matching accepted authorization decision"
+                )
+
+        valid_release_accept = any(
+            dec.get("authorization_source") in {"policy_checkpoint", "local_tty", "legacy_migration"}
+            and (
+                dec.get("authorization_source") == "legacy_migration"
+                or (
+                    isinstance(dec.get("parameters_hash"), str)
+                    and dec["parameters_hash"].lower() != ("0" * 64)
+                )
+            )
+            for dec in active_release_accepts.values()
+        )
+        if not valid_release_accept:
+            raise WorkflowContractError(
+                "completing workflow requires an accepted release_authorization decision with non-zero parameters_hash"
+            )
+
+        document.update(
+            status="completed",
+            pending_action=None,
+            pending_external_action=None,
+            blocker=None,
+            updated_at=_now(),
+        )
+        _require_valid(document, state_path=destination)
+        _atomic_write_yaml(destination, document)
+    return {
+        "ok": True,
+        "state_path": str(destination),
+        "schema_version": document["schema_version"],
+        "workflow_id": document["workflow_id"],
+        "current_stage": "release",
+        "status": "completed",
+        "recovery_status": document["recovery_status"],
+        "state": document,
+    }
 
 
 def migrate_document(

@@ -100,7 +100,12 @@ the claim as supported.
 
 ## Outputs
 
-Write to `<project-root>/.paper/`:
+Write to the project's single `.paper/` authority:
+
+- **Single-project workspace (or explicitly designated root `.paper/`):** `<project-root>/.paper/` (when `.research/projects/<id>/project.json` sets `"paper_dir_scope": "root"`, or when only a single project exists and root `.paper/` is the sole authority).
+- **Multi-project workspace (`.research/projects/<id>/`):** `<project-root>/.research/projects/<id>/.paper/` is the canonical `.paper/` authority for project `<id>`. Do not maintain parallel `.paper/` files at both workspace root and `.research/projects/<id>/.paper/` unless `project.json` explicitly sets `paper_dir_scope` (`"project"`, `"root"`, or `"none"`).
+
+Inside the authoritative `.paper/` directory, write:
 
 - `claims.yml` — every paper-level claim, with evidence pointers + status. Schema: `references/yaml-schemas.md`.
 - `figures.yml` — every figure inventory, with key numbers + supported claims. Schema: `references/yaml-schemas.md`.

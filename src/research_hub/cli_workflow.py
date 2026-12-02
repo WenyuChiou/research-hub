@@ -8,6 +8,7 @@ import sys
 from research_hub.workflow_runtime import (
     _LOCAL_TTY_CONFIRMATION,
     WorkflowContractError,
+    complete_workflow,
     decide_workflow,
     initialize_workflow,
     migrate_workflow,
@@ -22,7 +23,7 @@ def _emit(result: dict, *, emit_json: bool) -> None:
     if emit_json:
         print(json.dumps(result, indent=2, ensure_ascii=False, default=str))
         return
-    for key in ("ok", "state_path", "schema_version", "workflow_id", "current_stage", "status", "recovery_status", "migration_required", "applied", "backup_path", "reason"):
+    for key in ("ok", "error", "state_path", "schema_version", "workflow_id", "current_stage", "status", "recovery_status", "migration_required", "applied", "backup_path", "reason"):
         if key in result:
             print(f"{key}: {result[key]}")
     for finding in result.get("findings", []):
@@ -69,19 +70,33 @@ def dispatch_workflow(args) -> int:
             )
         elif command == "resume":
             result = resume_workflow(args.state)
+        elif command == "complete":
+            result = complete_workflow(args.state)
         elif command == "migrate":
             result = migrate_workflow(args.state, apply=args.apply)
         elif command == "prepare-action":
             scope = [s.strip() for s in str(args.scope).split(",") if s.strip()]
+            input_hashes = [
+                str(h).strip().lower()
+                for h in (getattr(args, "input_hashes", None) or [])
+                if str(h).strip()
+            ]
+            candidate_files = [
+                str(p).strip()
+                for p in (getattr(args, "candidate_files", None) or [])
+                if str(p).strip()
+            ]
             payload = {
                 "action_id": args.action_id,
                 "tool": args.tool,
                 "mode": args.mode,
                 "scope": scope or [".research/"],
-                "input_hashes": [],
+                "input_hashes": input_hashes,
                 "parameters_hash": args.parameters_hash or ("0" * 64),
                 "validation_contract": args.validation_contract,
             }
+            if candidate_files:
+                payload["candidate_files"] = candidate_files
             result = prepare_gated_action(args.state, payload, gate=args.gate)
         else:  # pragma: no cover - argparse prevents this
             raise WorkflowContractError(f"unknown workflow command: {command}")
