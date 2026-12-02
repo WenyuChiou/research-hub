@@ -1,4 +1,4 @@
-import type { Locale, ObsidianValidationResult, Operation, ProjectDetail } from "./types";
+import type { Locale, ObsidianValidationResult, Operation, PaperAuthority, ProjectDetail } from "./types";
 
 export const en = {
   nativeDeclaredScope: "Scope",
@@ -1067,6 +1067,69 @@ export const en = {
   zoteroSourceEnv: "Source: Environment variable",
   zoteroSourceLegacy: "Source: Legacy Zotero config",
   zoteroEnvOverriddenNote: "UI config overrides ambient ZOTERO_* env vars",
+  rebindManuscript: "Rebind manuscript state",
+  manuscriptRebound: "Manuscript state rebound; existing section alignment and reviews were preserved.",
+  writingAuthorityRebindHint: "Manuscript authority needs review. Use Rebind to sync changed artifacts or questions without losing human-authored alignment.",
+  rebindSummaryTitle: "Rebind summary",
+  paperAuthorityScope: "Paper memory authority",
+  paperAuthorityProject: "Project-scoped (.research/projects/<id>/.paper)",
+  paperAuthorityRoot: "Workspace root (.paper)",
+  paperAuthorityNone: "SQLite/workspace only (no .paper)",
+  paperAuthorityAmbiguous: "Ambiguous .paper/ authority",
+  checkRegression: "Regression",
+  impactSectionMethods: "Methods",
+  impactSectionResults: "Results",
+  impactSectionDiscussion: "Discussion",
+  impactSectionAbstract: "Abstract",
+  impactSectionFigures: "Figures",
+  impactSectionTables: "Tables",
+  impactSectionSupplement: "Supplement",
+  impactSectionReviewerResponse: "Reviewer response",
+  impactSectionManuscript: "Manuscript",
+  impactReasonBytesChanged: "Registered bytes changed or file is unavailable; human review required",
+  impactReasonSourceChanged: "Source changed",
+  impactReasonAcceptedInputChanged: "Accepted input changed",
+  impactReasonAuthorityUnavailable: "Manuscript authority is unavailable",
+  impactReasonAuthorityChanged: "Manuscript authority changed",
+  previewCandidates: "Preview candidates & diff",
+  loadingPreview: "Loading candidate preview…",
+  previewUnavailable: "Candidate preview is unavailable for this task.",
+  candidateVerificationVerified: "Verified",
+  candidateVerificationMismatch: "Hash mismatch",
+  candidateVerificationMissing: "Missing",
+  baselinePath: "Baseline path",
+  baselineDiff: "Baseline diff",
+  candidateContent: "Candidate content",
+  docxPreviewDisclaimer: "Plain-text structure preview only — formatting, equations, figures, styles, and layout are not shown.",
+  docxTrackedChanges: "Contains tracked changes",
+  docxComments: "Contains comments",
+  noCandidateFiles: "No candidate artifact files recorded.",
+  deliveryRecoveryTitle: "Interrupted bundle recovery",
+  deliveryRecoveryNote: "Inspect the target ZIP, retry writing if missing, or abandon this interrupted bundle.",
+  recoverInspect: "Inspect ZIP state",
+  recoverRetry: "Retry ZIP write",
+  recoverAbandon: "Abandon bundle",
+  deliveryRecoveryInspected: "Interrupted delivery state inspected.",
+  deliveryRecoveryRetried: "Interrupted delivery retried.",
+  deliveryRecoveryAbandoned: "Interrupted delivery abandoned.",
+  priorRejectedActionsBadge: "Prior rejected attempts",
+  warningAuthorityAlignmentStale: "Manuscript authority needs review: alignment is stale against current artifacts or questions. Review manuscript_state.json or rebind.",
+  warningAuthorityResearchStale: "Manuscript authority needs review: research authority alignment is stale. Review existing state explicitly or rebind.",
+  warningAuthorityWrongProject: "Manuscript authority needs review: manuscript state belongs to another project.",
+  warningAuthorityMalformed: "Manuscript authority needs review: manuscript alignment metadata is malformed.",
+  warningSourceChangedPrefix: "Source changed or unavailable: ",
+  warningAmbiguousPaper: "Ambiguous .paper/ authority detected; designate a single project or root authority.",
+  errorCodeStaleAlignment: "Manuscript state is out of alignment with current artifacts or questions. Rebind manuscript state to sync.",
+  errorCodeStaleInput: "An input file changed since preparation; refresh and review before retrying.",
+  errorCodeStaleCandidate: "The candidate file changed or does not match the accepted digest.",
+  errorCodeStalePreview: "The dry-run preview is out of date; run Preview Sync again before writing.",
+  errorCodeStaleDecision: "Approval decision does not match the current packet hash.",
+  errorCodeConflict: "A conflicting file or state already exists on disk; inspect before retrying.",
+  errorCodeHumanRequired: "Local human approval token is required for this decision.",
+  errorCodeAdapterUnavailable: "Configure RESEARCH_HUB_WRITING_ADAPTER with a verified writing bundle.",
+  errorCodeCliUnavailable: "No isolated LLM CLI engine is available.",
+  errorCodeZoteroPartial: "Some Zotero items were rejected; inspect failed_items and retry.",
+  errorCodeZoteroFailed: "Zotero sync failed; inspect failed_items and credentials.",
 };
 export type MessageKey = keyof typeof en;
 export const zhTW: Record<MessageKey, string> = {
@@ -2092,6 +2155,69 @@ export const zhTW: Record<MessageKey, string> = {
   zoteroSourceEnv: "來源：系統環境變數",
   zoteroSourceLegacy: "來源：舊版 Zotero 設定",
   zoteroEnvOverriddenNote: "UI 設定已優先覆蓋環境變數 ZOTERO_*",
+  rebindManuscript: "重新綁定論文狀態",
+  manuscriptRebound: "已重新綁定論文狀態；既有的章節對齊與審閱紀錄均已保留。",
+  writingAuthorityRebindHint: "論文規範狀態需要檢核。請使用「重新綁定論文狀態」同步變更的檔案或問題，同時保留人工撰寫的對齊紀錄。",
+  rebindSummaryTitle: "重新綁定摘要",
+  paperAuthorityScope: "論文記憶權威範圍",
+  paperAuthorityProject: "專案專屬（.research/projects/<id>/.paper）",
+  paperAuthorityRoot: "工作空間根目錄（.paper）",
+  paperAuthorityNone: "僅工作空間資料庫（無 .paper）",
+  paperAuthorityAmbiguous: "偵測到重複的 .paper/ 權威來源",
+  checkRegression: "回歸檢查",
+  impactSectionMethods: "研究方法",
+  impactSectionResults: "研究結果",
+  impactSectionDiscussion: "討論",
+  impactSectionAbstract: "摘要",
+  impactSectionFigures: "圖表",
+  impactSectionTables: "表格",
+  impactSectionSupplement: "補充資料",
+  impactSectionReviewerResponse: "審查回覆",
+  impactSectionManuscript: "主要文稿",
+  impactReasonBytesChanged: "已登錄檔案的位元組已變更或檔案無法讀取；需要人工重新檢視",
+  impactReasonSourceChanged: "來源已變更",
+  impactReasonAcceptedInputChanged: "已驗收的輸入內容已變更",
+  impactReasonAuthorityUnavailable: "無法取得論文規範狀態",
+  impactReasonAuthorityChanged: "論文規範狀態已變更",
+  previewCandidates: "預覽候選內容與差異",
+  loadingPreview: "正在載入候選內容預覽…",
+  previewUnavailable: "無法載入此任務的候選內容預覽。",
+  candidateVerificationVerified: "已驗證",
+  candidateVerificationMismatch: "雜湊不符",
+  candidateVerificationMissing: "檔案遺失",
+  baselinePath: "基準檔案路徑",
+  baselineDiff: "基準對照差異",
+  candidateContent: "候選內容",
+  docxPreviewDisclaimer: "此處僅提供純文字結構預覽——版面配置、方程式、圖片、樣式與格式皆不會顯示。",
+  docxTrackedChanges: "包含追蹤修訂",
+  docxComments: "包含註解",
+  noCandidateFiles: "未記錄候選輸出檔案。",
+  deliveryRecoveryTitle: "中斷封裝復原",
+  deliveryRecoveryNote: "可檢查目標 ZIP、在檔案遺失時重試寫入，或放棄此次中斷的封裝。",
+  recoverInspect: "檢查 ZIP 狀態",
+  recoverRetry: "重試寫入 ZIP",
+  recoverAbandon: "放棄此封裝",
+  deliveryRecoveryInspected: "已檢查中斷的交付狀態。",
+  deliveryRecoveryRetried: "已重試中斷的交付寫入。",
+  deliveryRecoveryAbandoned: "已放棄中斷的交付封裝。",
+  priorRejectedActionsBadge: "先前遭拒／取消之嘗試",
+  warningAuthorityAlignmentStale: "論文規範狀態需要檢核：目前檔案或研究問題與對齊紀錄不一致，請檢視 manuscript_state.json 或重新綁定。",
+  warningAuthorityResearchStale: "論文規範狀態需要檢核：研究證據來源對齊已過時，請明確檢視現有狀態或重新綁定。",
+  warningAuthorityWrongProject: "論文規範狀態需要檢核：manuscript_state.json 屬於另一個專案。",
+  warningAuthorityMalformed: "論文規範狀態需要檢核：論文對齊中繼資料格式不正確。",
+  warningSourceChangedPrefix: "來源已變更或無法讀取：",
+  warningAmbiguousPaper: "偵測到重複的 .paper/ 權威來源；請指定單一專案或根目錄權威路徑。",
+  errorCodeStaleAlignment: "論文狀態與目前的檔案或研究問題不同步，請使用「重新綁定論文狀態」。",
+  errorCodeStaleInput: "輸入檔案自準備後已變更，請重新整理並檢核後再試。",
+  errorCodeStaleCandidate: "候選檔案已變更或與已接受的指紋不符。",
+  errorCodeStalePreview: "同步預覽已過時，請重新執行「預覽同步 (Dry-run)」後再寫入。",
+  errorCodeStaleDecision: "人工核准決定與目前的封包指紋不相符。",
+  errorCodeConflict: "磁碟上已存在衝突的檔案或狀態，請先檢查後再重試。",
+  errorCodeHumanRequired: "此操作需要啟用本機人工核准工作階段。",
+  errorCodeAdapterUnavailable: "請設定通過驗證的 RESEARCH_HUB_WRITING_ADAPTER 寫作介接器。",
+  errorCodeCliUnavailable: "目前沒有可用的隔離模式 LLM CLI 執行引擎。",
+  errorCodeZoteroPartial: "部分 Zotero 項目遭拒，請檢視失敗清單後重試。",
+  errorCodeZoteroFailed: "Zotero 同步失敗，請檢視失敗清單與連線設定。",
 };
 export const dictionaries = { en, "zh-TW": zhTW };
 export type Translate = (key: MessageKey) => string;
@@ -2100,17 +2226,101 @@ export const translator =
   (key) =>
     dictionaries[locale][key];
 export function operationLabel(op: Operation): MessageKey {
-  return op === "review" ? "reviewOperation" : op;
+  if (op === "review") return "reviewOperation";
+  if (op === "regression") return "checkRegression";
+  return op;
 }
 export function statusLabel(status: string, t: Translate): string {
   return Object.hasOwn(en, status) ? t(status as MessageKey) : status;
 }
 export function projectWarningLabel(warning: string, t: Translate): string {
-  // Match only this stable backend notice. Unknown/extended diagnostics remain
-  // verbatim, including paths and error details; the API payload is unchanged.
-  return warning === en.writingAuthorityUnbound
-    ? t("writingAuthorityUnbound")
-    : warning;
+  if (warning === en.writingAuthorityUnbound) {
+    return t("writingAuthorityUnbound");
+  }
+  const sourcePrefix = "Source changed or unavailable: ";
+  if (warning.startsWith(sourcePrefix)) {
+    return `${t("warningSourceChangedPrefix")}${warning.slice(sourcePrefix.length)}`;
+  }
+  const authorityPrefix = "Manuscript authority needs review: ";
+  if (warning.startsWith(authorityPrefix)) {
+    const detail = warning.slice(authorityPrefix.length);
+    if (detail.startsWith("Manuscript alignment is stale")) {
+      return t("warningAuthorityAlignmentStale");
+    }
+    if (detail.startsWith("Manuscript research authority alignment is stale")) {
+      return t("warningAuthorityResearchStale");
+    }
+    if (detail.startsWith("Manuscript state belongs to another project")) {
+      return t("warningAuthorityWrongProject");
+    }
+    if (detail.startsWith("Malformed manuscript")) {
+      return t("warningAuthorityMalformed");
+    }
+    if (/ambiguous \.paper\//i.test(detail)) {
+      return t("warningAmbiguousPaper");
+    }
+    // Preserve unknown/extended diagnostics (e.g. "adapter fingerprint changed") verbatim.
+    return warning;
+  }
+  if (/ambiguous \.paper\//i.test(warning)) {
+    return t("warningAmbiguousPaper");
+  }
+  return warning;
+}
+export function paperAuthorityLabel(authority: PaperAuthority, t: Translate): string {
+  if (authority.status === "ambiguous") return t("paperAuthorityAmbiguous");
+  if (authority.scope === "project") return t("paperAuthorityProject");
+  if (authority.scope === "root") return t("paperAuthorityRoot");
+  if (authority.scope === "none" || authority.scope === "sql_only" || authority.status === "absent") {
+    return t("paperAuthorityNone");
+  }
+  return authority.scope || authority.status || t("paperAuthorityNone");
+}
+export function impactSectionLabel(section: string, t: Translate): string {
+  const map: Record<string, MessageKey> = {
+    methods: "impactSectionMethods",
+    results: "impactSectionResults",
+    discussion: "impactSectionDiscussion",
+    abstract: "impactSectionAbstract",
+    figures: "impactSectionFigures",
+    tables: "impactSectionTables",
+    supplement: "impactSectionSupplement",
+    "reviewer response": "impactSectionReviewerResponse",
+    manuscript: "impactSectionManuscript",
+  };
+  const key = map[section.trim().toLowerCase()];
+  return key ? t(key) : section;
+}
+export function impactReasonLabel(reason: string, t: Translate): string {
+  const map: Record<string, MessageKey> = {
+    "Registered bytes changed or file is unavailable; human review required":
+      "impactReasonBytesChanged",
+    "Source changed": "impactReasonSourceChanged",
+    "Accepted input changed": "impactReasonAcceptedInputChanged",
+    "Manuscript authority is unavailable": "impactReasonAuthorityUnavailable",
+    "Manuscript authority changed": "impactReasonAuthorityChanged",
+  };
+  const key = map[reason];
+  return key ? t(key) : reason;
+}
+export function apiErrorCodeHint(code: string, t: Translate): string | null {
+  const map: Record<string, MessageKey> = {
+    stale_alignment: "errorCodeStaleAlignment",
+    stale_input: "errorCodeStaleInput",
+    "stale-input": "errorCodeStaleInput",
+    stale_candidate: "errorCodeStaleCandidate",
+    stale_preview: "errorCodeStalePreview",
+    stale_decision: "errorCodeStaleDecision",
+    conflict: "errorCodeConflict",
+    human_required: "errorCodeHumanRequired",
+    adapter_unavailable: "errorCodeAdapterUnavailable",
+    adapter_missing: "errorCodeAdapterUnavailable",
+    cli_unavailable: "errorCodeCliUnavailable",
+    zotero_partial_failure: "errorCodeZoteroPartial",
+    zotero_sync_failed: "errorCodeZoteroFailed",
+  };
+  const key = map[code];
+  return key ? t(key) : null;
 }
 export function obsidianStatusLabel(
   obsidian: ObsidianValidationResult,

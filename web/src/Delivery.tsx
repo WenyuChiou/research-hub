@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { api, metaToken, segment } from "./api";
+import { ApiError, api, metaToken, segment } from "./api";
 import {
   EmptyState,
   ErrorMessage,
   InspectJson,
   MutationForm,
   Panel,
+  ReadText,
   SmallLabel,
 } from "./components";
-import { operationLabel, statusTone, type Translate } from "./i18n";
+import { apiErrorCodeHint, operationLabel, statusLabel, statusTone, type Translate } from "./i18n";
 import type { DeliveryAction, Task } from "./types";
 import { taskFreshnessStatus } from "./taskFreshness";
 
@@ -157,6 +158,28 @@ export function DeliveryCard({ action, t, onSaved }: DeliveryCardProps) {
       setBusy(false);
     }
   }
+  async function recover(resolution: "inspect" | "retry" | "abandon") {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/actions/${segment(action.id)}/recover`, { resolution });
+      await onSaved(
+        t(
+          resolution === "inspect"
+            ? "deliveryRecoveryInspected"
+            : resolution === "retry"
+              ? "deliveryRecoveryRetried"
+              : "deliveryRecoveryAbandoned",
+        ),
+      );
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const errorHint =
+    error instanceof ApiError ? apiErrorCodeHint(error.code, t) : null;
   const label =
     action.status === "completed"
       ? t("deliveryComplete")
@@ -176,6 +199,26 @@ export function DeliveryCard({ action, t, onSaved }: DeliveryCardProps) {
         </div>
         <span className={`badge ${statusTone(action.status)}`}>{label}</span>
       </div>
+      {Array.isArray(action.prior_rejected_actions) &&
+        action.prior_rejected_actions.length > 0 && (
+          <div className="prior-rejected-actions">
+            <span className="badge warn">
+              {t("priorRejectedActionsBadge")} (
+              {action.prior_rejected_actions.length})
+            </span>
+            <details className="inspect">
+              <summary>{t("priorRejectedActionsBadge")}</summary>
+              <ul>
+                {action.prior_rejected_actions.map((prior, idx) => (
+                  <li key={`${prior.id}-${idx}`}>
+                    <code>{prior.id}</code> · {statusLabel(prior.status, t)}
+                    {prior.rationale && <ReadText value={prior.rationale} />}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        )}
       <InspectJson title={t("deliveryPacket")} value={action.packet} />
       <details className="inspect">
         <summary>{t("taskDetails")}</summary>
@@ -247,7 +290,47 @@ export function DeliveryCard({ action, t, onSaved }: DeliveryCardProps) {
           </button>
         )}
       </div>
-      {error !== null && <ErrorMessage error={error} t={t} />}
+      {action.status === "pending_external_action" && (
+        <section
+          className="decision-box"
+          aria-label={t("deliveryRecoveryTitle")}
+        >
+          <h4>{t("deliveryRecoveryTitle")}</h4>
+          <p className="small muted">{t("deliveryRecoveryNote")}</p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => void recover("inspect")}
+            >
+              {t("recoverInspect")}
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy}
+              onClick={() => void recover("retry")}
+            >
+              {t("recoverRetry")}
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => void recover("abandon")}
+            >
+              {t("recoverAbandon")}
+            </button>
+          </div>
+        </section>
+      )}
+      {error !== null && (
+        <>
+          <ErrorMessage error={error} t={t} />
+          {errorHint && <p className="small muted">{errorHint}</p>}
+        </>
+      )}
       {action.receipt && (
         <section className="delivery-receipt">
           <h4>{t("deliveryReceipt")}</h4>

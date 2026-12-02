@@ -172,6 +172,7 @@ const COPY = {
     manuscriptDraftBound: "已綁定文稿",
     manuscriptAuthorityBound: "已綁定權威",
     manuscriptNeedsReview: "權威待檢核",
+    manuscriptStaleAfterDelivery: "交付後已有變更",
     manuscriptSections: (n: number) => `${n} 節大綱`,
     manuscriptPending: "待起草",
     chartsAria: "文獻年份與覆蓋率視覺分析",
@@ -229,6 +230,7 @@ const COPY = {
     manuscriptDraftBound: "Draft bound",
     manuscriptAuthorityBound: "Authority bound",
     manuscriptNeedsReview: "Needs review",
+    manuscriptStaleAfterDelivery: "Stale after delivery",
     manuscriptSections: (n: number) => `${n} sections`,
     manuscriptPending: "Pending",
     chartsAria: "Literature publication year and coverage analytics",
@@ -329,6 +331,9 @@ export function ResearchStageStepper({
   const authorityStale = warnings.some((w) =>
     w.startsWith("Manuscript authority needs review:"),
   );
+  const manuscriptArtifactStale = Boolean(
+    artifacts?.some((a) => MANUSCRIPT_ROLES.has(a.role) && a.current === false),
+  );
   const authorityBound = hasBoundState && !authorityStale;
   const activeManuscriptArtifacts = artifacts
     ? artifacts.filter((a) => MANUSCRIPT_ROLES.has(a.role) && a.current !== false).length
@@ -342,7 +347,8 @@ export function ResearchStageStepper({
             ),
         ).length
       : 0;
-  const completedDeliveries = actions.filter((a) => a.status === "completed").length;
+  const completedActions = actions.filter((a) => a.status === "completed");
+  const completedDeliveries = completedActions.length;
   const inProgressDeliveries = actions.filter(
     (a) =>
       a.status === "approved" ||
@@ -352,6 +358,61 @@ export function ResearchStageStepper({
   const draftTasks = tasks.filter((tk) =>
     ["outline", "draft", "revise"].includes(tk.operation),
   ).length;
+  const taskById = new Map(tasks.map((tk) => [tk.id, tk]));
+  const isCompletedDeliveryOutdated = (act: DeliveryAction): boolean => {
+    const pkt =
+      act.packet && typeof act.packet === "object"
+        ? (act.packet as Record<string, unknown>)
+        : null;
+    if (!pkt || !Array.isArray(pkt.tasks) || pkt.tasks.length === 0) {
+      return false;
+    }
+    return pkt.tasks.some((item) => {
+      const refId =
+        typeof item === "string"
+          ? item
+          : item && typeof item === "object"
+            ? asText((item as Record<string, unknown>).id || (item as Record<string, unknown>).task_id)
+            : "";
+      if (refId) {
+        const current = taskById.get(refId);
+        if (current) {
+          if (current.freshness?.status === "stale" || current.acceptance_current === false) {
+            return true;
+          }
+          if (
+            item &&
+            typeof item === "object" &&
+            typeof (item as Record<string, unknown>).action_hash === "string" &&
+            current.action_hash !== (item as Record<string, unknown>).action_hash
+          ) {
+            return true;
+          }
+        }
+      }
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        const freshness = rec.freshness as { status?: string } | undefined;
+        if (freshness?.status === "stale" || rec.acceptance_current === false) {
+          return true;
+        }
+      }
+      return false;
+    });
+  };
+  const allCompletedDeliveriesOutdated =
+    completedActions.length > 0 && completedActions.every(isCompletedDeliveryOutdated);
+  const manuscriptNeedsAttention =
+    authorityStale ||
+    manuscriptArtifactStale ||
+    tasks.some(
+      (tk) =>
+        ["draft", "revise", "review"].includes(tk.operation) &&
+        tk.status === "completed" &&
+        tk.freshness?.status === "stale",
+    ) ||
+    allCompletedDeliveriesOutdated;
+  const stage4NeedsAttention = authorityStale || manuscriptNeedsAttention;
 
   const stage1Led: StageLedState =
     totalSources === 0 ? "active" : readySources > 0 || decidedCount > 0 ? "ok" : "active";
@@ -380,8 +441,9 @@ export function ResearchStageStepper({
   const stage3Progress =
     totalClaims === 0 ? 0 : Math.min(100, Math.round((groundedClaims / totalClaims) * 100));
 
-  const stage4Led: StageLedState =
-    completedDeliveries > 0
+  const stage4Led: StageLedState = stage4NeedsAttention
+    ? "active"
+    : completedDeliveries > 0
       ? "ok"
       : inProgressDeliveries > 0 ||
           activeManuscriptArtifacts > 0 ||
@@ -391,8 +453,11 @@ export function ResearchStageStepper({
           groundedClaims > 0
         ? "active"
         : "idle";
-  const stage4Progress =
-    completedDeliveries > 0
+  const stage4Progress = stage4NeedsAttention
+    ? activeManuscriptArtifacts > 0
+      ? 60
+      : 25
+    : completedDeliveries > 0
       ? 100
       : inProgressDeliveries > 0
         ? 85
@@ -404,23 +469,22 @@ export function ResearchStageStepper({
               ? 50
               : outlines.length > 0
                 ? 40
-                : draftTasks > 0 || authorityStale
+                : draftTasks > 0
                   ? 25
                   : 0;
-  const stage4Pill =
-    completedDeliveries > 0
+  const stage4Pill = stage4NeedsAttention
+    ? completedDeliveries > 0
+      ? c.manuscriptStaleAfterDelivery
+      : c.manuscriptNeedsReview
+    : completedDeliveries > 0
       ? c.manuscriptReady
-      : authorityStale
-        ? c.manuscriptNeedsReview
-        : activeManuscriptArtifacts > 0 && authorityBound
-          ? c.manuscriptDraftBound
-          : activeManuscriptArtifacts > 0
-            ? c.manuscriptDraftBound
-            : authorityBound
-              ? c.manuscriptAuthorityBound
-              : outlines.length > 0
-                ? c.manuscriptSections(outlines.length)
-                : c.manuscriptPending;
+      : activeManuscriptArtifacts > 0
+        ? c.manuscriptDraftBound
+        : authorityBound
+          ? c.manuscriptAuthorityBound
+          : outlines.length > 0
+            ? c.manuscriptSections(outlines.length)
+            : c.manuscriptPending;
 
   const stages: {
     key: string;

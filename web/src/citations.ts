@@ -102,29 +102,108 @@ function recordSummary(record: ResearchRecord): string {
   );
 }
 
-function recordScope(record: ResearchRecord): string {
-  return (
-    cleanLine(text(record.data.reading_level)) ||
-    cleanLine(text(record.data.reading_scope)) ||
-    "unknown"
-  );
+const SCOPE_RANK: Record<string, number> = {
+  unknown: 0,
+  "not-read": 0,
+  unread: 0,
+  "note-metadata": 1,
+  "metadata-only": 1,
+  metadata: 1,
+  "title-only": 1,
+  "abstract-snippet": 2,
+  snippet: 2,
+  "abstract-only": 3,
+  abstract: 3,
+  "selected-sections": 4,
+  "partial-body": 4,
+  excerpt: 4,
+  "full-text": 5,
+  fulltext: 5,
+};
+
+const RANK_CANONICAL: Record<number, string> = {
+  0: "unknown",
+  1: "metadata-only",
+  2: "abstract-snippet",
+  3: "abstract-only",
+  4: "selected-sections",
+  5: "full-text",
+};
+
+/** Resolve canonical reading_scope, failing closed to the narrower level on disagreement (mirrors core.py). */
+export function resolveReadingScope(data: unknown): string {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return "unknown";
+  }
+  const obj = data as Record<string, unknown>;
+  const scope = typeof obj.reading_scope === "string" ? cleanLine(obj.reading_scope) : "";
+  const level = typeof obj.reading_level === "string" ? cleanLine(obj.reading_level) : "";
+  if (!scope && !level) return "unknown";
+  if (scope && !level) {
+    return scope.toLowerCase() === "fulltext" ? "full-text" : scope;
+  }
+  if (level && !scope) {
+    return level.toLowerCase() === "fulltext" ? "full-text" : level;
+  }
+  if (scope === level) {
+    return scope.toLowerCase() === "fulltext" ? "full-text" : scope;
+  }
+  const scopeKey = scope.toLowerCase();
+  const levelKey = level.toLowerCase();
+  const scopeRank = Object.hasOwn(SCOPE_RANK, scopeKey) ? SCOPE_RANK[scopeKey] : 1;
+  const levelRank = Object.hasOwn(SCOPE_RANK, levelKey) ? SCOPE_RANK[levelKey] : 1;
+  if (levelRank < scopeRank) {
+    return levelKey === "fulltext" ? "full-text" : level;
+  }
+  if (scopeRank < levelRank) {
+    return scopeKey === "fulltext" ? "full-text" : scope;
+  }
+  if (Object.hasOwn(SCOPE_RANK, scopeKey) && Object.hasOwn(SCOPE_RANK, levelKey)) {
+    return RANK_CANONICAL[scopeRank] ?? "unknown";
+  }
+  return scope.toLowerCase() <= level.toLowerCase() ? scope : level;
 }
 
-export function makeCiteKey(record: ResearchRecord, index = 0): string {
+function recordScope(record: ResearchRecord): string {
+  return resolveReadingScope(record.data);
+}
+
+const VALID_EXPLICIT_CITEKEY = /^[\p{L}\p{N}_][\p{L}\p{N}_:.-]*$/u;
+const TITLE_STOPWORDS = new Set(["with", "from", "that", "this", "into", "over"]);
+
+export function makeCiteKey(record: ResearchRecord, _index = 0): string {
+  for (const field of [record.data.citekey, record.data.citation_key, record.data.bibtex_key]) {
+    if (typeof field === "string") {
+      const cleaned = cleanLine(field);
+      if (cleaned && VALID_EXPLICIT_CITEKEY.test(cleaned)) {
+        return cleaned;
+      }
+    }
+  }
   const authors = parseStructuredAuthors(record.data.authors);
   const surname =
-    (authors[0]?.family || "source").toLowerCase().replace(/[^a-z0-9]/g, "") ||
-    "source";
-  const year = text(record.data.year).replace(/[^0-9]/g, "").slice(0, 4) || "nd";
-  const titleWord =
-    text(record.data.title)
+    (authors[0]?.family || "source")
+      .normalize("NFKC")
       .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .find(
-        (w) =>
-          w.length >= 4 &&
-          !["with", "from", "that", "this", "into", "over"].includes(w),
-      ) || `item${index + 1}`;
+      .replace(/[^\p{L}\p{N}]/gu, "") || "source";
+  const year = text(record.data.year).replace(/[^0-9]/g, "").slice(0, 4) || "nd";
+  const idSlug =
+    text(record.id)
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "")
+      .slice(0, 8) || "item";
+  const titleTokens = text(record.data.title)
+    .normalize("NFKC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  const titleWord =
+    titleTokens.find((w) =>
+      /[^\x00-\x7f]/.test(w)
+        ? w.length >= 1
+        : w.length >= 4 && !TITLE_STOPWORDS.has(w),
+    ) || `ref${idSlug}`;
   return `${surname}${year}${titleWord}`;
 }
 
