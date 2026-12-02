@@ -1104,22 +1104,39 @@ class TaskService:
         request = task.get("request") if isinstance(task.get("request"), dict) else {}
         req_artifacts = [a for a in (request.get("artifacts") or []) if isinstance(a, dict) and isinstance(a.get("path"), str)]
         role_order = ("reviewer_response", "main_manuscript", "supplement") if op == "rebuttal" else ("main_manuscript", "supplement", "reviewer_response")
-        baseline_path: str | None = None
+        baseline_artifact: dict | None = None
         for preferred_role in role_order:
-            match = next((a["path"] for a in req_artifacts if a.get("role") == preferred_role), None)
-            if match:
-                baseline_path = match
+            match = next((a for a in req_artifacts if a.get("role") == preferred_role), None)
+            if match is not None:
+                baseline_artifact = match
                 break
-        if baseline_path is None and op != "paper-abstract-draft":
+        if baseline_artifact is None and op != "paper-abstract-draft":
             if len(req_artifacts) == 1:
-                baseline_path = req_artifacts[0]["path"]
+                baseline_artifact = req_artifacts[0]
             else:
                 rev_arts = ((request.get("revision_context") or {}).get("artifacts") or [])
-                first_rev = next((a.get("path") for a in rev_arts if isinstance(a, dict) and isinstance(a.get("path"), str)), None)
-                baseline_path = first_rev
+                first_rev = next((a for a in rev_arts if isinstance(a, dict) and isinstance(a.get("path"), str)), None)
+                baseline_artifact = first_rev
 
+        baseline_path: str | None = baseline_artifact["path"] if isinstance(baseline_artifact, dict) else None
+        baseline_expected_sha: str | None = (
+            baseline_artifact.get("sha256")
+            if isinstance(baseline_artifact, dict) and isinstance(baseline_artifact.get("sha256"), str)
+            else None
+        )
+        baseline_observed_sha: str | None = None
+        baseline_status = "unavailable"
         baseline_lines: list[str] | None = None
         if baseline_path is not None:
+            try:
+                resolved_base = safe_path(self.workspace.root, baseline_path, exists=True)
+                baseline_observed_sha = file_hash(resolved_base)
+                if baseline_expected_sha:
+                    baseline_status = "current" if baseline_observed_sha == baseline_expected_sha else "stale"
+                else:
+                    baseline_status = "current"
+            except WorkspaceError as exc:
+                baseline_status = "missing" if exc.code == "missing_file" else "unavailable"
             try:
                 base_payload = self._read_preview_payload(baseline_path)
                 if isinstance(base_payload.get("content"), str):
@@ -1147,6 +1164,9 @@ class TaskService:
                     "kind": "docx_structure" if is_docx else "text",
                     "content": None,
                     "baseline_path": baseline_path,
+                    "baseline_status": baseline_status,
+                    "baseline_expected_sha256": baseline_expected_sha,
+                    "baseline_observed_sha256": baseline_observed_sha,
                     "unified_diff": None,
                 })
                 continue
@@ -1180,6 +1200,9 @@ class TaskService:
                 "kind": payload.get("kind", "text"),
                 "content": content,
                 "baseline_path": baseline_path,
+                "baseline_status": baseline_status,
+                "baseline_expected_sha256": baseline_expected_sha,
+                "baseline_observed_sha256": baseline_observed_sha,
                 "unified_diff": unified_diff,
             }
             for extra_key in ("has_tracked_changes", "has_comments", "coverage_notice", "truncated"):
@@ -1192,5 +1215,8 @@ class TaskService:
             "task_id": task_id,
             "action_hash": task.get("action_hash"),
             "prose": result.get("prose"),
+            "baseline_status": baseline_status,
+            "baseline_expected_sha256": baseline_expected_sha,
+            "baseline_observed_sha256": baseline_observed_sha,
             "candidates": candidates,
         }

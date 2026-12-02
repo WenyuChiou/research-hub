@@ -209,12 +209,15 @@ export function DeliveryCard({ action, t, onSaved }: DeliveryCardProps) {
             <details className="inspect">
               <summary>{t("priorRejectedActionsBadge")}</summary>
               <ul>
-                {action.prior_rejected_actions.map((prior, idx) => (
-                  <li key={`${prior.id}-${idx}`}>
-                    <code>{prior.id}</code> · {statusLabel(prior.status, t)}
-                    {prior.rationale && <ReadText value={prior.rationale} />}
-                  </li>
-                ))}
+                {action.prior_rejected_actions.map((prior, idx) => {
+                  const priorId = prior.action_id || prior.id || `prior-${idx}`;
+                  return (
+                    <li key={`${priorId}-${idx}`}>
+                      <code>{priorId}</code> · {statusLabel(prior.status, t)}
+                      {prior.rationale && <ReadText value={prior.rationale} />}
+                    </li>
+                  );
+                })}
               </ul>
             </details>
           </div>

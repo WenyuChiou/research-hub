@@ -7,14 +7,18 @@ this lifecycle before claiming its protection.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import threading
 import uuid
 import zipfile
+
+from research_hub.locks import file_lock
 
 from .core import WorkspaceError, digest, encoded, file_hash, now, safe_path
 from .tasks import TaskService, _LOCAL_HUMAN
@@ -64,6 +68,39 @@ def _is_origin_restricted(
 class ActionService:
     def __init__(self, workspace):
         self.workspace = workspace
+        self._locks_guard = threading.Lock()
+        self._thread_locks: dict[tuple[str, str], threading.RLock] = {}
+        self._lock_depths: dict[tuple[tuple[str, str], int], int] = {}
+
+    @contextmanager
+    def _action_lock(self, action_id: str):
+        # file_lock is non-reentrant, while execute() and recover() invoke self.reconcile().
+        # Combine a per-(root, action_id) RLock with a thread-depth counter so outer callers
+        # hold the file lock across the entire transition + reconcile without self-deadlock.
+        lock_name = hashlib.sha256(str(action_id).encode("utf-8")).hexdigest()[:24]
+        lock_target = safe_path(self.workspace.root, f".research/.locks/action-{lock_name}")
+        lock_target.parent.mkdir(parents=True, exist_ok=True)
+        key = (str(self.workspace.root.resolve()), str(action_id))
+        with self._locks_guard:
+            thread_lock = self._thread_locks.get(key)
+            if thread_lock is None:
+                thread_lock = threading.RLock()
+                self._thread_locks[key] = thread_lock
+        depth_key = (key, threading.get_ident())
+        with thread_lock:
+            depth = self._lock_depths.get(depth_key, 0)
+            self._lock_depths[depth_key] = depth + 1
+            try:
+                if depth == 0:
+                    with file_lock(lock_target):
+                        yield
+                else:
+                    yield
+            finally:
+                if depth == 0:
+                    self._lock_depths.pop(depth_key, None)
+                else:
+                    self._lock_depths[depth_key] = depth
 
     def _workspace_restricted_abstract_paths(self) -> tuple[set[str], tuple[str, ...]]:
         """Collect all artifact paths and proposal prefixes owned by paper-abstract-draft tasks."""
@@ -620,122 +657,125 @@ class ActionService:
             staging.unlink(missing_ok=True)
 
     def execute(self, action_id):
-        action = self.get(action_id)
-        if action["status"] == "completed":
+        with self._action_lock(action_id):
+            action = self.get(action_id)
+            if action["status"] == "completed":
+                return self.reconcile(action_id)
+            if action["status"] != "approved":
+                raise WorkspaceError("Action is not approved or needs reconciliation; no replay", "invalid_transition")
+            payload = self._payload(action)
+            target = safe_path(self.workspace.root, f".research/deliveries/{action_id}.zip")
+            expected = hashlib.sha256(payload).hexdigest()
+            if target.exists() and (not target.is_file() or file_hash(target) != expected):
+                raise WorkspaceError("Delivery target already exists with unexpected contents; investigate without overwriting", "conflict")
+            with self.workspace.db(write=True) as db:
+                current = self.get(action_id, db)
+                if current["status"] != "approved":
+                    raise WorkspaceError("Another executor claimed this action", "conflict")
+                current_pkt = current.get("packet")
+                if not isinstance(current_pkt, dict) or digest(current_pkt) != current.get("action_hash"):
+                    raise WorkspaceError("Action packet digest mismatch", "stale_decision")
+                self._verify_approved_decision_binding(current)
+                current.update(status="pending_external_action", expected_sha256=expected, output_path=target.relative_to(self.workspace.root).as_posix())
+                self._save(db, current)
+            self._write_delivery_atomically(action_id, target, payload, expected)
             return self.reconcile(action_id)
-        if action["status"] != "approved":
-            raise WorkspaceError("Action is not approved or needs reconciliation; no replay", "invalid_transition")
-        payload = self._payload(action)
-        target = safe_path(self.workspace.root, f".research/deliveries/{action_id}.zip")
-        expected = hashlib.sha256(payload).hexdigest()
-        if target.exists() and (not target.is_file() or file_hash(target) != expected):
-            raise WorkspaceError("Delivery target already exists with unexpected contents; investigate without overwriting", "conflict")
-        with self.workspace.db(write=True) as db:
-            current = self.get(action_id, db)
-            if current["status"] != "approved":
-                raise WorkspaceError("Another executor claimed this action", "conflict")
-            current_pkt = current.get("packet")
-            if not isinstance(current_pkt, dict) or digest(current_pkt) != current.get("action_hash"):
-                raise WorkspaceError("Action packet digest mismatch", "stale_decision")
-            self._verify_approved_decision_binding(current)
-            current.update(status="pending_external_action", expected_sha256=expected, output_path=target.relative_to(self.workspace.root).as_posix())
-            self._save(db, current)
-        self._write_delivery_atomically(action_id, target, payload, expected)
-        return self.reconcile(action_id)
 
     def reconcile(self, action_id):
-        with self.workspace.db(write=True) as db:
-            action = self.get(action_id, db)
-            if action["status"] not in {"pending_external_action", "completed"}:
-                raise WorkspaceError("No dispatched action to reconcile", "invalid_transition")
-            target = safe_path(self.workspace.root, action["output_path"])
-            if not target.is_file() or file_hash(target) != action["expected_sha256"]:
-                raise WorkspaceError("Delivery outcome is incomplete or changed; preserve files and investigate. No replay.", "reconcile_required")
-            action["status"] = "completed"
-            if action["receipt"] is None:
-                action["receipt"] = {"path": action["output_path"], "sha256": action["expected_sha256"], "verified_at": now()}
-            self._save(db, action)
-        return action
+        with self._action_lock(action_id):
+            with self.workspace.db(write=True) as db:
+                action = self.get(action_id, db)
+                if action["status"] not in {"pending_external_action", "completed"}:
+                    raise WorkspaceError("No dispatched action to reconcile", "invalid_transition")
+                target = safe_path(self.workspace.root, action["output_path"])
+                if not target.is_file() or file_hash(target) != action["expected_sha256"]:
+                    raise WorkspaceError("Delivery outcome is incomplete or changed; preserve files and investigate. No replay.", "reconcile_required")
+                action["status"] = "completed"
+                if action["receipt"] is None:
+                    action["receipt"] = {"path": action["output_path"], "sha256": action["expected_sha256"], "verified_at": now()}
+                self._save(db, action)
+            return action
 
     def recover(self, action_id: str, *, resolution: str = "inspect") -> dict:
         if resolution not in {"inspect", "retry", "abandon"}:
             raise WorkspaceError("Recovery resolution must be inspect, retry, or abandon", "invalid_request")
-        action = self.get(action_id)
-        if action["status"] != "pending_external_action":
-            raise WorkspaceError("Only pending_external_action deliveries require recovery", "invalid_transition")
-        output_rel = action.get("output_path") or f".research/deliveries/{action_id}.zip"
-        deliveries_dir = safe_path(self.workspace.root, Path(output_rel).parent)
-        cleaned_parts: list[str] = []
-        if deliveries_dir.is_dir():
-            prefix = f".{action_id}."
-            for child in sorted(deliveries_dir.iterdir(), key=lambda p: p.name):
-                if child.name.startswith(prefix) and child.name.endswith(".part") and not child.is_symlink() and child.is_file():
-                    child.unlink(missing_ok=True)
-                    cleaned_parts.append(child.name)
-        expected = action.get("expected_sha256")
-        target: Path | None = None
-        try:
-            target = safe_path(self.workspace.root, output_rel)
-            if not target.exists():
-                state_kind = "missing_output"
-            elif target.is_file() and file_hash(target) == expected:
-                state_kind = "complete_matching"
-            else:
+        with self._action_lock(action_id):
+            action = self.get(action_id)
+            if action["status"] != "pending_external_action":
+                raise WorkspaceError("Only pending_external_action deliveries require recovery", "invalid_transition")
+            output_rel = action.get("output_path") or f".research/deliveries/{action_id}.zip"
+            deliveries_dir = safe_path(self.workspace.root, Path(output_rel).parent)
+            cleaned_parts: list[str] = []
+            if deliveries_dir.is_dir():
+                prefix = f".{action_id}."
+                for child in sorted(deliveries_dir.iterdir(), key=lambda p: p.name):
+                    if child.name.startswith(prefix) and child.name.endswith(".part") and not child.is_symlink() and child.is_file():
+                        child.unlink(missing_ok=True)
+                        cleaned_parts.append(child.name)
+            expected = action.get("expected_sha256")
+            target: Path | None = None
+            try:
+                target = safe_path(self.workspace.root, output_rel)
+                if not target.exists():
+                    state_kind = "missing_output"
+                elif target.is_file() and file_hash(target) == expected:
+                    state_kind = "complete_matching"
+                else:
+                    state_kind = "corrupt_or_conflicting_output"
+            except WorkspaceError:
                 state_kind = "corrupt_or_conflicting_output"
-        except WorkspaceError:
-            state_kind = "corrupt_or_conflicting_output"
 
-        event = {
-            "resolution": resolution,
-            "state_kind": state_kind,
-            "cleaned_part_files": cleaned_parts,
-            "timestamp": now(),
-        }
+            event = {
+                "resolution": resolution,
+                "state_kind": state_kind,
+                "cleaned_part_files": cleaned_parts,
+                "timestamp": now(),
+            }
 
-        if state_kind == "complete_matching":
-            if resolution == "abandon":
-                raise WorkspaceError("Delivery output is already complete and matches expected checksum; inspect instead", "conflict")
-            self.reconcile(action_id)
-            with self.workspace.db(write=True) as db:
-                current = self.get(action_id, db)
-                current["recovery_state"] = "complete_matching"
-                current.setdefault("recovery_history", []).append(event)
-                self._save(db, current)
-                return current
+            if state_kind == "complete_matching":
+                if resolution == "abandon":
+                    raise WorkspaceError("Delivery output is already complete and matches expected checksum; inspect instead", "conflict")
+                self.reconcile(action_id)
+                with self.workspace.db(write=True) as db:
+                    current = self.get(action_id, db)
+                    current["recovery_state"] = "complete_matching"
+                    current.setdefault("recovery_history", []).append(event)
+                    self._save(db, current)
+                    return current
 
-        if state_kind == "missing_output" and resolution == "retry":
-            payload = self._payload(action)
-            recomputed = hashlib.sha256(payload).hexdigest()
-            if recomputed != expected:
-                raise WorkspaceError("Delivery payload digest changed since dispatch; abandon and prepare a fresh delivery", "stale_decision")
-            assert target is not None
+            if state_kind == "missing_output" and resolution == "retry":
+                payload = self._payload(action)
+                recomputed = hashlib.sha256(payload).hexdigest()
+                if recomputed != expected:
+                    raise WorkspaceError("Delivery payload digest changed since dispatch; abandon and prepare a fresh delivery", "stale_decision")
+                assert target is not None
+                with self.workspace.db(write=True) as db:
+                    current = self.get(action_id, db)
+                    if current["status"] != "pending_external_action":
+                        raise WorkspaceError("Action state changed concurrently", "conflict")
+                    current["recovery_state"] = "retrying_missing_output"
+                    current.setdefault("recovery_history", []).append(event)
+                    self._save(db, current)
+                self._write_delivery_atomically(action_id, target, payload, recomputed)
+                self.reconcile(action_id)
+                with self.workspace.db(write=True) as db:
+                    current = self.get(action_id, db)
+                    current["recovery_state"] = "complete_matching"
+                    self._save(db, current)
+                    return current
+
+            if state_kind == "corrupt_or_conflicting_output" and resolution == "retry":
+                raise WorkspaceError("Cannot retry while a corrupt or conflicting delivery output exists; inspect or abandon instead", "conflict")
+
             with self.workspace.db(write=True) as db:
                 current = self.get(action_id, db)
                 if current["status"] != "pending_external_action":
                     raise WorkspaceError("Action state changed concurrently", "conflict")
-                current["recovery_state"] = "retrying_missing_output"
                 current.setdefault("recovery_history", []).append(event)
-                self._save(db, current)
-            self._write_delivery_atomically(action_id, target, payload, recomputed)
-            reconciled = self.reconcile(action_id)
-            with self.workspace.db(write=True) as db:
-                current = self.get(action_id, db)
-                current["recovery_state"] = "complete_matching"
+                if resolution == "abandon":
+                    current["recovery_state"] = f"abandoned_{state_kind}"
+                    current["status"] = "cancelled"
+                else:
+                    current["recovery_state"] = state_kind
                 self._save(db, current)
                 return current
-
-        if state_kind == "corrupt_or_conflicting_output" and resolution == "retry":
-            raise WorkspaceError("Cannot retry while a corrupt or conflicting delivery output exists; inspect or abandon instead", "conflict")
-
-        with self.workspace.db(write=True) as db:
-            current = self.get(action_id, db)
-            if current["status"] != "pending_external_action":
-                raise WorkspaceError("Action state changed concurrently", "conflict")
-            current.setdefault("recovery_history", []).append(event)
-            if resolution == "abandon":
-                current["recovery_state"] = f"abandoned_{state_kind}"
-                current["status"] = "cancelled"
-            else:
-                current["recovery_state"] = state_kind
-            self._save(db, current)
-            return current

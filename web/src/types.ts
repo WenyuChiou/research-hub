@@ -202,8 +202,11 @@ export interface RevisionReference {
   observed_sha256?: string;
 }
 export interface PriorRejectedAction {
-  id: string;
+  action_id: string;
+  id?: string;
   status: string;
+  decision?: string | null;
+  recovery_state?: string | null;
   action_hash?: string;
   updated_at?: string;
   decided_at?: string;
@@ -222,6 +225,9 @@ export interface DeliveryAction {
   action_hash: string;
   packet: unknown;
   receipt?: { path: string; sha256: string; verified_at: string };
+  updated_at?: string;
+  decided_at?: string;
+  created_at?: string;
   prior_rejected_actions?: PriorRejectedAction[];
   recovery_state?: string;
   recovery_history?: Record<string, unknown>[];
@@ -246,6 +252,9 @@ export interface TaskPreviewCandidate {
   kind?: string;
   content?: string;
   baseline_path?: string | null;
+  baseline_status?: "current" | "stale" | "missing" | "unavailable";
+  baseline_expected_sha256?: string | null;
+  baseline_observed_sha256?: string | null;
   unified_diff?: string | null;
   coverage_notice?: string;
   has_tracked_changes?: boolean;
@@ -257,6 +266,9 @@ export interface TaskPreviewResponse {
   task_id: string;
   action_hash?: string;
   prose?: string;
+  baseline_status?: "current" | "stale" | "missing" | "unavailable";
+  baseline_expected_sha256?: string | null;
+  baseline_observed_sha256?: string | null;
   candidates: TaskPreviewCandidate[];
 }
 export interface ProjectDetail {

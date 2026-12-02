@@ -198,6 +198,52 @@ describe("v1.6.0 UI fixes & features", () => {
       expect(stage4Btn).toHaveClass("is-active");
       expect(within(stage4Btn).getByText("Stale after delivery")).toBeVisible();
       expect(within(stage4Btn).queryByText("Ready")).not.toBeInTheDocument();
+
+      // Superseded historical stale task no longer blocks Stage 4 once a newer current writing task + fresh delivery exists.
+      const oldStaleDraft: Task = {
+        ...staleDraft,
+        id: "t-draft-old",
+        updated_at: "2026-12-01T00:00:00Z",
+      };
+      const newCurrentRevise: Task = {
+        id: "t-revise-new",
+        operation: "revise",
+        mode: "handoff",
+        status: "completed",
+        action_hash: "rev-hash",
+        updated_at: "2026-12-01T01:00:00Z",
+        freshness: {
+          status: "current",
+          reasons: [],
+          input_references: [],
+          output_references: [],
+        },
+      };
+      const freshDelivery: DeliveryAction = {
+        id: "act-fresh",
+        kind: "delivery_bundle",
+        status: "completed",
+        action_hash: "rev-hash",
+        updated_at: "2026-12-01T02:00:00Z",
+        packet: { tasks: [{ id: "t-revise-new", action_hash: "rev-hash" }] },
+      };
+
+      rerender(
+        <ResearchStageStepper
+          sources={[baseSource]}
+          screenings={[]}
+          claims={[]}
+          tasks={[oldStaleDraft, newCurrentRevise]}
+          actions={[outdatedDelivery, freshDelivery]}
+          locale="en"
+          onNavigate={vi.fn()}
+        />,
+      );
+
+      stage4Btn = screen.getByRole("button", { name: /4\. Manuscript/ });
+      expect(stage4Btn).toHaveClass("is-ok");
+      expect(within(stage4Btn).getByText("Ready")).toBeVisible();
+      expect(within(stage4Btn).getByText("100%")).toBeVisible();
     });
   });
 
@@ -430,7 +476,7 @@ describe("v1.6.0 UI fixes & features", () => {
         packet: {},
         prior_rejected_actions: [
           {
-            id: "act-old-0",
+            action_id: "act-old-0",
             status: "declined",
             rationale: "Need revised figure caption.",
           },
@@ -442,6 +488,8 @@ describe("v1.6.0 UI fixes & features", () => {
       );
 
       expect(screen.getByText(/Prior rejected attempts \(1\)/)).toBeVisible();
+      await user.click(screen.getByText(tEn("priorRejectedActionsBadge")));
+      expect(screen.getByText("act-old-0")).toBeVisible();
       await user.click(screen.getByRole("button", { name: tEn("recoverInspect") }));
       await user.click(screen.getByRole("button", { name: tEn("recoverRetry") }));
       await user.click(screen.getByRole("button", { name: tEn("recoverAbandon") }));

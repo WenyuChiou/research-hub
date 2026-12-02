@@ -1426,9 +1426,13 @@ def prepare_gated_action(
                     if cand_sha not in in_hashes:
                         in_hashes.append(cand_sha)
                 if manifest_map:
-                    manifest_sha = _canonical_hash(dict(sorted(manifest_map.items())))
+                    sorted_manifest = dict(sorted(manifest_map.items()))
+                    manifest_sha = _canonical_hash(sorted_manifest)
                     bounds = dict(envelope.get("resource_bounds") or {})
                     bounds["candidate_manifest_sha256"] = manifest_sha
+                    bounds["candidate_manifest_json"] = json.dumps(
+                        sorted_manifest, sort_keys=True, separators=(",", ":")
+                    )
                     envelope["resource_bounds"] = bounds
                     cur_param = str(envelope.get("parameters_hash") or "").strip().lower()
                     if not cur_param or cur_param == ("0" * 64):
@@ -1496,6 +1500,8 @@ def decide_workflow(
         authorization_source = "direct_human_stop"
         if outcome == "accept":
             _require_valid(document, state_path=destination)
+            if pending["gate"] == "release_authorization":
+                _verify_release_authorization_candidates(pending, state_path=destination)
             policy_decision, checkpoint = _evaluate_configured_policy_and_checkpoint(document)
             checkpoint_decision = None
             if policy_decision and policy_decision["decision"] == "continue" and checkpoint:
@@ -1735,6 +1741,113 @@ def resume_workflow(path: str | Path) -> dict[str, Any]:
         return {"ok": True, "resumed": True, "policy_decision": policy_decision, "state": document}
 
 
+def _verify_release_authorization_candidates(
+    record: dict[str, Any], *, state_path: Path | None
+) -> None:
+    """Re-verify release_authorization input_hashes, parameters_hash, and candidate manifest on disk."""
+    if "input_hashes" in record:
+        in_hashes = record.get("input_hashes")
+        if not isinstance(in_hashes, list) or not [
+            h for h in in_hashes if isinstance(h, str) and h.strip()
+        ]:
+            raise WorkflowContractError(
+                "release_authorization requires non-empty input_hashes"
+            )
+    params_hash = str(record.get("parameters_hash") or "").strip().lower()
+    if not params_hash or params_hash == ("0" * 64):
+        raise WorkflowContractError(
+            "release_authorization requires a non-zero parameters_hash"
+        )
+    bounds = record.get("resource_bounds") or {}
+    if not isinstance(bounds, dict):
+        raise WorkflowContractError("release_authorization resource_bounds must be a mapping")
+    raw_json = bounds.get("candidate_manifest_json")
+    manifest_sha = bounds.get("candidate_manifest_sha256")
+    if raw_json is None and manifest_sha is None:
+        return
+    if not isinstance(raw_json, str) or not raw_json.strip() or not isinstance(manifest_sha, str):
+        raise WorkflowContractError(
+            "release_authorization candidate manifest binding is incomplete or malformed"
+        )
+    try:
+        manifest = json.loads(raw_json)
+    except (ValueError, TypeError) as exc:
+        raise WorkflowContractError(
+            "release_authorization candidate manifest JSON is invalid"
+        ) from exc
+    if (
+        not isinstance(manifest, dict)
+        or not manifest
+        or any(
+            not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip()
+            for k, v in manifest.items()
+        )
+    ):
+        raise WorkflowContractError(
+            "release_authorization candidate manifest must be a non-empty path->sha256 map"
+        )
+    sorted_manifest = dict(sorted(manifest.items()))
+    if _canonical_hash(sorted_manifest) != str(manifest_sha).strip().lower():
+        raise WorkflowContractError(
+            "release_authorization candidate manifest digest mismatch"
+        )
+    if state_path is None:
+        raise WorkflowContractError(
+            "state_path is required to verify release_authorization candidate files on disk"
+        )
+    resolved_root, nested_project_dir, _ = _derive_workflow_roots(state_path)
+    configured_wf_root = os.environ.get("RESEARCH_HUB_WORKFLOW_ROOT")
+    if configured_wf_root and _raw_path_is_linked(configured_wf_root):
+        raise WorkflowContractError(
+            "RESEARCH_HUB_WORKFLOW_ROOT must not traverse a symlink or junction"
+        )
+    trusted_wf_root = (
+        Path(configured_wf_root).expanduser().resolve()
+        if configured_wf_root
+        else None
+    )
+    research_root = (resolved_root / ".research").resolve()
+    for rel_cand, expected_sha in sorted_manifest.items():
+        cand_obj = Path(rel_cand)
+        if (
+            cand_obj.is_absolute()
+            or cand_obj.anchor
+            or ".." in cand_obj.parts
+            or _rel_traverses_link(resolved_root, cand_obj)
+        ):
+            raise WorkflowContractError(
+                f"release_authorization candidate_file {rel_cand!r} escapes workflow root or traverses a symlink"
+            )
+        try:
+            cand = (resolved_root / cand_obj).resolve()
+        except OSError as exc:
+            raise WorkflowContractError(
+                f"release_authorization candidate_file {rel_cand!r} cannot be resolved: {type(exc).__name__}"
+            ) from exc
+        if (
+            not cand.is_relative_to(resolved_root)
+            or (trusted_wf_root is not None and not cand.is_relative_to(trusted_wf_root))
+            or cand != (resolved_root / cand_obj)
+        ):
+            raise WorkflowContractError(
+                f"release_authorization candidate_file {rel_cand!r} escapes workflow root or traverses a symlink"
+            )
+        if nested_project_dir is not None and cand.is_relative_to(research_root):
+            if not _strict_project_member(cand, nested_project_dir, resolved_root, cand_obj):
+                raise WorkflowContractError(
+                    f"release_authorization candidate_file {rel_cand!r} inside .research/ must belong to the selected project"
+                )
+        if not cand.is_file():
+            raise WorkflowContractError(
+                f"release_authorization candidate_file {rel_cand!r} is missing on disk"
+            )
+        observed_sha = hashlib.sha256(cand.read_bytes()).hexdigest().lower()
+        if observed_sha != expected_sha.strip().lower():
+            raise WorkflowContractError(
+                f"release_authorization candidate_file {rel_cand!r} changed on disk since preparation"
+            )
+
+
 def complete_workflow(path: str | Path) -> dict[str, Any]:
     """Transition a release-stage workflow with accepted release_authorization to 'completed'."""
 
@@ -1807,9 +1920,13 @@ def complete_workflow(path: str | Path) -> dict[str, Any]:
                 raise WorkflowContractError(
                     "pending release_authorization action lacks a matching accepted authorization decision"
                 )
+            if matching_accept.get("authorization_source") != "legacy_migration":
+                _verify_release_authorization_candidates(pending, state_path=destination)
 
-        valid_release_accept = any(
-            dec.get("authorization_source") in {"policy_checkpoint", "local_tty", "legacy_migration"}
+        valid_release_accepts = [
+            dec
+            for dec in active_release_accepts.values()
+            if dec.get("authorization_source") in {"policy_checkpoint", "local_tty", "legacy_migration"}
             and (
                 dec.get("authorization_source") == "legacy_migration"
                 or (
@@ -1817,12 +1934,14 @@ def complete_workflow(path: str | Path) -> dict[str, Any]:
                     and dec["parameters_hash"].lower() != ("0" * 64)
                 )
             )
-            for dec in active_release_accepts.values()
-        )
-        if not valid_release_accept:
+        ]
+        if not valid_release_accepts:
             raise WorkflowContractError(
                 "completing workflow requires an accepted release_authorization decision with non-zero parameters_hash"
             )
+        latest_accept = valid_release_accepts[-1]
+        if latest_accept.get("authorization_source") != "legacy_migration":
+            _verify_release_authorization_candidates(latest_accept, state_path=destination)
 
         document.update(
             status="completed",

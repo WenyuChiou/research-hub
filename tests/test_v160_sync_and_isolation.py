@@ -775,3 +775,129 @@ def test_publish_workflow_verifies_hosted_pypi_sha256():
     assert "https://pypi.org/pypi/research-hub-pipeline/" in verify_run
     assert "digests" in verify_run and "sha256" in verify_run
     assert ".whl" in verify_run
+
+
+def test_upload_notebooklm_concurrent_calls_create_single_notebook(tmp_path: Path, monkeypatch):
+    import threading
+    from research_hub.notebooklm import auth as nlm_auth
+    from research_hub.notebooklm import client as nlm_client_mod
+
+    ws, hooks, state_file, _, _ = _setup_sync_hooks(tmp_path, num_sources=2)
+    state_file.write_text(json.dumps({"cookies": [{"name": "SID", "value": "v"}]}), encoding="utf-8")
+    monkeypatch.setattr(nlm_auth, "ensure_session_health", lambda sf: {"ok": True})
+
+    nb_lock = threading.Lock()
+    created_notebooks: list[str] = []
+    uploaded_per_nb: list[str] = []
+    first_entered = threading.Event()
+
+    class _ConcurrentNlmClient:
+        def __init__(self, state_path, headless=True, timeout_sec=120):
+            pass
+
+        def resolve_project_notebook(self, title: str, *, locked_notebook_id: str = ""):
+            with nb_lock:
+                if locked_notebook_id:
+                    return SimpleNamespace(
+                        notebook_id=locked_notebook_id,
+                        name=title,
+                        url=f"https://notebooklm.google.com/notebook/{locked_notebook_id}",
+                    )
+                nb_id = f"nb-single-{len(created_notebooks) + 1}"
+                created_notebooks.append(nb_id)
+                first_entered.set()
+                return SimpleNamespace(
+                    notebook_id=nb_id,
+                    name=title,
+                    url=f"https://notebooklm.google.com/notebook/{nb_id}",
+                )
+
+        def list_sources(self, notebook_id: str):
+            return [SimpleNamespace(id=f"s-{i}", title=t) for i, t in enumerate(uploaded_per_nb)]
+
+        def upload_source(self, notebook_id: str, *, text: str = "", title: str = "", **kw):
+            uploaded_per_nb.append(title)
+            return SimpleNamespace(ok=True, source_id=f"nlm-{len(uploaded_per_nb)}")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(nlm_client_mod, "NotebookLMClient", _ConcurrentNlmClient)
+
+    results: list[dict] = []
+    errors: list[Exception] = []
+
+    def _worker() -> None:
+        try:
+            results.append(hooks.upload_notebooklm("proj-v160", {}))
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=_worker)
+    t2 = threading.Thread(target=_worker)
+    t1.start()
+    first_entered.wait(timeout=5)
+    t2.start()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+
+    assert not errors
+    assert len(results) == 2
+    assert created_notebooks == ["nb-single-1"]
+    assert {r["notebook_id"] for r in results} == {"nb-single-1"}
+    assert sum(r["uploaded_count"] for r in results) == 2
+    assert sum(r["skipped_duplicates"] for r in results) == 2
+
+
+def test_sync_zotero_recreates_deleted_remote_item_despite_receipt(tmp_path: Path, monkeypatch):
+    import research_hub.workspace.sync_hooks as sync_hooks_mod
+
+    ws, hooks, _, _, _ = _setup_sync_hooks(tmp_path, num_sources=1)
+    remote_items: dict[str, dict] = {}
+    counter = {"n": 0}
+
+    class _VerifyItemZotero:
+        def __init__(self, lib_id: str, lib_type: str, api_key: str):
+            pass
+
+        def items(self, q: str = "", limit: int = 5):
+            return []
+
+        def item(self, key: str):
+            if key not in remote_items:
+                raise RuntimeError("HTTP 404 Not Found")
+            return remote_items[key]
+
+        def collections(self):
+            return [{"key": "COL_DEL", "data": {"key": "COL_DEL", "name": "[Research Hub] v1.6.0 Sync & Isolation"}}]
+
+        def create_items(self, items_list: list[dict]):
+            created = {}
+            for i, it in enumerate(items_list):
+                counter["n"] += 1
+                zkey = f"ZDEL_{counter['n']}"
+                remote_items[zkey] = {"key": zkey, "data": {**it, "key": zkey}}
+                created[str(i)] = {"key": zkey}
+            return {"successful": created, "failed": {}}
+
+        def update_item(self, item: dict):
+            return True
+
+    monkeypatch.setattr(sync_hooks_mod, "_get_zotero_client", _VerifyItemZotero)
+    first = hooks.sync_zotero("proj-v160", {"dry_run": False})
+    assert first["created_count"] == 1
+
+    # Simulate item permanently deleted (or marked deleted=1) remotely while sync_receipt.json still exists
+    remote_items.clear()
+    preview_after_delete = hooks.sync_zotero("proj-v160", {"dry_run": True})
+    assert preview_after_delete["would_create"] == 1
+    assert preview_after_delete["duplicates"] == 0
+
+    recreated = hooks.sync_zotero("proj-v160", {"dry_run": False})
+    assert recreated["created_count"] == 1
+    assert "ZDEL_2" in remote_items
+
+    # Now mark trashed/deleted=1 -> still schedules create rather than skipping
+    remote_items["ZDEL_2"]["data"]["deleted"] = 1
+    preview_trashed = hooks.sync_zotero("proj-v160", {"dry_run": True})
+    assert preview_trashed["would_create"] == 1

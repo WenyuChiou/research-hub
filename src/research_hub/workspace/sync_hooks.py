@@ -1152,55 +1152,54 @@ class WorkspaceSyncHooks:
                 except (OSError, json.JSONDecodeError):
                     prior_receipt = {}
 
-        try:
-            _, data = integrations._read_config_dict()
-            state_file = integrations._nlm_state_file(data)
-        except Exception as exc:
-            raise WorkspaceError(f"Could not resolve NotebookLM state file: {type(exc).__name__}", "nlm_auth_missing") from exc
+            try:
+                _, data = integrations._read_config_dict()
+                state_file = integrations._nlm_state_file(data)
+            except Exception as exc:
+                raise WorkspaceError(f"Could not resolve NotebookLM state file: {type(exc).__name__}", "nlm_auth_missing") from exc
 
-        if not state_file.is_file() or state_file.stat().st_size == 0:
-            raise WorkspaceError(
-                "NotebookLM session not found. Click 'Sign in to NotebookLM' in Setup first.",
-                "nlm_auth_missing",
-            )
+            if not state_file.is_file() or state_file.stat().st_size == 0:
+                raise WorkspaceError(
+                    "NotebookLM session not found. Click 'Sign in to NotebookLM' in Setup first.",
+                    "nlm_auth_missing",
+                )
 
-        from research_hub.notebooklm.auth import ensure_session_health
-        from research_hub.notebooklm.client import NotebookLMClient, NotebookLMError
+            from research_hub.notebooklm.auth import ensure_session_health
+            from research_hub.notebooklm.client import NotebookLMClient, NotebookLMError
 
-        try:
-            health = ensure_session_health(state_file)
-        except Exception as exc:
-            raise WorkspaceError(
-                f"NotebookLM session expired or invalid ({type(exc).__name__}). Sign in again in Setup.",
-                "nlm_auth_expired",
-            ) from exc
-        if isinstance(health, dict) and not health.get("ok", False):
-            raise WorkspaceError(
-                "NotebookLM Google session has expired. Open Setup -> Connections & Sync to sign in again before uploading.",
-                "nlm_auth_expired",
-            )
+            try:
+                health = ensure_session_health(state_file)
+            except Exception as exc:
+                raise WorkspaceError(
+                    f"NotebookLM session expired or invalid ({type(exc).__name__}). Sign in again in Setup.",
+                    "nlm_auth_expired",
+                ) from exc
+            if isinstance(health, dict) and not health.get("ok", False):
+                raise WorkspaceError(
+                    "NotebookLM Google session has expired. Open Setup -> Connections & Sync to sign in again before uploading.",
+                    "nlm_auth_expired",
+                )
 
-        uploaded_sources: list[dict[str, Any]] = []
-        failed_sources: list[dict[str, Any]] = []
-        skipped_duplicates = 0
-        prior_notebook_id = _clean_line(prior_receipt.get("notebook_id"))
-        handle: Any = None
+            uploaded_sources: list[dict[str, Any]] = []
+            failed_sources: list[dict[str, Any]] = []
+            skipped_duplicates = 0
+            prior_notebook_id = _clean_line(prior_receipt.get("notebook_id"))
+            handle: Any = None
 
-        def _persist_nlm_receipt(
-            current_status: str, *, code: str = "", error: str = ""
-        ) -> dict[str, Any]:
-            nb_id = _clean_line(getattr(handle, "notebook_id", ""))
-            nb_name = _clean_line(getattr(handle, "name", "")) or notebook_title
-            raw_nb_url = _clean_line(getattr(handle, "url", ""))
-            safe_nb_url = (
-                raw_nb_url
-                if raw_nb_url.lower().startswith(("https://", "http://"))
-                else f"https://notebooklm.google.com/notebook/{quote(nb_id, safe='-_')}"
-                if nb_id
-                else "https://notebooklm.google.com/"
-            )
-            uploaded_ids_now = {s["source_id"] for s in uploaded_sources if s.get("source_id")}
-            with self._export_lock(f"notebooklm:{project_id}", f".notebooklm-{project_id}"):
+            def _persist_nlm_receipt(
+                current_status: str, *, code: str = "", error: str = ""
+            ) -> dict[str, Any]:
+                nb_id = _clean_line(getattr(handle, "notebook_id", ""))
+                nb_name = _clean_line(getattr(handle, "name", "")) or notebook_title
+                raw_nb_url = _clean_line(getattr(handle, "url", ""))
+                safe_nb_url = (
+                    raw_nb_url
+                    if raw_nb_url.lower().startswith(("https://", "http://"))
+                    else f"https://notebooklm.google.com/notebook/{quote(nb_id, safe='-_')}"
+                    if nb_id
+                    else "https://notebooklm.google.com/"
+                )
+                uploaded_ids_now = {s["source_id"] for s in uploaded_sources if s.get("source_id")}
                 latest_prior: dict[str, Any] = {}
                 if receipt_path.is_file():
                     try:
@@ -1234,141 +1233,141 @@ class WorkspaceSyncHooks:
                 if error:
                     receipt["error"] = error
                 atomic_json(receipt_path, receipt)
-            return receipt
+                return receipt
 
-        client: NotebookLMClient | None = None
-        try:
-            client = NotebookLMClient(state_file, headless=True, timeout_sec=120)
-            resolve_fn = getattr(client, "resolve_project_notebook", None)
-            if callable(resolve_fn):
-                handle = resolve_fn(notebook_title, locked_notebook_id=prior_notebook_id)
-            else:
-                handle = client.find_or_create_notebook(notebook_title)
-            _persist_nlm_receipt("in_progress")
-            existing_titles: set[str] = set()
-            existing_ids: set[str] = set()
+            client: NotebookLMClient | None = None
             try:
-                for src in client.list_sources(handle.notebook_id):
-                    t = _clean_line(getattr(src, "title", "") or (src.get("title") if isinstance(src, dict) else ""))
-                    if t:
-                        existing_titles.add(t.casefold())
-                    sid_remote = _clean_line(getattr(src, "id", "") or getattr(src, "source_id", "") or (src.get("id") if isinstance(src, dict) else ""))
-                    if sid_remote:
-                        existing_ids.add(sid_remote)
-            except Exception:
-                existing_titles = set()
-                existing_ids = set()
+                client = NotebookLMClient(state_file, headless=True, timeout_sec=120)
+                resolve_fn = getattr(client, "resolve_project_notebook", None)
+                if callable(resolve_fn):
+                    handle = resolve_fn(notebook_title, locked_notebook_id=prior_notebook_id)
+                else:
+                    handle = client.find_or_create_notebook(notebook_title)
+                _persist_nlm_receipt("in_progress")
+                existing_titles: set[str] = set()
+                existing_ids: set[str] = set()
+                try:
+                    for src in client.list_sources(handle.notebook_id):
+                        t = _clean_line(getattr(src, "title", "") or (src.get("title") if isinstance(src, dict) else ""))
+                        if t:
+                            existing_titles.add(t.casefold())
+                        sid_remote = _clean_line(getattr(src, "id", "") or getattr(src, "source_id", "") or (src.get("id") if isinstance(src, dict) else ""))
+                        if sid_remote:
+                            existing_ids.add(sid_remote)
+                except Exception:
+                    existing_titles = set()
+                    existing_ids = set()
 
-            # Key prior uploaded revisions by source_id when matching the same notebook_id
-            prior_revisions: dict[str, tuple[str, str]] = {}
-            if prior_receipt.get("notebook_id") == handle.notebook_id:
-                for prev in (prior_receipt.get("uploaded_sources") or []):
-                    if isinstance(prev, dict) and isinstance(prev.get("source_id"), str):
-                        prior_revisions[prev["source_id"]] = (
-                            str(prev.get("revision_sha256") or ""),
-                            str(prev.get("nlm_source_id") or ""),
-                        )
+                # Key prior uploaded revisions by source_id when matching the same notebook_id
+                prior_revisions: dict[str, tuple[str, str]] = {}
+                if prior_receipt.get("notebook_id") == handle.notebook_id:
+                    for prev in (prior_receipt.get("uploaded_sources") or []):
+                        if isinstance(prev, dict) and isinstance(prev.get("source_id"), str):
+                            prior_revisions[prev["source_id"]] = (
+                                str(prev.get("revision_sha256") or ""),
+                                str(prev.get("nlm_source_id") or ""),
+                            )
 
-            seen_batch_titles: set[str] = set()
-            for entry in prepared_entries:
-                sid = str(entry.get("source_id") or "")
-                rev_sha = str(entry.get("revision_sha256") or "")
-                base_title = _clean_line(entry.get("title")) or f"Source {entry['index']}"
-                upload_title = base_title
-                if upload_title.casefold() in seen_batch_titles:
-                    upload_title = f"{base_title} ({entry['index']})"
-                seen_batch_titles.add(upload_title.casefold())
+                seen_batch_titles: set[str] = set()
+                for entry in prepared_entries:
+                    sid = str(entry.get("source_id") or "")
+                    rev_sha = str(entry.get("revision_sha256") or "")
+                    base_title = _clean_line(entry.get("title")) or f"Source {entry['index']}"
+                    upload_title = base_title
+                    if upload_title.casefold() in seen_batch_titles:
+                        upload_title = f"{base_title} ({entry['index']})"
+                    seen_batch_titles.add(upload_title.casefold())
 
-                prev_rev, prev_nlm_id = prior_revisions.get(sid, ("", ""))
-                still_present = (
-                    (bool(prev_nlm_id) and prev_nlm_id in existing_ids)
-                    or (upload_title.casefold() in existing_titles)
-                )
-                if sid and sid in prior_revisions:
-                    if prev_rev and prev_rev == rev_sha and still_present:
+                    prev_rev, prev_nlm_id = prior_revisions.get(sid, ("", ""))
+                    still_present = (
+                        (bool(prev_nlm_id) and prev_nlm_id in existing_ids)
+                        or (upload_title.casefold() in existing_titles)
+                    )
+                    if sid and sid in prior_revisions:
+                        if prev_rev and prev_rev == rev_sha and still_present:
+                            skipped_duplicates += 1
+                            continue
+                    elif upload_title.casefold() in existing_titles:
                         skipped_duplicates += 1
                         continue
-                elif upload_title.casefold() in existing_titles:
-                    skipped_duplicates += 1
-                    continue
 
-                res = client.upload_source(handle.notebook_id, text=entry["content"], title=upload_title)
-                if getattr(res, "ok", False):
-                    existing_titles.add(upload_title.casefold())
-                    uploaded_sources.append({
-                        "source_id": sid,
-                        "revision_sha256": rev_sha,
-                        "title": upload_title,
-                        "nlm_source_id": getattr(res, "source_id", "") or "",
-                        "doi": entry.get("doi", ""),
-                    })
-                    _persist_nlm_receipt("in_progress")
-                else:
-                    failed_sources.append({
-                        "source_id": sid,
-                        "title": upload_title,
-                        "error": _clean_line(getattr(res, "error", "")) or "NotebookLM upload failed",
-                    })
-                    _persist_nlm_receipt("in_progress")
-        except WorkspaceError as exc:
-            if handle is not None:
-                _persist_nlm_receipt(
-                    "partial_failure" if uploaded_sources else "failed",
-                    code=exc.code,
-                    error=str(exc),
-                )
-            raise
-        except NotebookLMError as exc:
-            low = str(exc).lower()
-            if "expired" in low or "auth" in low or "sign-in" in low or "login" in low:
+                    res = client.upload_source(handle.notebook_id, text=entry["content"], title=upload_title)
+                    if getattr(res, "ok", False):
+                        existing_titles.add(upload_title.casefold())
+                        uploaded_sources.append({
+                            "source_id": sid,
+                            "revision_sha256": rev_sha,
+                            "title": upload_title,
+                            "nlm_source_id": getattr(res, "source_id", "") or "",
+                            "doi": entry.get("doi", ""),
+                        })
+                        _persist_nlm_receipt("in_progress")
+                    else:
+                        failed_sources.append({
+                            "source_id": sid,
+                            "title": upload_title,
+                            "error": _clean_line(getattr(res, "error", "")) or "NotebookLM upload failed",
+                        })
+                        _persist_nlm_receipt("in_progress")
+            except WorkspaceError as exc:
                 if handle is not None:
                     _persist_nlm_receipt(
                         "partial_failure" if uploaded_sources else "failed",
-                        code="nlm_auth_expired",
-                        error="NotebookLM Google session has expired or is invalid.",
+                        code=exc.code,
+                        error=str(exc),
                     )
-                raise WorkspaceError(
-                    "NotebookLM Google session has expired or is invalid. Open Setup -> Connections & Sync to sign in again.",
-                    "nlm_auth_expired",
-                ) from exc
-            if handle is not None:
-                _persist_nlm_receipt(
-                    "partial_failure" if uploaded_sources else "failed",
-                    code="nlm_upload_failed",
-                    error="NotebookLM upload failed; verify notebook access and session status.",
-                )
-            raise WorkspaceError("NotebookLM upload failed; verify notebook access and session status.", "nlm_upload_failed") from exc
-        except Exception as exc:
-            if handle is not None:
-                _persist_nlm_receipt(
-                    "partial_failure" if uploaded_sources else "failed",
-                    code="nlm_upload_failed",
-                    error=f"NotebookLM upload failed: {type(exc).__name__}",
-                )
-            raise WorkspaceError(f"NotebookLM upload failed: {type(exc).__name__}", "nlm_upload_failed") from exc
-        finally:
-            if client is not None:
-                try:
-                    client.close()
-                except Exception:
-                    pass
+                raise
+            except NotebookLMError as exc:
+                low = str(exc).lower()
+                if "expired" in low or "auth" in low or "sign-in" in low or "login" in low:
+                    if handle is not None:
+                        _persist_nlm_receipt(
+                            "partial_failure" if uploaded_sources else "failed",
+                            code="nlm_auth_expired",
+                            error="NotebookLM Google session has expired or is invalid.",
+                        )
+                    raise WorkspaceError(
+                        "NotebookLM Google session has expired or is invalid. Open Setup -> Connections & Sync to sign in again.",
+                        "nlm_auth_expired",
+                    ) from exc
+                if handle is not None:
+                    _persist_nlm_receipt(
+                        "partial_failure" if uploaded_sources else "failed",
+                        code="nlm_upload_failed",
+                        error="NotebookLM upload failed; verify notebook access and session status.",
+                    )
+                raise WorkspaceError("NotebookLM upload failed; verify notebook access and session status.", "nlm_upload_failed") from exc
+            except Exception as exc:
+                if handle is not None:
+                    _persist_nlm_receipt(
+                        "partial_failure" if uploaded_sources else "failed",
+                        code="nlm_upload_failed",
+                        error=f"NotebookLM upload failed: {type(exc).__name__}",
+                    )
+                raise WorkspaceError(f"NotebookLM upload failed: {type(exc).__name__}", "nlm_upload_failed") from exc
+            finally:
+                if client is not None:
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
 
-        uploaded_count = len(uploaded_sources)
-        failed_count = len(failed_sources)
-        status = (
-            "uploaded"
-            if failed_count == 0
-            else ("partial_failure" if uploaded_count > 0 else "failed")
-        )
-        err_code = ""
-        err_msg = ""
-        if status == "partial_failure":
-            err_code = "nlm_partial_failure"
-            err_msg = f"Uploaded {uploaded_count} source(s) to NotebookLM; {failed_count} source(s) failed."
-        elif status == "failed":
-            err_code = "nlm_upload_failed"
-            err_msg = failed_sources[0]["error"] if failed_sources else "NotebookLM upload failed."
-        return _persist_nlm_receipt(status, code=err_code, error=err_msg)
+            uploaded_count = len(uploaded_sources)
+            failed_count = len(failed_sources)
+            status = (
+                "uploaded"
+                if failed_count == 0
+                else ("partial_failure" if uploaded_count > 0 else "failed")
+            )
+            err_code = ""
+            err_msg = ""
+            if status == "partial_failure":
+                err_code = "nlm_partial_failure"
+                err_msg = f"Uploaded {uploaded_count} source(s) to NotebookLM; {failed_count} source(s) failed."
+            elif status == "failed":
+                err_code = "nlm_upload_failed"
+                err_msg = failed_sources[0]["error"] if failed_sources else "NotebookLM upload failed."
+            return _persist_nlm_receipt(status, code=err_code, error=err_msg)
 
     def sync_zotero(self, project_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         integrations = self._require_enabled()
@@ -1605,7 +1604,30 @@ class WorkspaceSyncHooks:
                         and prior_entry.get("revision_sha256") == source_revisions.get(src["id"])
                         and prior_entry.get("zotero_key")
                     ):
-                        receipt_match = prior_entry
+                        prior_key = str(prior_entry.get("zotero_key") or "").strip()
+                        item_fn = getattr(zot, "item", None)
+                        if prior_key and callable(item_fn):
+                            from research_hub.dedup import is_zotero_not_found_error
+
+                            try:
+                                remote_obj = item_fn(prior_key)
+                                if isinstance(remote_obj, dict) and remote_obj:
+                                    obj_data = (
+                                        remote_obj.get("data")
+                                        if isinstance(remote_obj.get("data"), dict)
+                                        else remote_obj
+                                    )
+                                    deleted_flag = obj_data.get("deleted") if isinstance(obj_data, dict) else False
+                                    if deleted_flag not in {1, True}:
+                                        receipt_match = prior_entry
+                            except Exception as exc:
+                                if not is_zotero_not_found_error(exc):
+                                    raise WorkspaceError(
+                                        f"Failed checking prior Zotero item {prior_key}: {type(exc).__name__}",
+                                        "zotero_unreachable",
+                                    ) from exc
+                        elif prior_key:
+                            receipt_match = prior_entry
 
                 if in_batch_dup or remote_match is not None or receipt_match is not None:
                     duplicates += 1

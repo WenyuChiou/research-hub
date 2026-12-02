@@ -597,3 +597,151 @@ def test_p1_4_freshness_and_candidate_preview_and_docx(tmp_path, monkeypatch, ca
     assert tasks.get(t_reb2["id"])["freshness"]["status"] == "current"
     (runs_dir / "r2.json").write_text('{"run_id": "r2"}\n', encoding="utf-8")
     assert tasks.get(t_reb2["id"])["freshness"]["status"] == "stale"
+
+
+def test_v160_paper_authority_sqlite_project_json_parity_and_baseline_drift(tmp_path: Path, capsys) -> None:
+    from types import SimpleNamespace
+    import yaml
+    from research_hub.context_cli import context_audit
+    from research_hub.workspace.core import Workspace, resolve_project_paper_authority
+
+    ws = Workspace(tmp_path)
+    p1 = ws.create_project(id="p1", title="P1", archetype="empirical")
+    ws.create_project(id="p2", title="P2", archetype="empirical")
+    (ws.root / ".paper").mkdir(parents=True)
+    claims_doc = {
+        "claims": [
+            {
+                "id": "C1",
+                "text": "Claim one",
+                "evidence_artifacts": [],
+                "status": "gap",
+                "gap_reason": "pending",
+            }
+        ],
+    }
+    (ws.root / ".research" / "projects" / "p1" / "project_manifest.yml").write_text(
+        yaml.safe_dump(
+            {
+                "project_name": "p1",
+                "research_area": "ML",
+                "research_question": "RQ?",
+                "current_stage": "exploration",
+                "last_updated": "2026-12-01",
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (ws.root / ".paper" / "claims.yml").write_text(yaml.safe_dump(claims_doc), encoding="utf-8")
+    p1_json = ws.root / ".research" / "projects" / "p1" / "project.json"
+    p1_json.write_text(json.dumps({"paper_dir_scope": "root"}), encoding="utf-8")
+
+    # SQLite unset -> falls back to project.json ("root") in both Workspace and context_audit
+    assert resolve_project_paper_authority(ws.root, "p1", project_meta=ws.project("p1"), multi_project=True)["scope"] == "root"
+
+    # Explicit SQLite paper_dir_scope takes precedence over conflicting project.json ("none")
+    p1_json.write_text(json.dumps({"paper_dir_scope": "none"}), encoding="utf-8")
+    ws.configure_project("p1", paper_dir_scope="root")
+    # Simulate stale/drifted project.json after configure_project by rewriting project.json
+    p1_json.write_text(json.dumps({"paper_dir_scope": "none"}), encoding="utf-8")
+    assert resolve_project_paper_authority(ws.root, "p1", project_meta=ws.project("p1"), multi_project=True)["scope"] == "root"
+    capsys.readouterr()
+    rc = context_audit(SimpleNamespace(vault=str(ws.root), project_id="p1", strict=True), None)
+    assert rc == 0
+    assert "[INFO] .paper/ authority resolved to workspace root (.paper/)" in capsys.readouterr().out
+
+    # configure_project syncs existing project.json
+    ws.configure_project("p1", paper_dir_scope="none")
+    assert json.loads(p1_json.read_text(encoding="utf-8"))["paper_dir_scope"] == "none"
+
+    # Preview baseline drift detection
+    ms = ws.root / "draft.md"
+    ms.write_text("# Draft\nLine A.\n", encoding="utf-8")
+    ws.register_artifact("p1", path="draft.md", role="main_manuscript")
+    tasks = TaskService(ws)
+    t = tasks.create("p1", operation="revise")
+    cand = ws.root / "cand.md"
+    cand.write_text("# Draft\nLine B.\n", encoding="utf-8")
+    t = tasks.import_result(
+        t["id"],
+        prose="Revised draft",
+        artifacts=[{"path": "cand.md", "sha256": file_hash(cand)}],
+        input_hash=digest(t["request"]),
+    )
+    prev_cur = tasks.preview_candidates(t["id"])
+    assert prev_cur["baseline_status"] == "current"
+    assert prev_cur["candidates"][0]["baseline_status"] == "current"
+
+    ms.write_text("# Draft\nLine A modified independently.\n", encoding="utf-8")
+    prev_stale = tasks.preview_candidates(t["id"])
+    assert prev_stale["baseline_status"] == "stale"
+    assert prev_stale["candidates"][0]["baseline_status"] == "stale"
+    assert prev_stale["baseline_expected_sha256"] != prev_stale["baseline_observed_sha256"]
+
+
+def test_v160_action_service_execute_and_recover_serialized_by_lock(tmp_path: Path, monkeypatch) -> None:
+    ws = Workspace(tmp_path)
+    ws.create_project(id="p1", title="P1", archetype="empirical")
+    src = ws.root / "paper.md"
+    src.write_text("# Draft\n", encoding="utf-8")
+    tasks = TaskService(ws)
+    t = tasks.create("p1", operation="review")
+    t = tasks.import_result(
+        t["id"],
+        prose="Lock test bundle",
+        artifacts=[{"path": "paper.md", "sha256": file_hash(src)}],
+        input_hash=digest(t["request"]),
+    )
+    t = tasks.decide(
+        t["id"], outcome="accept", actor="lead", rationale="ok", action_hash=t["action_hash"], proof=_LOCAL_HUMAN
+    )
+    actions = ActionService(ws)
+    prep = actions.prepare_delivery("p1", task_ids=[t["id"]])
+    actions.decide(
+        prep["id"], outcome="accept", actor="user", rationale="ok", action_hash=prep["action_hash"], proof=_LOCAL_HUMAN
+    )
+
+    entered_write = threading.Event()
+    release_write = threading.Event()
+    orig_write = actions._write_delivery_atomically
+
+    def slow_write(action_id: str, target: Path, payload: bytes, expected_sha: str) -> None:
+        entered_write.set()
+        assert release_write.wait(timeout=5)
+        orig_write(action_id, target, payload, expected_sha)
+
+    monkeypatch.setattr(actions, "_write_delivery_atomically", slow_write)
+
+    exec_err: list[Exception] = []
+    rec_err: list[Exception] = []
+
+    def run_exec() -> None:
+        try:
+            actions.execute(prep["id"])
+        except Exception as exc:
+            exec_err.append(exc)
+
+    def run_recover() -> None:
+        assert entered_write.wait(timeout=5)
+        # Releasing write shortly after recover starts ensures recover waits on _action_lock
+        timer = threading.Timer(0.1, release_write.set)
+        timer.start()
+        try:
+            actions.recover(prep["id"], resolution="inspect")
+        except Exception as exc:
+            rec_err.append(exc)
+        finally:
+            timer.join(timeout=2)
+
+    t1 = threading.Thread(target=run_exec)
+    t2 = threading.Thread(target=run_recover)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert not exec_err
+    assert len(rec_err) == 1
+    assert isinstance(rec_err[0], WorkspaceError)
+    assert actions.get(prep["id"])["status"] == "completed"

@@ -401,17 +401,48 @@ export function ResearchStageStepper({
       return false;
     });
   };
+  const freshCompletedDeliveries = completedActions.filter((a) => !isCompletedDeliveryOutdated(a));
   const allCompletedDeliveriesOutdated =
-    completedActions.length > 0 && completedActions.every(isCompletedDeliveryOutdated);
+    completedActions.length > 0 && freshCompletedDeliveries.length === 0;
+  const parseTimestampMs = (value?: string): number | null => {
+    if (!value) return null;
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+  };
+  const completedWritingTasks = tasks.filter(
+    (tk) => ["draft", "revise", "review"].includes(tk.operation) && tk.status === "completed",
+  );
+  const currentWritingTasks = completedWritingTasks.filter((tk) => tk.freshness?.status !== "stale");
+  const latestCurrentWritingMs = currentWritingTasks.reduce<number | null>((acc, tk) => {
+    const ms = parseTimestampMs(tk.updated_at);
+    return ms !== null && (acc === null || ms > acc) ? ms : acc;
+  }, null);
+  const latestFreshDeliveryMs = freshCompletedDeliveries.reduce<number | null>((acc, act) => {
+    const ms = parseTimestampMs(act.updated_at || act.receipt?.verified_at || act.decided_at || act.created_at);
+    return ms !== null && (acc === null || ms > acc) ? ms : acc;
+  }, null);
+  const supersededBeforeMs =
+    latestCurrentWritingMs !== null && latestFreshDeliveryMs !== null
+      ? Math.max(latestCurrentWritingMs, latestFreshDeliveryMs)
+      : latestCurrentWritingMs ?? latestFreshDeliveryMs;
+  const hasUnsupersededStaleWritingTask = completedWritingTasks.some((tk) => {
+    if (tk.freshness?.status !== "stale") return false;
+    const tkMs = parseTimestampMs(tk.updated_at);
+    if (tkMs !== null && supersededBeforeMs !== null) {
+      return tkMs > supersededBeforeMs;
+    }
+    if (freshCompletedDeliveries.length > 0 && tkMs === null) {
+      return false;
+    }
+    if (currentWritingTasks.some((cur) => cur.operation === tk.operation)) {
+      return false;
+    }
+    return true;
+  });
   const manuscriptNeedsAttention =
     authorityStale ||
     manuscriptArtifactStale ||
-    tasks.some(
-      (tk) =>
-        ["draft", "revise", "review"].includes(tk.operation) &&
-        tk.status === "completed" &&
-        tk.freshness?.status === "stale",
-    ) ||
+    hasUnsupersededStaleWritingTask ||
     allCompletedDeliveriesOutdated;
   const stage4NeedsAttention = authorityStale || manuscriptNeedsAttention;
 

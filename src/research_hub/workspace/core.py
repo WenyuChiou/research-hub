@@ -133,7 +133,15 @@ def atomic_json(path: Path, value, *, replace: bool = True) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         if replace:
-            os.replace(temporary, path)
+            for attempt in range(5):
+                try:
+                    os.replace(temporary, path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    import time
+                    time.sleep(0.02 * (attempt + 1))
         else:
             os.link(temporary, path)
     finally:
@@ -324,6 +332,65 @@ def _inspect_paper_dir(root_path: Path, rel_dir: str) -> dict | None:
     return {"relative_path": rel_dir, "path": str(candidate), "files": files}
 
 
+def _read_project_json_dict(root_path: Path, project_id: str) -> dict | None:
+    try:
+        pj_path = safe_path(root_path, f".research/projects/{project_id}/project.json")
+    except WorkspaceError:
+        return None
+    if not pj_path.is_file():
+        return None
+    try:
+        data = json.loads(pj_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _project_json_paper_scope(root_path: Path, project_id: str) -> str | None:
+    data = _read_project_json_dict(root_path, project_id)
+    if not isinstance(data, dict):
+        return None
+    raw_scope = data.get("paper_dir_scope")
+    if isinstance(raw_scope, str):
+        norm = raw_scope.strip().lower()
+        if norm in SUPPORTED_PAPER_DIR_SCOPES:
+            return norm
+    return None
+
+
+def _sync_project_json_paper_scope(root_path: Path, project_id: str, paper_dir_scope: str | None) -> None:
+    try:
+        pj_path = safe_path(root_path, f".research/projects/{project_id}/project.json")
+    except WorkspaceError:
+        return
+    if not pj_path.is_file():
+        return
+    try:
+        data = json.loads(pj_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return
+    if not isinstance(data, dict):
+        return
+    if paper_dir_scope is None:
+        data.pop("paper_dir_scope", None)
+    else:
+        data["paper_dir_scope"] = paper_dir_scope
+    atomic_json(pj_path, data)
+
+
+def _count_filesystem_projects(root_path: Path) -> int:
+    try:
+        projects_parent = safe_path(root_path, ".research/projects")
+    except WorkspaceError:
+        return 2
+    if not projects_parent.is_dir():
+        return 0
+    try:
+        return sum(1 for entry in projects_parent.iterdir() if entry.is_dir())
+    except OSError:
+        return 2
+
+
 def resolve_project_paper_authority(
     root: Path,
     project_id: str | None = None,
@@ -335,8 +402,12 @@ def resolve_project_paper_authority(
     root_path = Path(root).resolve()
     configured_scope = project_meta.get("paper_dir_scope") if isinstance(project_meta, dict) else None
     if configured_scope is not None:
-        if configured_scope not in SUPPORTED_PAPER_DIR_SCOPES:
+        if not isinstance(configured_scope, str) or configured_scope.strip().lower() not in SUPPORTED_PAPER_DIR_SCOPES:
             raise WorkspaceError("Unsupported paper_dir_scope; use 'project', 'root', or 'none'", "invalid_request")
+        configured_scope = configured_scope.strip().lower()
+    elif project_id:
+        configured_scope = _project_json_paper_scope(root_path, project_id)
+    if configured_scope is not None:
         if configured_scope == "none":
             return {
                 "status": "absent",
@@ -395,8 +466,9 @@ def resolve_project_paper_authority(
         }
     if project_info:
         return {"status": "active", "scope": "project", "configured_scope": None, **project_info, "warning": None}
+    effective_multi_project = bool(multi_project) or (_count_filesystem_projects(root_path) > 1)
     if root_info:
-        if not multi_project:
+        if not effective_multi_project:
             return {"status": "active", "scope": "root", "configured_scope": None, **root_info, "warning": None}
         return {
             "status": "absent",
@@ -512,8 +584,11 @@ class Workspace:
         project = {"id": id, "title": title.strip(), "archetype": archetype, "goal": goal, "created_at": now()}
         if contribution_type is not None:
             project["contribution_type"] = contribution_type
-        if paper_dir_scope is not None:
-            project["paper_dir_scope"] = paper_dir_scope
+        effective_scope = paper_dir_scope
+        if effective_scope is None:
+            effective_scope = _project_json_paper_scope(self.root, id)
+        if effective_scope is not None:
+            project["paper_dir_scope"] = effective_scope
         with self.db(write=True) as db:
             if db.execute("SELECT 1 FROM projects WHERE id=?", (id,)).fetchone():
                 raise WorkspaceError("Project already exists; existing data was preserved", "conflict")
@@ -525,6 +600,8 @@ class Workspace:
             else:
                 initialize_workflow(self.root, workflow_id=f"workspace-{id}", state_path=workflow_path)
             db.execute("INSERT INTO projects VALUES (?,?)", (id, encoded(project)))
+        if paper_dir_scope is not None:
+            _sync_project_json_paper_scope(self.root, id, paper_dir_scope)
         return project
 
     def configure_project(self, project_id: str, *, paper_dir_scope: str | None = None) -> dict:
@@ -541,6 +618,7 @@ class Workspace:
                 project["paper_dir_scope"] = paper_dir_scope
             project["updated_at"] = now()
             db.execute("UPDATE projects SET body=? WHERE id=?", (encoded(project), project_id))
+        _sync_project_json_paper_scope(self.root, project_id, paper_dir_scope)
         return project
 
     def project(self, project_id: str) -> dict:

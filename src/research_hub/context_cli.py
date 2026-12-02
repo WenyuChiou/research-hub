@@ -640,7 +640,8 @@ def context_audit(args, cfg) -> int:
 
     paper_dir: Path | None = None
     if project_id is not None:
-        paper_dir_scope: str | None = None
+        proj_json_scope: str | None = None
+        sqlite_scope: str | None = None
         project_json_path = research_dir / "project.json"
         if _is_linked_or_escaped(project_json_path, root):
             print("  [WARN] project.json must not be a symlink or escape workspace")
@@ -655,7 +656,7 @@ def context_audit(args, cfg) -> int:
             if isinstance(proj_meta, dict) and proj_meta.get("paper_dir_scope") is not None:
                 raw_scope = proj_meta.get("paper_dir_scope")
                 if isinstance(raw_scope, str) and raw_scope.strip().lower() in {"project", "root", "none"}:
-                    paper_dir_scope = raw_scope.strip().lower()
+                    proj_json_scope = raw_scope.strip().lower()
                 else:
                     print(f"  [WARN] project.json has invalid paper_dir_scope: {raw_scope!r}")
                     issues += 1
@@ -672,67 +673,64 @@ def context_audit(args, cfg) -> int:
                     ).fetchone()
                     if has_table:
                         sqlite_project_count = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
-                        if paper_dir_scope is None:
-                            row = conn.execute("SELECT body FROM projects WHERE id=?", (project_id,)).fetchone()
-                            if row and isinstance(row[0], str):
-                                sqlite_meta = json.loads(row[0])
-                                raw_scope = sqlite_meta.get("paper_dir_scope") if isinstance(sqlite_meta, dict) else None
-                                if isinstance(raw_scope, str) and raw_scope.strip().lower() in {"project", "root", "none"}:
-                                    paper_dir_scope = raw_scope.strip().lower()
+                        row = conn.execute("SELECT body FROM projects WHERE id=?", (project_id,)).fetchone()
+                        if row and isinstance(row[0], str):
+                            sqlite_meta = json.loads(row[0])
+                            raw_scope = sqlite_meta.get("paper_dir_scope") if isinstance(sqlite_meta, dict) else None
+                            if isinstance(raw_scope, str) and raw_scope.strip().lower() in {"project", "root", "none"}:
+                                sqlite_scope = raw_scope.strip().lower()
             except (OSError, sqlite3.Error, ValueError, TypeError):
                 pass
 
+        # Explicit SQLite paper_dir_scope takes precedence over project.json fallback.
+        effective_scope = sqlite_scope if sqlite_scope is not None else proj_json_scope
         proj_paper = research_dir / ".paper"
         root_paper = root / ".paper"
-        if paper_dir_scope == "none":
+        proj_linked = _is_linked_or_escaped(proj_paper, root) or _is_linked_or_escaped(
+            proj_paper / "claims.yml", root
+        ) or _is_linked_or_escaped(proj_paper / "figures.yml", root)
+        root_linked = _is_linked_or_escaped(root_paper, root) or _is_linked_or_escaped(
+            root_paper / "claims.yml", root
+        ) or _is_linked_or_escaped(root_paper / "figures.yml", root)
+        if effective_scope == "none":
             paper_dir = None
             print("  [INFO] .paper/ authority: none present (SQLite/workspace-only coverage)")
-        elif paper_dir_scope == "project":
+        elif (effective_scope == "project" and proj_linked) or (effective_scope is None and proj_linked):
             paper_dir = proj_paper
-        elif paper_dir_scope == "root":
+        elif (effective_scope == "root" and root_linked) or (
+            effective_scope is None and root_linked and sqlite_project_count <= 1
+        ):
             paper_dir = root_paper
-            print("  [INFO] .paper/ authority resolved to workspace root (.paper/)")
         else:
-            proj_linked = _is_linked_or_escaped(proj_paper, root)
-            root_linked = _is_linked_or_escaped(root_paper, root)
-            proj_has = (not proj_linked) and (
-                (proj_paper / "claims.yml").exists()
-                or (proj_paper / "figures.yml").exists()
-                or _is_linked_or_escaped(proj_paper / "claims.yml", root)
-                or _is_linked_or_escaped(proj_paper / "figures.yml", root)
-            )
-            root_has = (not root_linked) and (
-                (root_paper / "claims.yml").exists()
-                or (root_paper / "figures.yml").exists()
-                or _is_linked_or_escaped(root_paper / "claims.yml", root)
-                or _is_linked_or_escaped(root_paper / "figures.yml", root)
-            )
-            projects_parent = root / ".research" / "projects"
-            project_count = 0
-            if projects_parent.is_dir() and not _is_linked_or_escaped(projects_parent, root):
-                try:
-                    project_count = sum(1 for p in projects_parent.iterdir() if p.is_dir())
-                except OSError:
-                    project_count = 2
-            project_count = max(project_count, sqlite_project_count)
-            if proj_linked:
-                paper_dir = proj_paper
-            elif proj_has and root_has:
-                print(
-                    f"  [WARN] ambiguous .paper/ authority: both .paper/ and .research/projects/{project_id}/.paper/ exist; designate one authority"
+            from research_hub.workspace.core import WorkspaceError, resolve_project_paper_authority
+
+            meta_arg = {"paper_dir_scope": effective_scope} if effective_scope is not None else None
+            try:
+                authority = resolve_project_paper_authority(
+                    root,
+                    project_id,
+                    project_meta=meta_arg,
+                    multi_project=sqlite_project_count > 1,
                 )
-                issues += 1
-                paper_dir = proj_paper
-            elif proj_has:
-                paper_dir = proj_paper
-            elif root_has and project_count <= 1:
-                paper_dir = root_paper
-                print("  [INFO] .paper/ authority resolved to workspace root (.paper/)")
-            elif root_linked and project_count <= 1:
-                paper_dir = root_paper
+            except WorkspaceError:
+                paper_dir = proj_paper if proj_linked or effective_scope == "project" else root_paper
             else:
-                paper_dir = None
-                print("  [INFO] .paper/ authority: none present (SQLite/workspace-only coverage)")
+                status = authority.get("status")
+                scope = authority.get("scope")
+                if status == "ambiguous":
+                    print(
+                        f"  [WARN] ambiguous .paper/ authority: both .paper/ and .research/projects/{project_id}/.paper/ exist; designate one authority"
+                    )
+                    issues += 1
+                    paper_dir = proj_paper
+                elif scope == "root":
+                    paper_dir = root_paper
+                    print("  [INFO] .paper/ authority resolved to workspace root (.paper/)")
+                elif scope == "project":
+                    paper_dir = proj_paper
+                else:
+                    paper_dir = None
+                    print("  [INFO] .paper/ authority: none present (SQLite/workspace-only coverage)")
     else:
         paper_dir = root / ".paper"
 

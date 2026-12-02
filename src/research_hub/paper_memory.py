@@ -932,6 +932,34 @@ def _section_number_in_document(sec_num: str, doc_text: str) -> bool:
         return True
     if re.search(rf"\\label\{{(?:sec:|section:)?{esc}\}}", doc_text, re.IGNORECASE):
         return True
+    # Also resolve auto-numbered LaTeX \section / \subsection / \subsubsection headings.
+    sec_idx = sub_idx = subsub_idx = 0
+    for raw_line in doc_text.splitlines():
+        line = re.sub(r"(?<!\\)%.*$", "", raw_line).strip()
+        if not line:
+            continue
+        for cmd in re.finditer(r"\\((?:sub){0,2})section(?!\*)\s*\{", line):
+            depth = len(cmd.group(1)) // 3
+            if depth == 0:
+                sec_idx += 1
+                sub_idx = 0
+                subsub_idx = 0
+                num_str = str(sec_idx)
+            elif depth == 1:
+                if sec_idx == 0:
+                    sec_idx = 1
+                sub_idx += 1
+                subsub_idx = 0
+                num_str = f"{sec_idx}.{sub_idx}"
+            else:
+                if sec_idx == 0:
+                    sec_idx = 1
+                if sub_idx == 0:
+                    sub_idx = 1
+                subsub_idx += 1
+                num_str = f"{sec_idx}.{sub_idx}.{subsub_idx}"
+            if num_str == sec_num:
+                return True
     return False
 
 
@@ -967,7 +995,7 @@ def _locator_present_in_document(locator: str, doc_text: str) -> bool:
     labels = _LABEL_LOCATOR_RE.findall(locator)
     if labels:
         for lbl in labels:
-            if f"\\label{{{lbl}}}" in doc_text or lbl in doc_text:
+            if re.search(rf"\\label\{{\s*{re.escape(lbl)}\s*\}}", doc_text):
                 return True
         return False
     displays = _DISPLAY_LOCATOR_RE.findall(locator)

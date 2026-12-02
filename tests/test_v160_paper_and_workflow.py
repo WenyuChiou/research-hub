@@ -603,3 +603,124 @@ def test_release_authorization_candidate_binding_and_complete_workflow(
 
     # Idempotent re-complete
     assert complete_workflow(state_path)["status"] == "completed"
+
+
+def test_release_authorization_blocks_candidate_tampering_at_decide_and_complete(tmp_path: Path) -> None:
+    from research_hub.workflow_runtime import complete_workflow
+
+    ws = tmp_path / "tamper_ws"
+    (ws / "drafts").mkdir(parents=True)
+    baseline = ws / "drafts" / "baseline.md"
+    baseline.write_text("# Baseline\n", encoding="utf-8")
+    manuscript = ws / "drafts" / "release_candidate.md"
+    manuscript.write_text("# Original Draft\n\nVerified claim.\n", encoding="utf-8")
+
+    state_path = Path(initialize_workflow(ws, workflow_id="wf-tamper")["state_path"])
+    doc = load_state(state_path)
+    doc["current_stage"] = "release"
+    doc["artifacts"] = [
+        {
+            "path": "drafts/baseline.md",
+            "stage": "write",
+            "sha256": _sha256_bytes(baseline.read_bytes()),
+            "created_at": "2026-12-01T00:00:00Z",
+        }
+    ]
+    _atomic_write_yaml(state_path, doc)
+
+    prep_decide = prepare_gated_action(
+        state_path,
+        {
+            "action_id": "rel-tamper-1",
+            "tool": "release_packager",
+            "mode": "write",
+            "scope": ["drafts/release_candidate.md"],
+            "input_hashes": ["b" * 64],
+            "parameters_hash": "0" * 64,
+            "validation_contract": "release candidate verified",
+            "candidate_files": ["drafts/release_candidate.md"],
+        },
+        gate="release_authorization",
+    )
+    assert "candidate_manifest_json" in prep_decide["state"]["pending_action"]["resource_bounds"]
+
+    # Mutate candidate file between prepare and accept -> accept must reject
+    manuscript.write_text("# Tampered Draft\n\nSilent edit.\n", encoding="utf-8")
+    with pytest.raises(WorkflowContractError, match="changed on disk since preparation"):
+        decide_workflow(
+            state_path,
+            outcome="accept",
+            actor="human:lead",
+            rationale="Attempt accept on modified file",
+            action_hash=prep_decide["action_hash"],
+            _local_confirmation=_LOCAL_TTY_CONFIRMATION,
+        )
+
+    # Fresh workflow state -> prepare -> accept -> mutate on disk before complete -> complete must reject
+    ws2 = tmp_path / "tamper_ws2"
+    (ws2 / "drafts").mkdir(parents=True)
+    baseline2 = ws2 / "drafts" / "baseline.md"
+    baseline2.write_text("# Baseline 2\n", encoding="utf-8")
+    manuscript2 = ws2 / "drafts" / "release_candidate.md"
+    manuscript2.write_text("# Clean Draft\n\nVerified claim.\n", encoding="utf-8")
+    state_path2 = Path(initialize_workflow(ws2, workflow_id="wf-tamper-2")["state_path"])
+    doc2 = load_state(state_path2)
+    doc2["current_stage"] = "release"
+    doc2["artifacts"] = [
+        {
+            "path": "drafts/baseline.md",
+            "stage": "write",
+            "sha256": _sha256_bytes(baseline2.read_bytes()),
+            "created_at": "2026-12-01T00:00:00Z",
+        }
+    ]
+    _atomic_write_yaml(state_path2, doc2)
+
+    prep_comp = prepare_gated_action(
+        state_path2,
+        {
+            "action_id": "rel-tamper-2",
+            "tool": "release_packager",
+            "mode": "write",
+            "scope": ["drafts/release_candidate.md"],
+            "input_hashes": ["c" * 64],
+            "parameters_hash": "0" * 64,
+            "validation_contract": "release candidate verified",
+            "candidate_files": ["drafts/release_candidate.md"],
+        },
+        gate="release_authorization",
+    )
+    decide_workflow(
+        state_path2,
+        outcome="accept",
+        actor="human:lead",
+        rationale="Accepted before post-decision tampering",
+        action_hash=prep_comp["action_hash"],
+        _local_confirmation=_LOCAL_TTY_CONFIRMATION,
+    )
+    manuscript2.write_text("# Post-Decision Tamper\n\nBypass attempt.\n", encoding="utf-8")
+    with pytest.raises(WorkflowContractError, match="changed on disk since preparation"):
+        complete_workflow(state_path2)
+
+
+def test_paper_memory_latex_label_not_masked_by_ref_and_sequential_sections() -> None:
+    from research_hub.paper_memory import _locator_present_in_document
+
+    latex_doc = (
+        "% \\section{Commented Out}\n"
+        "\\section{Introduction}\n"
+        "See Section~\\ref{sec:deleted} and \\section*{Acknowledgments}.\n"
+        "\\section{Methods}\\label{sec:methods}\n"
+        "\\subsection{Study Area}\n"
+        "\\subsubsection{Gauges}\n"
+    )
+    # \\ref{sec:deleted} without \\label{sec:deleted} must NOT be treated as present
+    assert _locator_present_in_document("\\label{sec:methods}", latex_doc) is True
+    assert _locator_present_in_document("\\label{sec:deleted}", latex_doc) is False
+
+    # Sequential LaTeX section numbering ignores % comments and \\section*
+    assert _locator_present_in_document("Section 1", latex_doc) is True
+    assert _locator_present_in_document("Section 2", latex_doc) is True
+    assert _locator_present_in_document("Section 2.1", latex_doc) is True
+    assert _locator_present_in_document("Section 2.1.1", latex_doc) is True
+    assert _locator_present_in_document("Section 3", latex_doc) is False
