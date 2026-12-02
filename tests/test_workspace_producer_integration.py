@@ -45,6 +45,11 @@ def test_ci_verifies_the_same_immutable_producer():
     assert f"ref: {PIN['commit']}" in workflow
     assert "test_workspace_producer_integration.py" in workflow
     assert "RESEARCH_HUB_TEST_WRITING_ADAPTER" in workflow
+    for name in ("docs/workspace-guide.md", "docs/workspace-guide.zh-TW.md"):
+        guide = (ROOT / name).read_text(encoding="utf-8")
+        assert "manuscript rebind" in guide
+        assert "manuscript envelope" in guide
+        assert "manuscript verify-numbers" in guide
 
 
 def test_pinned_bundle_closure_audits_and_offline_handoff(tmp_path, monkeypatch):

@@ -116,6 +116,18 @@ class WorkspaceService:
                 return replay_profile(self.workspace, project_id, **values)
             if operation == "show":
                 return self.workspace.snapshot(project_id)
+            if operation == "paper-authority":
+                from .core import resolve_project_paper_authority
+                if "scope" in values and "paper_dir_scope" not in values:
+                    values["paper_dir_scope"] = values.pop("scope")
+                project = self.workspace.configure_project(project_id, **values)
+                authority = resolve_project_paper_authority(
+                    self.workspace.root,
+                    project_id,
+                    project_meta=project,
+                    multi_project=len(self.workspace.list_projects()) > 1,
+                )
+                return {"ok": True, "project": project, "paper_authority": authority}
             if operation == "decision-preview":
                 from .core import build_decision_preview
                 return {"ok": True, "preview": build_decision_preview(self.workspace, project_id)}
@@ -181,6 +193,8 @@ class WorkspaceService:
             task_id = values.pop("task_id")
             if operation == "show":
                 return {"ok": True, "task": self.tasks.get(task_id)}
+            if operation == "preview":
+                return self.tasks.preview_candidates(task_id)
             if operation == "handoff":
                 return self.tasks.handoff(task_id)
             if operation == "run":
@@ -199,8 +213,14 @@ class WorkspaceService:
             if operation == "bind":
                 path = WritingAdapter().bind(self.workspace, project_id)
                 return {"ok": True, "path": str(path), "state": json.loads(path.read_text(encoding="utf-8"))}
+            if operation == "rebind":
+                return WritingAdapter().rebind(self.workspace, project_id)
             if operation == "audit":
                 return WritingAdapter().audit(self.workspace, project_id, **values)
+            if operation == "envelope":
+                return WritingAdapter().build_envelope(self.workspace, project_id, **values)
+            if operation == "verify-numbers":
+                return WritingAdapter().verify_numbers(self.workspace, project_id, **values)
             if operation == "state":
                 return {"ok": True, "state": self.workspace.snapshot(project_id)["manuscript"]}
             if operation == "impact":
@@ -213,16 +233,18 @@ class WorkspaceService:
                     values["include_restricted_sources"], bool
                 ):
                     raise WorkspaceError("include_restricted_sources must be a boolean", "invalid_request")
-                return {"ok": True, "action": actions.prepare_delivery(**values)}
+                return {"ok": True, "action": actions.redact_action_for_read(actions.prepare_delivery(**values))}
             action_id = values.pop("action_id")
             if operation == "show":
-                return {"ok": True, "action": actions.get(action_id)}
+                return {"ok": True, "action": actions.redact_action_for_read(actions.get(action_id))}
             if operation == "decide":
-                return {"ok": True, "action": actions.decide(action_id, proof=proof, **values)}
+                return {"ok": True, "action": actions.redact_action_for_read(actions.decide(action_id, proof=proof, **values))}
             if operation == "execute":
-                return {"ok": True, "action": actions.execute(action_id)}
+                return {"ok": True, "action": actions.redact_action_for_read(actions.execute(action_id))}
             if operation == "reconcile":
-                return {"ok": True, "action": actions.reconcile(action_id)}
+                return {"ok": True, "action": actions.redact_action_for_read(actions.reconcile(action_id))}
+            if operation == "recover":
+                return {"ok": True, "action": actions.redact_action_for_read(actions.recover(action_id, **values))}
         raise WorkspaceError("Unknown workspace operation", "not_found")
 
 

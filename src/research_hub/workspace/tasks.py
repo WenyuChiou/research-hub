@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import re
 import threading
 import uuid
+import zipfile
 from copy import deepcopy
+from pathlib import Path
+from xml.etree import ElementTree as ET
 
-from .core import WorkspaceError, atomic_json, digest, encoded, file_hash, now, safe_path
+from .core import (
+    WorkspaceError,
+    atomic_json,
+    digest,
+    encoded,
+    file_hash,
+    now,
+    resolve_project_paper_authority,
+    safe_path,
+)
 
 
 OPERATIONS = {"paper-abstract-draft", "frame", "outline", "draft", "review", "revise", "rebuttal", "synthesize", "audit"}
@@ -26,6 +40,131 @@ def _task_requires_writing_adapter(task: dict) -> bool:
     operation = task.get("operation")
     skill = task.get("request", {}).get("skill")
     return operation == "audit" or skill in _WRITING_SKILLS
+
+
+def _collect_writing_state_digests(workspace, project_id: str) -> dict:
+    """Collect active .paper/, design_brief.md, and run receipt digests when present."""
+    digests: dict = {}
+    project = workspace.project(project_id)
+    authority = resolve_project_paper_authority(
+        workspace.root,
+        project_id,
+        project_meta=project,
+        multi_project=len(workspace.list_projects()) > 1,
+    )
+    if authority["status"] == "active" and authority.get("files"):
+        digests["paper"] = {"scope": authority["scope"], "files": authority["files"]}
+    elif authority["status"] == "ambiguous":
+        digests["paper"] = {"status": "ambiguous"}
+    proj_dir = workspace.project_dir(project_id)
+    brief_path = safe_path(workspace.root, proj_dir / "design_brief.md")
+    if brief_path.is_file():
+        digests["design_brief_sha256"] = file_hash(brief_path)
+    runs_dir = safe_path(workspace.root, proj_dir / "runs")
+    if runs_dir.is_dir():
+        run_files = {
+            child.name: file_hash(safe_path(workspace.root, child))
+            for child in sorted(runs_dir.iterdir(), key=lambda p: p.name)
+            if child.is_file() and child.suffix.lower() == ".json"
+        }
+        if run_files:
+            digests["run_receipts_sha256"] = digest(run_files)
+    return digests
+
+
+_W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_MAX_PREVIEW_TEXT_BYTES = 2_000_000
+_MAX_DOCX_XML_BYTES = 10_000_000
+
+
+def _extract_docx_structure(path: Path) -> dict:
+    """Safely extract plain-text structure and revision/comment indicators from a .docx file."""
+    with zipfile.ZipFile(path, "r") as zf:
+        names = set(zf.namelist())
+        if "word/document.xml" not in names:
+            raise WorkspaceError("DOCX archive lacks word/document.xml", "invalid_output")
+        info = zf.getinfo("word/document.xml")
+        if info.file_size > _MAX_DOCX_XML_BYTES:
+            raise WorkspaceError("DOCX document.xml exceeds safe preview size limit", "context_limit")
+        with zf.open(info, "r") as stream:
+            raw_xml = stream.read(_MAX_DOCX_XML_BYTES + 1)
+        if len(raw_xml) > _MAX_DOCX_XML_BYTES:
+            raise WorkspaceError("DOCX document.xml exceeds safe preview size limit", "context_limit")
+        if b"<!DOCTYPE" in raw_xml[:4096] or b"<!ENTITY" in raw_xml[:4096]:
+            raise WorkspaceError("Unsafe XML declaration in DOCX", "unsafe_path")
+        root = ET.fromstring(raw_xml)
+
+        has_comments = "word/comments.xml" in names
+        has_tracked_changes = False
+        if "word/settings.xml" in names:
+            s_info = zf.getinfo("word/settings.xml")
+            if s_info.file_size <= 512_000:
+                with zf.open(s_info, "r") as s_stream:
+                    s_bytes = s_stream.read(512_001)
+                if len(s_bytes) <= 512_000 and b"<!DOCTYPE" not in s_bytes[:2048] and b"<!ENTITY" not in s_bytes[:2048]:
+                    try:
+                        s_root = ET.fromstring(s_bytes)
+                        if s_root.find(f".//{_W_NS}trackRevisions") is not None:
+                            has_tracked_changes = True
+                    except ET.ParseError:
+                        pass
+
+    for elem in root.iter():
+        tag = elem.tag
+        if tag in {f"{_W_NS}ins", f"{_W_NS}del", f"{_W_NS}moveFrom", f"{_W_NS}moveTo"}:
+            has_tracked_changes = True
+        elif tag in {f"{_W_NS}commentRangeStart", f"{_W_NS}commentRangeEnd", f"{_W_NS}commentReference"}:
+            has_comments = True
+
+    def _collect_text(node: ET.Element) -> str:
+        parts: list[str] = []
+        skip_tags = {f"{_W_NS}del", f"{_W_NS}moveFrom", f"{_W_NS}instrText", f"{_W_NS}delText"}
+        def _walk(el: ET.Element) -> None:
+            if el.tag in skip_tags:
+                return
+            if el.tag == f"{_W_NS}t" and el.text:
+                parts.append(el.text)
+            elif el.tag == f"{_W_NS}tab":
+                parts.append("\t")
+            elif el.tag in {f"{_W_NS}br", f"{_W_NS}cr"}:
+                parts.append("\n")
+            for child in el:
+                _walk(child)
+        _walk(node)
+        return "".join(parts).strip()
+
+    lines: list[str] = []
+    body = root.find(f"{_W_NS}body")
+    if body is not None:
+        for child in body:
+            if child.tag == f"{_W_NS}p":
+                pstyle = child.find(f"{_W_NS}pPr/{_W_NS}pStyle")
+                style_val = pstyle.attrib.get(f"{_W_NS}val", "") if pstyle is not None else ""
+                text = _collect_text(child)
+                if not text:
+                    continue
+                m = re.fullmatch(r"Heading\s*([1-6])", style_val, re.IGNORECASE)
+                if m:
+                    lines.append(f"[H{m.group(1)}] {text}")
+                elif style_val.lower() == "title":
+                    lines.append(f"[Title] {text}")
+                else:
+                    lines.append(text)
+            elif child.tag == f"{_W_NS}tbl":
+                rows = child.findall(f"{_W_NS}tr")
+                nrows = len(rows)
+                ncols = max((len(r.findall(f"{_W_NS}tc")) for r in rows), default=0)
+                lines.append(f"[Table {nrows}x{ncols}]")
+
+    return {
+        "content": "\n".join(lines),
+        "has_tracked_changes": has_tracked_changes,
+        "has_comments": has_comments,
+        "coverage_notice": (
+            "Plain-text XML structure preview only (headings, paragraphs, table dimensions, "
+            "tracked-change/comment flags). Formatting, equations, figures, and layout require inspecting the .docx file directly."
+        ),
+    }
 
 
 class TaskService:
@@ -187,11 +326,19 @@ class TaskService:
             reasons.extend(found)
 
         try:
-            # Reviewer comments judge a proposal; they are not new scientific inputs.
+            # Reviewer comments judge a proposal; include them for revise/rebuttal
+            # or whenever revision_context is present.
+            include_reviews = (
+                request.get("operation") in {"revise", "rebuttal"}
+                or bool(request.get("revision_context"))
+            )
+
             def scientific(records):
                 if request.get("operation") == "paper-abstract-draft":
                     # The selected source record is rebound by research_draft.check.
                     return []
+                if include_reviews:
+                    return list(records)
                 return [r for r in records if r["kind"] != "review"]
 
             from .native_summary import project_records
@@ -259,6 +406,38 @@ class TaskService:
                                               expected_sha256=expected_adapter,
                                               observed_sha256=observed_adapter,
                                               status=status))
+        if request.get("operation") != "paper-abstract-draft" and (
+            request.get("operation") == "audit" or request.get("skill") in _WRITING_SKILLS
+        ):
+            expected_ws = request.get("writing_state_digests")
+            try:
+                observed_ws = _collect_writing_state_digests(self.workspace, project_id)
+            except (WorkspaceError, OSError, KeyError, TypeError, ValueError) as exc:
+                ref = f"project:{project_id}:writing-state"
+                references.append(self._reference("writing-state", ref, status="unknown"))
+                reasons.append({
+                    "code": "source-unavailable",
+                    "message": "Writing state (.paper/, design_brief.md, or runs) could not be checked",
+                    "ref": ref,
+                    "detail": type(exc).__name__,
+                })
+            else:
+                if expected_ws is not None or observed_ws:
+                    baseline_ws = expected_ws if expected_ws is not None else {}
+                    ws_status = "current" if observed_ws == baseline_ws else "stale"
+                    ref = f"project:{project_id}:writing-state"
+                    references.append(self._reference(
+                        "writing-state", ref,
+                        expected_sha256=digest(baseline_ws),
+                        observed_sha256=digest(observed_ws),
+                        status=ws_status,
+                    ))
+                    if ws_status == "stale":
+                        reasons.append({
+                            "code": "writing-state-changed",
+                            "message": "Active .paper/, design_brief.md, or run receipt state changed; prepare a new task",
+                            "ref": ref,
+                        })
         if request.get("operation") == "paper-abstract-draft":
             from .research_draft import check
             ref = "research-draft:selected-source-and-bundle"
@@ -543,6 +722,10 @@ class TaskService:
             adapter = WritingAdapter()
             state = adapter.bind(self.workspace, project_id)
             request.update(adapter_sha256=adapter.sha256, manuscript_state_path=state.relative_to(self.workspace.root).as_posix(), manuscript_state_sha256=file_hash(state), manuscript_state=json.loads(state.read_text(encoding="utf-8")))
+        if operation != "paper-abstract-draft" and (operation == "audit" or task_skill in _WRITING_SKILLS):
+            ws_digests = _collect_writing_state_digests(self.workspace, project_id)
+            if ws_digests:
+                request["writing_state_digests"] = ws_digests
         task = {"id": task_id, "project_id": project_id, "operation": operation, "mode": mode,
                 "status": "ready" if mode == "connected" else "awaiting_agent", "request": request,
                 "action_hash": digest(request), "result": None, "attempts": [], "updated_at": now()}
@@ -885,3 +1068,129 @@ class TaskService:
                     current["error"] = str(exc)
                 self._save(db, current)
             raise
+
+    def _read_preview_payload(self, rel_path: str) -> dict:
+        resolved = safe_path(self.workspace.root, rel_path, exists=True)
+        if resolved.suffix.lower() == ".docx":
+            docx_info = _extract_docx_structure(resolved)
+            return {"kind": "docx_structure", **docx_info}
+        with resolved.open("rb") as stream:
+            raw = stream.read(_MAX_PREVIEW_TEXT_BYTES + 1)
+        truncated = len(raw) > _MAX_PREVIEW_TEXT_BYTES
+        sample = raw[:_MAX_PREVIEW_TEXT_BYTES]
+        try:
+            text = sample.decode("utf-8")
+        except UnicodeDecodeError:
+            return {"kind": "binary", "content": None, "coverage_notice": "Binary or non-UTF-8 file cannot be previewed as text."}
+        result = {"kind": "text", "content": text}
+        if truncated:
+            result["truncated"] = True
+            result["coverage_notice"] = f"Preview truncated at {_MAX_PREVIEW_TEXT_BYTES} bytes."
+        return result
+
+    def preview_candidates(self, task_id: str) -> dict:
+        task = self.get(task_id)
+        op = task.get("operation")
+        result = task.get("result")
+        if not isinstance(result, dict):
+            return {
+                "ok": True,
+                "task_id": task_id,
+                "action_hash": task.get("action_hash"),
+                "prose": None,
+                "candidates": [],
+            }
+
+        request = task.get("request") if isinstance(task.get("request"), dict) else {}
+        req_artifacts = [a for a in (request.get("artifacts") or []) if isinstance(a, dict) and isinstance(a.get("path"), str)]
+        role_order = ("reviewer_response", "main_manuscript", "supplement") if op == "rebuttal" else ("main_manuscript", "supplement", "reviewer_response")
+        baseline_path: str | None = None
+        for preferred_role in role_order:
+            match = next((a["path"] for a in req_artifacts if a.get("role") == preferred_role), None)
+            if match:
+                baseline_path = match
+                break
+        if baseline_path is None and op != "paper-abstract-draft":
+            if len(req_artifacts) == 1:
+                baseline_path = req_artifacts[0]["path"]
+            else:
+                rev_arts = ((request.get("revision_context") or {}).get("artifacts") or [])
+                first_rev = next((a.get("path") for a in rev_arts if isinstance(a, dict) and isinstance(a.get("path"), str)), None)
+                baseline_path = first_rev
+
+        baseline_lines: list[str] | None = None
+        if baseline_path is not None:
+            try:
+                base_payload = self._read_preview_payload(baseline_path)
+                if isinstance(base_payload.get("content"), str):
+                    baseline_lines = base_payload["content"].splitlines()
+            except (WorkspaceError, OSError, zipfile.BadZipFile, ET.ParseError):
+                baseline_lines = None
+
+        candidates: list[dict] = []
+        for item in result.get("artifacts") or []:
+            if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+                continue
+            cand_path = item["path"]
+            if op == "paper-abstract-draft" and cand_path.rsplit("/", 1)[-1] == "selected-source.txt":
+                continue
+            expected_sha = item.get("sha256", "")
+            is_docx = cand_path.lower().endswith(".docx")
+            try:
+                resolved = safe_path(self.workspace.root, cand_path, exists=True)
+            except WorkspaceError as exc:
+                status = "missing" if exc.code == "missing_file" else "hash_mismatch"
+                candidates.append({
+                    "path": cand_path,
+                    "sha256": expected_sha,
+                    "status": status,
+                    "kind": "docx_structure" if is_docx else "text",
+                    "content": None,
+                    "baseline_path": baseline_path,
+                    "unified_diff": None,
+                })
+                continue
+            observed_sha = file_hash(resolved)
+            status = "verified" if observed_sha == expected_sha else "hash_mismatch"
+            try:
+                payload = self._read_preview_payload(cand_path)
+            except (WorkspaceError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
+                payload = {
+                    "kind": "docx_structure" if is_docx else "text",
+                    "content": None,
+                    "coverage_notice": str(exc),
+                }
+            content = payload.get("content")
+            unified_diff: str | None = None
+            if baseline_lines is not None and isinstance(content, str):
+                unified_diff = "\n".join(
+                    difflib.unified_diff(
+                        baseline_lines,
+                        content.splitlines(),
+                        fromfile=baseline_path or "baseline",
+                        tofile=cand_path,
+                        lineterm="",
+                    )
+                )
+            entry = {
+                "path": cand_path,
+                "sha256": expected_sha,
+                "observed_sha256": observed_sha,
+                "status": status,
+                "kind": payload.get("kind", "text"),
+                "content": content,
+                "baseline_path": baseline_path,
+                "unified_diff": unified_diff,
+            }
+            for extra_key in ("has_tracked_changes", "has_comments", "coverage_notice", "truncated"):
+                if extra_key in payload:
+                    entry[extra_key] = payload[extra_key]
+            candidates.append(entry)
+
+        return {
+            "ok": True,
+            "task_id": task_id,
+            "action_hash": task.get("action_hash"),
+            "prose": result.get("prose"),
+            "candidates": candidates,
+        }
