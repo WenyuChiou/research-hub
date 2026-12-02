@@ -98,3 +98,41 @@ def test_shared_path_cannot_hide_a_stale_accepted_candidate(prepared):
     task = tasks.decide(task["id"], outcome="accept", actor="test transport", rationale="Exercise conflicting revisions", action_hash=task["action_hash"], proof=_LOCAL_HUMAN)
     with pytest.raises(WorkspaceError, match="candidate changed"):
         ActionService(ws).prepare_delivery("study", task_ids=[old["id"], task["id"]])
+
+
+def test_repropose_after_decline_preserves_rejected_row(prepared):
+    ws, action = prepared
+    actions = ActionService(ws)
+    task_id = action["packet"]["tasks"][0]["id"]
+    declined = actions.decide(
+        action["id"],
+        outcome="decline",
+        actor="fixture",
+        rationale="Rejected first bundle",
+        action_hash=action["action_hash"],
+        proof=_LOCAL_HUMAN,
+    )
+    fresh = actions.prepare_delivery("study", task_ids=[task_id])
+    assert fresh["id"] != declined["id"]
+    assert fresh["status"] == "awaiting_human"
+    assert fresh["action_hash"] == declined["action_hash"]
+    assert fresh["decisions"] == []
+    assert fresh["prior_rejected_actions"][0]["action_id"] == declined["id"]
+    assert actions.get(declined["id"])["status"] == "declined"
+
+
+def test_recover_cleans_staging_and_handles_missing_and_corrupt(prepared, monkeypatch):
+    ws, action = prepared
+    actions = ActionService(ws)
+    approve(ws, action)
+    monkeypatch.setattr(actions, "reconcile", lambda _id: (_ for _ in ()).throw(RuntimeError("crash")))
+    with pytest.raises(RuntimeError):
+        actions.execute(action["id"])
+    monkeypatch.undo()
+    target = ws.root / f".research/deliveries/{action['id']}.zip"
+    part = target.parent / f".{action['id']}.abc.part"
+    part.write_bytes(b"staging")
+    inspected = actions.recover(action["id"], resolution="inspect")
+    assert not part.exists()
+    assert inspected["status"] == "completed"
+    assert inspected["recovery_state"] == "complete_matching"

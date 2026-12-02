@@ -24,6 +24,10 @@ jobs:
       - name: Build
         run: python -m build
 
+      - name: Record local dist SHA-256 digests
+        run: |
+          python -c "import hashlib, json, os, pathlib; out = pathlib.Path(os.environ.get('RUNNER_TEMP', '/tmp')) / 'dist_sha256.json'; digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(pathlib.Path('dist').iterdir()) if p.is_file()}; assert digests, 'No files in dist/'; out.write_text(json.dumps(digests, indent=2), encoding='utf-8'); print('Local dist SHA-256:', json.dumps(digests))"
+
       - name: Check
         run: twine check dist/*
 
@@ -72,3 +76,72 @@ jobs:
         # manually via PyPI) doesn't 400 the whole CI job. CI still surfaces
         # other failures (auth, malformed dist, etc.) normally.
         run: twine upload --skip-existing dist/*
+
+      - name: Verify hosted PyPI wheel & sdist SHA-256
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import time
+          import urllib.error
+          import urllib.request
+
+          tag_version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          digests_path = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "dist_sha256.json"
+          local_digests = json.loads(digests_path.read_text(encoding="utf-8"))
+          assert local_digests, "No local dist digests recorded"
+
+          api_url = f"https://pypi.org/pypi/research-hub-pipeline/{tag_version}/json"
+          release_data = None
+          last_error = None
+          for attempt in range(1, 7):
+              try:
+                  with urllib.request.urlopen(api_url, timeout=30) as resp:
+                      release_data = json.loads(resp.read().decode("utf-8"))
+                  urls_by_name = {
+                      entry["filename"]: entry
+                      for entry in release_data.get("urls", [])
+                      if isinstance(entry, dict) and entry.get("filename")
+                  }
+                  if all(name in urls_by_name for name in local_digests):
+                      break
+                  last_error = f"Missing files in PyPI JSON: {sorted(set(local_digests) - set(urls_by_name))}"
+              except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                  last_error = str(exc)
+              if attempt < 6:
+                  time.sleep(5 * attempt)
+          else:
+              raise SystemExit(f"Failed to verify PyPI release {tag_version} at {api_url}: {last_error}")
+
+          urls_by_name = {
+              entry["filename"]: entry
+              for entry in release_data.get("urls", [])
+              if isinstance(entry, dict) and entry.get("filename")
+          }
+          wheel_entries = []
+          for filename, expected_sha in local_digests.items():
+              entry = urls_by_name.get(filename)
+              assert entry is not None, f"{filename} missing from PyPI urls"
+              hosted_sha = (entry.get("digests") or {}).get("sha256")
+              assert hosted_sha == expected_sha, (
+                  f"SHA-256 mismatch for {filename}: PyPI JSON has {hosted_sha}, local has {expected_sha}"
+              )
+              if filename.endswith(".whl"):
+                  wheel_entries.append((filename, entry["url"], expected_sha))
+
+          assert wheel_entries, "No .whl artifact found in local dist digests"
+          for filename, wheel_url, expected_sha in wheel_entries:
+              with urllib.request.urlopen(wheel_url, timeout=60) as resp:
+                  wheel_bytes = resp.read()
+              actual_sha = hashlib.sha256(wheel_bytes).hexdigest()
+              assert actual_sha == expected_sha, (
+                  f"Downloaded wheel SHA-256 mismatch for {filename}: got {actual_sha}, expected {expected_sha}"
+              )
+              print(f"Verified hosted PyPI wheel {filename}: sha256={actual_sha}")
+
+          for filename, expected_sha in local_digests.items():
+              if not filename.endswith(".whl"):
+                  print(f"Verified hosted PyPI sdist metadata {filename}: sha256={expected_sha}")
+          PY

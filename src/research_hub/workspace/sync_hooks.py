@@ -1152,171 +1152,222 @@ class WorkspaceSyncHooks:
                 except (OSError, json.JSONDecodeError):
                     prior_receipt = {}
 
-        try:
-            _, data = integrations._read_config_dict()
-            state_file = integrations._nlm_state_file(data)
-        except Exception as exc:
-            raise WorkspaceError(f"Could not resolve NotebookLM state file: {type(exc).__name__}", "nlm_auth_missing") from exc
-
-        if not state_file.is_file() or state_file.stat().st_size == 0:
-            raise WorkspaceError(
-                "NotebookLM session not found. Click 'Sign in to NotebookLM' in Setup first.",
-                "nlm_auth_missing",
-            )
-
-        from research_hub.notebooklm.auth import ensure_session_health
-        from research_hub.notebooklm.client import NotebookLMClient, NotebookLMError
-
-        try:
-            health = ensure_session_health(state_file)
-        except Exception as exc:
-            raise WorkspaceError(
-                f"NotebookLM session expired or invalid ({type(exc).__name__}). Sign in again in Setup.",
-                "nlm_auth_expired",
-            ) from exc
-        if isinstance(health, dict) and not health.get("ok", False):
-            raise WorkspaceError(
-                "NotebookLM Google session has expired. Open Setup -> Connections & Sync to sign in again before uploading.",
-                "nlm_auth_expired",
-            )
-
-        uploaded_sources: list[dict[str, Any]] = []
-        failed_sources: list[dict[str, Any]] = []
-        skipped_duplicates = 0
-
-        client: NotebookLMClient | None = None
-        try:
-            client = NotebookLMClient(state_file, headless=True, timeout_sec=120)
-            handle = client.find_or_create_notebook(notebook_title)
-            existing_titles: set[str] = set()
-            existing_ids: set[str] = set()
             try:
-                for src in client.list_sources(handle.notebook_id):
-                    t = _clean_line(getattr(src, "title", "") or (src.get("title") if isinstance(src, dict) else ""))
-                    if t:
-                        existing_titles.add(t.casefold())
-                    sid_remote = _clean_line(getattr(src, "id", "") or getattr(src, "source_id", "") or (src.get("id") if isinstance(src, dict) else ""))
-                    if sid_remote:
-                        existing_ids.add(sid_remote)
-            except Exception:
-                existing_titles = set()
-                existing_ids = set()
+                _, data = integrations._read_config_dict()
+                state_file = integrations._nlm_state_file(data)
+            except Exception as exc:
+                raise WorkspaceError(f"Could not resolve NotebookLM state file: {type(exc).__name__}", "nlm_auth_missing") from exc
 
-            # Key prior uploaded revisions by source_id when matching the same notebook_id
-            prior_revisions: dict[str, tuple[str, str]] = {}
-            if prior_receipt.get("notebook_id") == handle.notebook_id:
-                for prev in (prior_receipt.get("uploaded_sources") or []):
-                    if isinstance(prev, dict) and isinstance(prev.get("source_id"), str):
-                        prior_revisions[prev["source_id"]] = (
-                            str(prev.get("revision_sha256") or ""),
-                            str(prev.get("nlm_source_id") or ""),
-                        )
-
-            seen_batch_titles: set[str] = set()
-            for entry in prepared_entries:
-                sid = str(entry.get("source_id") or "")
-                rev_sha = str(entry.get("revision_sha256") or "")
-                base_title = _clean_line(entry.get("title")) or f"Source {entry['index']}"
-                upload_title = base_title
-                if upload_title.casefold() in seen_batch_titles:
-                    upload_title = f"{base_title} ({entry['index']})"
-                seen_batch_titles.add(upload_title.casefold())
-
-                prev_rev, prev_nlm_id = prior_revisions.get(sid, ("", ""))
-                still_present = (
-                    (bool(prev_nlm_id) and prev_nlm_id in existing_ids)
-                    or (upload_title.casefold() in existing_titles)
-                )
-                if sid and sid in prior_revisions:
-                    if prev_rev and prev_rev == rev_sha and still_present:
-                        skipped_duplicates += 1
-                        continue
-                elif upload_title.casefold() in existing_titles:
-                    skipped_duplicates += 1
-                    continue
-
-                res = client.upload_source(handle.notebook_id, text=entry["content"], title=upload_title)
-                if getattr(res, "ok", False):
-                    existing_titles.add(upload_title.casefold())
-                    uploaded_sources.append({
-                        "source_id": sid,
-                        "revision_sha256": rev_sha,
-                        "title": upload_title,
-                        "nlm_source_id": getattr(res, "source_id", "") or "",
-                        "doi": entry.get("doi", ""),
-                    })
-                else:
-                    failed_sources.append({
-                        "source_id": sid,
-                        "title": upload_title,
-                        "error": _clean_line(getattr(res, "error", "")) or "NotebookLM upload failed",
-                    })
-        except WorkspaceError:
-            raise
-        except NotebookLMError as exc:
-            low = str(exc).lower()
-            if "expired" in low or "auth" in low or "sign-in" in low or "login" in low:
+            if not state_file.is_file() or state_file.stat().st_size == 0:
                 raise WorkspaceError(
-                    "NotebookLM Google session has expired or is invalid. Open Setup -> Connections & Sync to sign in again.",
+                    "NotebookLM session not found. Click 'Sign in to NotebookLM' in Setup first.",
+                    "nlm_auth_missing",
+                )
+
+            from research_hub.notebooklm.auth import ensure_session_health
+            from research_hub.notebooklm.client import NotebookLMClient, NotebookLMError
+
+            try:
+                health = ensure_session_health(state_file)
+            except Exception as exc:
+                raise WorkspaceError(
+                    f"NotebookLM session expired or invalid ({type(exc).__name__}). Sign in again in Setup.",
                     "nlm_auth_expired",
                 ) from exc
-            raise WorkspaceError("NotebookLM upload failed; verify notebook access and session status.", "nlm_upload_failed") from exc
-        except Exception as exc:
-            raise WorkspaceError(f"NotebookLM upload failed: {type(exc).__name__}", "nlm_upload_failed") from exc
-        finally:
-            if client is not None:
-                try:
-                    client.close()
-                except Exception:
-                    pass
+            if isinstance(health, dict) and not health.get("ok", False):
+                raise WorkspaceError(
+                    "NotebookLM Google session has expired. Open Setup -> Connections & Sync to sign in again before uploading.",
+                    "nlm_auth_expired",
+                )
 
-        uploaded_count = len(uploaded_sources)
-        failed_count = len(failed_sources)
-        status = (
-            "uploaded"
-            if failed_count == 0
-            else ("partial_failure" if uploaded_count > 0 else "failed")
-        )
-        raw_nb_url = _clean_line(getattr(handle, "url", ""))
-        safe_nb_url = (
-            raw_nb_url
-            if raw_nb_url.lower().startswith(("https://", "http://"))
-            else f"https://notebooklm.google.com/notebook/{quote(handle.notebook_id, safe='-_')}"
-            if getattr(handle, "notebook_id", "")
-            else "https://notebooklm.google.com/"
-        )
-        uploaded_ids_now = {s["source_id"] for s in uploaded_sources}
-        with self._export_lock(f"notebooklm:{project_id}", f".notebooklm-{project_id}"):
-            latest_prior: dict[str, Any] = {}
-            if receipt_path.is_file():
+            uploaded_sources: list[dict[str, Any]] = []
+            failed_sources: list[dict[str, Any]] = []
+            skipped_duplicates = 0
+            prior_notebook_id = _clean_line(prior_receipt.get("notebook_id"))
+            handle: Any = None
+
+            def _persist_nlm_receipt(
+                current_status: str, *, code: str = "", error: str = ""
+            ) -> dict[str, Any]:
+                nb_id = _clean_line(getattr(handle, "notebook_id", ""))
+                nb_name = _clean_line(getattr(handle, "name", "")) or notebook_title
+                raw_nb_url = _clean_line(getattr(handle, "url", ""))
+                safe_nb_url = (
+                    raw_nb_url
+                    if raw_nb_url.lower().startswith(("https://", "http://"))
+                    else f"https://notebooklm.google.com/notebook/{quote(nb_id, safe='-_')}"
+                    if nb_id
+                    else "https://notebooklm.google.com/"
+                )
+                uploaded_ids_now = {s["source_id"] for s in uploaded_sources if s.get("source_id")}
+                latest_prior: dict[str, Any] = {}
+                if receipt_path.is_file():
+                    try:
+                        loaded_latest = json.loads(receipt_path.read_text(encoding="utf-8"))
+                        if isinstance(loaded_latest, dict):
+                            latest_prior = loaded_latest
+                    except (OSError, json.JSONDecodeError):
+                        latest_prior = {}
+                retained_sources = list(uploaded_sources)
+                if nb_id and latest_prior.get("notebook_id") == nb_id:
+                    for prev in (latest_prior.get("uploaded_sources") or []):
+                        if isinstance(prev, dict) and prev.get("source_id") not in uploaded_ids_now:
+                            retained_sources.append(prev)
+                receipt: dict[str, Any] = {
+                    "ok": current_status == "uploaded",
+                    "status": current_status,
+                    "project_id": project_id,
+                    "notebook_id": nb_id,
+                    "notebook_name": nb_name,
+                    "notebook_url": safe_nb_url,
+                    "uploaded_count": len(uploaded_sources),
+                    "skipped_duplicates": skipped_duplicates,
+                    "failed_count": len(failed_sources),
+                    "uploaded_sources": retained_sources,
+                    "failed_sources": failed_sources,
+                    "uploaded_at": _utc_now(),
+                    "receipt_file": receipt_rel,
+                }
+                if code:
+                    receipt["code"] = code
+                if error:
+                    receipt["error"] = error
+                atomic_json(receipt_path, receipt)
+                return receipt
+
+            client: NotebookLMClient | None = None
+            try:
+                client = NotebookLMClient(state_file, headless=True, timeout_sec=120)
+                resolve_fn = getattr(client, "resolve_project_notebook", None)
+                if callable(resolve_fn):
+                    handle = resolve_fn(notebook_title, locked_notebook_id=prior_notebook_id)
+                else:
+                    handle = client.find_or_create_notebook(notebook_title)
+                _persist_nlm_receipt("in_progress")
+                existing_titles: set[str] = set()
+                existing_ids: set[str] = set()
                 try:
-                    loaded_latest = json.loads(receipt_path.read_text(encoding="utf-8"))
-                    if isinstance(loaded_latest, dict):
-                        latest_prior = loaded_latest
-                except (OSError, json.JSONDecodeError):
-                    latest_prior = {}
-            retained_sources = list(uploaded_sources)
-            if latest_prior.get("notebook_id") == handle.notebook_id:
-                for prev in (latest_prior.get("uploaded_sources") or []):
-                    if isinstance(prev, dict) and prev.get("source_id") not in uploaded_ids_now:
-                        retained_sources.append(prev)
-            receipt = {
-                "ok": True,
-                "status": status,
-                "project_id": project_id,
-                "notebook_id": handle.notebook_id,
-                "notebook_name": handle.name,
-                "notebook_url": safe_nb_url,
-                "uploaded_count": uploaded_count,
-                "skipped_duplicates": skipped_duplicates,
-                "failed_count": failed_count,
-                "uploaded_sources": retained_sources,
-                "failed_sources": failed_sources,
-                "uploaded_at": _utc_now(),
-                "receipt_file": receipt_rel,
-            }
-            atomic_json(receipt_path, receipt)
-        return receipt
+                    for src in client.list_sources(handle.notebook_id):
+                        t = _clean_line(getattr(src, "title", "") or (src.get("title") if isinstance(src, dict) else ""))
+                        if t:
+                            existing_titles.add(t.casefold())
+                        sid_remote = _clean_line(getattr(src, "id", "") or getattr(src, "source_id", "") or (src.get("id") if isinstance(src, dict) else ""))
+                        if sid_remote:
+                            existing_ids.add(sid_remote)
+                except Exception:
+                    existing_titles = set()
+                    existing_ids = set()
+
+                # Key prior uploaded revisions by source_id when matching the same notebook_id
+                prior_revisions: dict[str, tuple[str, str]] = {}
+                if prior_receipt.get("notebook_id") == handle.notebook_id:
+                    for prev in (prior_receipt.get("uploaded_sources") or []):
+                        if isinstance(prev, dict) and isinstance(prev.get("source_id"), str):
+                            prior_revisions[prev["source_id"]] = (
+                                str(prev.get("revision_sha256") or ""),
+                                str(prev.get("nlm_source_id") or ""),
+                            )
+
+                seen_batch_titles: set[str] = set()
+                for entry in prepared_entries:
+                    sid = str(entry.get("source_id") or "")
+                    rev_sha = str(entry.get("revision_sha256") or "")
+                    base_title = _clean_line(entry.get("title")) or f"Source {entry['index']}"
+                    upload_title = base_title
+                    if upload_title.casefold() in seen_batch_titles:
+                        upload_title = f"{base_title} ({entry['index']})"
+                    seen_batch_titles.add(upload_title.casefold())
+
+                    prev_rev, prev_nlm_id = prior_revisions.get(sid, ("", ""))
+                    still_present = (
+                        (bool(prev_nlm_id) and prev_nlm_id in existing_ids)
+                        or (upload_title.casefold() in existing_titles)
+                    )
+                    if sid and sid in prior_revisions:
+                        if prev_rev and prev_rev == rev_sha and still_present:
+                            skipped_duplicates += 1
+                            continue
+                    elif upload_title.casefold() in existing_titles:
+                        skipped_duplicates += 1
+                        continue
+
+                    res = client.upload_source(handle.notebook_id, text=entry["content"], title=upload_title)
+                    if getattr(res, "ok", False):
+                        existing_titles.add(upload_title.casefold())
+                        uploaded_sources.append({
+                            "source_id": sid,
+                            "revision_sha256": rev_sha,
+                            "title": upload_title,
+                            "nlm_source_id": getattr(res, "source_id", "") or "",
+                            "doi": entry.get("doi", ""),
+                        })
+                        _persist_nlm_receipt("in_progress")
+                    else:
+                        failed_sources.append({
+                            "source_id": sid,
+                            "title": upload_title,
+                            "error": _clean_line(getattr(res, "error", "")) or "NotebookLM upload failed",
+                        })
+                        _persist_nlm_receipt("in_progress")
+            except WorkspaceError as exc:
+                if handle is not None:
+                    _persist_nlm_receipt(
+                        "partial_failure" if uploaded_sources else "failed",
+                        code=exc.code,
+                        error=str(exc),
+                    )
+                raise
+            except NotebookLMError as exc:
+                low = str(exc).lower()
+                if "expired" in low or "auth" in low or "sign-in" in low or "login" in low:
+                    if handle is not None:
+                        _persist_nlm_receipt(
+                            "partial_failure" if uploaded_sources else "failed",
+                            code="nlm_auth_expired",
+                            error="NotebookLM Google session has expired or is invalid.",
+                        )
+                    raise WorkspaceError(
+                        "NotebookLM Google session has expired or is invalid. Open Setup -> Connections & Sync to sign in again.",
+                        "nlm_auth_expired",
+                    ) from exc
+                if handle is not None:
+                    _persist_nlm_receipt(
+                        "partial_failure" if uploaded_sources else "failed",
+                        code="nlm_upload_failed",
+                        error="NotebookLM upload failed; verify notebook access and session status.",
+                    )
+                raise WorkspaceError("NotebookLM upload failed; verify notebook access and session status.", "nlm_upload_failed") from exc
+            except Exception as exc:
+                if handle is not None:
+                    _persist_nlm_receipt(
+                        "partial_failure" if uploaded_sources else "failed",
+                        code="nlm_upload_failed",
+                        error=f"NotebookLM upload failed: {type(exc).__name__}",
+                    )
+                raise WorkspaceError(f"NotebookLM upload failed: {type(exc).__name__}", "nlm_upload_failed") from exc
+            finally:
+                if client is not None:
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+
+            uploaded_count = len(uploaded_sources)
+            failed_count = len(failed_sources)
+            status = (
+                "uploaded"
+                if failed_count == 0
+                else ("partial_failure" if uploaded_count > 0 else "failed")
+            )
+            err_code = ""
+            err_msg = ""
+            if status == "partial_failure":
+                err_code = "nlm_partial_failure"
+                err_msg = f"Uploaded {uploaded_count} source(s) to NotebookLM; {failed_count} source(s) failed."
+            elif status == "failed":
+                err_code = "nlm_upload_failed"
+                err_msg = failed_sources[0]["error"] if failed_sources else "NotebookLM upload failed."
+            return _persist_nlm_receipt(status, code=err_code, error=err_msg)
 
     def sync_zotero(self, project_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         integrations = self._require_enabled()
@@ -1431,6 +1482,9 @@ class WorkspaceSyncHooks:
             )
         )
 
+        receipt_rel = f".research/exports/zotero/{project_id}/sync_receipt.json"
+        receipt_path = safe_path(self.workspace.root, receipt_rel)
+
         with write_guard:
             if not dry_run:
                 api_key, library_id, library_type, destination_library = _read_zotero_target()
@@ -1453,6 +1507,26 @@ class WorkspaceSyncHooks:
                         "Source metadata changed after the Zotero dry-run preview; run Preview again before writing",
                         "stale_preview",
                     )
+
+            prior_confirmed: dict[str, dict[str, Any]] = {}
+            if receipt_path.is_file():
+                try:
+                    loaded_receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+                    if (
+                        isinstance(loaded_receipt, dict)
+                        and loaded_receipt.get("destination_library") == destination_library
+                        and isinstance(loaded_receipt.get("confirmed_items"), dict)
+                    ):
+                        for rec_sid, rec_info in loaded_receipt["confirmed_items"].items():
+                            if (
+                                isinstance(rec_sid, str)
+                                and isinstance(rec_info, dict)
+                                and isinstance(rec_info.get("zotero_key"), str)
+                                and rec_info["zotero_key"].strip()
+                            ):
+                                prior_confirmed[rec_sid] = dict(rec_info)
+                except (OSError, json.JSONDecodeError):
+                    prior_confirmed = {}
 
             try:
                 zot = _get_zotero_client(library_id, library_type, api_key)
@@ -1512,12 +1586,54 @@ class WorkspaceSyncHooks:
                 else:
                     in_batch_dup = bool(norm_title and norm_title in seen_all_titles)
                 remote_match = None if in_batch_dup else _find_zotero_duplicate_item(zot, title, doi)
-                if in_batch_dup or remote_match is not None:
+                rem_data = (
+                    remote_match.get("data")
+                    if isinstance(remote_match, dict) and isinstance(remote_match.get("data"), dict)
+                    else {}
+                )
+                rem_key = (
+                    str(remote_match.get("key") or rem_data.get("key") or "").strip()
+                    if isinstance(remote_match, dict)
+                    else ""
+                )
+                receipt_match: dict[str, Any] | None = None
+                if not in_batch_dup and remote_match is None:
+                    prior_entry = prior_confirmed.get(src["id"])
+                    if (
+                        isinstance(prior_entry, dict)
+                        and prior_entry.get("revision_sha256") == source_revisions.get(src["id"])
+                        and prior_entry.get("zotero_key")
+                    ):
+                        prior_key = str(prior_entry.get("zotero_key") or "").strip()
+                        item_fn = getattr(zot, "item", None)
+                        if prior_key and callable(item_fn):
+                            from research_hub.dedup import is_zotero_not_found_error
+
+                            try:
+                                remote_obj = item_fn(prior_key)
+                                if isinstance(remote_obj, dict) and remote_obj:
+                                    obj_data = (
+                                        remote_obj.get("data")
+                                        if isinstance(remote_obj.get("data"), dict)
+                                        else remote_obj
+                                    )
+                                    deleted_flag = obj_data.get("deleted") if isinstance(obj_data, dict) else False
+                                    if deleted_flag not in {1, True}:
+                                        receipt_match = prior_entry
+                            except Exception as exc:
+                                if not is_zotero_not_found_error(exc):
+                                    raise WorkspaceError(
+                                        f"Failed checking prior Zotero item {prior_key}: {type(exc).__name__}",
+                                        "zotero_unreachable",
+                                    ) from exc
+                        elif prior_key:
+                            receipt_match = prior_entry
+
+                if in_batch_dup or remote_match is not None or receipt_match is not None:
                     duplicates += 1
                     needs_attach = False
+                    matched_key = rem_key
                     if remote_match is not None and collection_attachment_supported:
-                        rem_data = remote_match.get("data") if isinstance(remote_match.get("data"), dict) else {}
-                        rem_key = str(remote_match.get("key") or rem_data.get("key") or "").strip()
                         rem_cols = rem_data.get("collections") if isinstance(rem_data.get("collections"), list) else []
                         if (
                             rem_key
@@ -1527,11 +1643,14 @@ class WorkspaceSyncHooks:
                             seen_remote_attach_keys.add(rem_key)
                             pending_collection_attachments.append((src, remote_match, rem_key))
                             needs_attach = True
+                    elif receipt_match is not None:
+                        matched_key = str(receipt_match.get("zotero_key") or "").strip()
                     items_plan.append({
                         "id": src["id"],
                         "title": title,
                         "doi": doi,
                         "action": "attach_to_collection" if needs_attach else "skip_duplicate",
+                        "remote_key": matched_key,
                     })
                 else:
                     if norm_doi:
@@ -1546,10 +1665,13 @@ class WorkspaceSyncHooks:
                         "title": title,
                         "doi": doi,
                         "action": "create",
+                        "remote_key": "",
                     })
 
             plan_digest = digest({
                 "destination_library": destination_library,
+                "collection_name": collection_name,
+                "collection_key": existing_collection_key or "",
                 "source_revisions": source_revisions,
                 "items": [
                     {
@@ -1557,6 +1679,7 @@ class WorkspaceSyncHooks:
                         "action": item["action"],
                         "doi": item["doi"],
                         "title": item["title"],
+                        "remote_key": item.get("remote_key", ""),
                     }
                     for item in items_plan
                 ],
@@ -1573,6 +1696,7 @@ class WorkspaceSyncHooks:
                     "duplicates": duplicates,
                     "destination_library": destination_library,
                     "collection_name": collection_name,
+                    "collection_key": existing_collection_key or "",
                     "source_revisions": source_revisions,
                     "plan_digest": plan_digest,
                     "items": items_plan,
@@ -1685,8 +1809,28 @@ class WorkspaceSyncHooks:
 
             confirmed_created = 0
             created_keys: list[str] = []
+            collection_added_keys: list[str] = []
             failed_items: list[dict[str, Any]] = []
             failed_source_ids: set[str] = set()
+            confirmed_items: dict[str, dict[str, Any]] = dict(prior_confirmed)
+
+            def _persist_zot_receipt(receipt_status: str) -> None:
+                atomic_json(
+                    receipt_path,
+                    {
+                        "project_id": project_id,
+                        "destination_library": destination_library,
+                        "collection_name": collection_name,
+                        "collection_key": collection_key or "",
+                        "status": receipt_status,
+                        "confirmed_items": confirmed_items,
+                        "created_keys": created_keys,
+                        "collection_added_keys": collection_added_keys,
+                        "failed_items": failed_items,
+                        "updated_at": _utc_now(),
+                    },
+                )
+
             if zotero_payloads:
                 try:
                     for offset in range(0, len(zotero_payloads), 50):
@@ -1700,6 +1844,7 @@ class WorkspaceSyncHooks:
                             )
 
                         batch_ok_indices: set[int] = set()
+                        batch_keys_by_idx: dict[int, str] = {}
                         successful = response.get("successful")
                         success_legacy = response.get("success")
                         failed_map = response.get("failed")
@@ -1719,8 +1864,10 @@ class WorkspaceSyncHooks:
                                     )
                                     if isinstance(key, str) and key:
                                         created_keys.append(key)
+                                        batch_keys_by_idx[parsed_idx] = key
                                 elif isinstance(val, str) and val:
                                     created_keys.append(val)
+                                    batch_keys_by_idx[parsed_idx] = val
                         elif isinstance(success_legacy, dict):
                             for seq_idx, (raw_idx, val) in enumerate(success_legacy.items()):
                                 try:
@@ -1730,6 +1877,7 @@ class WorkspaceSyncHooks:
                                 batch_ok_indices.add(parsed_idx)
                                 if isinstance(val, str) and val:
                                     created_keys.append(val)
+                                    batch_keys_by_idx[parsed_idx] = val
 
                         batch_failed_reasons: dict[int, str] = {}
                         if isinstance(failed_map, dict):
@@ -1745,6 +1893,13 @@ class WorkspaceSyncHooks:
                         for local_idx, rec in enumerate(batch_records):
                             if local_idx in batch_ok_indices and local_idx not in batch_failed_reasons:
                                 confirmed_created += 1
+                                zkey = batch_keys_by_idx.get(local_idx, "")
+                                if zkey:
+                                    confirmed_items[rec["id"]] = {
+                                        "zotero_key": zkey,
+                                        "revision_sha256": source_revisions.get(rec["id"], ""),
+                                        "collection_attached": bool(collection_key),
+                                    }
                             else:
                                 reason = batch_failed_reasons.get(
                                     local_idx, "Rejected or unconfirmed by Zotero API"
@@ -1756,40 +1911,62 @@ class WorkspaceSyncHooks:
                                     "doi": _clean_bare_doi(rec["data"].get("doi")),
                                     "reason": reason,
                                 })
+                        _persist_zot_receipt("in_progress")
                 except WorkspaceError:
+                    _persist_zot_receipt(
+                        "partial_failure" if (confirmed_created > 0 or confirmed_items) else "failed"
+                    )
                     raise
                 except Exception as exc:
+                    _persist_zot_receipt(
+                        "partial_failure" if (confirmed_created > 0 or confirmed_items) else "failed"
+                    )
                     raise WorkspaceError(
                         "Zotero item creation failed; verify API write permissions and connection",
                         "zotero_sync_failed",
                     ) from exc
 
-            collection_added_keys: list[str] = []
             if collection_key and pending_collection_attachments and hasattr(zot, "update_item"):
-                for src, rem, rem_key in pending_collection_attachments:
-                    rem_data = rem.get("data") if isinstance(rem.get("data"), dict) else {}
-                    existing_cols = rem_data.get("collections")
-                    if isinstance(existing_cols, list) and collection_key in existing_cols:
-                        continue
-                    updated = copy.deepcopy(rem)
-                    if not isinstance(updated.get("data"), dict):
-                        updated["data"] = {}
-                    updated_cols = list(updated["data"].get("collections") or [])
-                    updated_cols.append(collection_key)
-                    updated["data"]["collections"] = updated_cols
-                    try:
-                        upd_ok = zot.update_item(updated)
-                        if upd_ok is False:
-                            raise WorkspaceError("Zotero collection attachment rejected", "zotero_sync_failed")
-                        collection_added_keys.append(rem_key)
-                    except Exception as exc:
-                        failed_source_ids.add(src["id"])
-                        failed_items.append({
-                            "id": src["id"],
-                            "title": _clean_line(src["data"].get("title")) or "Untitled source",
-                            "doi": _clean_bare_doi(src["data"].get("doi")),
-                            "reason": _sanitize_zotero_failure(str(exc), api_key),
-                        })
+                try:
+                    for src, rem, rem_key in pending_collection_attachments:
+                        rem_data = rem.get("data") if isinstance(rem.get("data"), dict) else {}
+                        existing_cols = rem_data.get("collections")
+                        if isinstance(existing_cols, list) and collection_key in existing_cols:
+                            continue
+                        updated = copy.deepcopy(rem)
+                        if not isinstance(updated.get("data"), dict):
+                            updated["data"] = {}
+                        updated_cols = list(updated["data"].get("collections") or [])
+                        updated_cols.append(collection_key)
+                        updated["data"]["collections"] = updated_cols
+                        try:
+                            upd_ok = zot.update_item(updated)
+                            if upd_ok is False:
+                                raise WorkspaceError("Zotero collection attachment rejected", "zotero_sync_failed")
+                            collection_added_keys.append(rem_key)
+                            if src.get("id"):
+                                confirmed_items[src["id"]] = {
+                                    "zotero_key": rem_key,
+                                    "revision_sha256": source_revisions.get(src["id"], ""),
+                                    "collection_attached": True,
+                                }
+                            _persist_zot_receipt("in_progress")
+                        except Exception as exc:
+                            failed_source_ids.add(src["id"])
+                            failed_items.append({
+                                "id": src["id"],
+                                "title": _clean_line(src["data"].get("title")) or "Untitled source",
+                                "doi": _clean_bare_doi(src["data"].get("doi")),
+                                "reason": _sanitize_zotero_failure(str(exc), api_key),
+                            })
+                            _persist_zot_receipt("in_progress")
+                except Exception:
+                    _persist_zot_receipt(
+                        "partial_failure"
+                        if (confirmed_created > 0 or collection_added_keys or confirmed_items)
+                        else "failed"
+                    )
+                    raise
 
             if failed_source_ids:
                 for plan_entry in items_plan:
@@ -1802,6 +1979,7 @@ class WorkspaceSyncHooks:
                 if failed_count == 0
                 else ("partial_failure" if (confirmed_created > 0 or len(collection_added_keys) > 0) else "failed")
             )
+            _persist_zot_receipt(sync_status)
 
             prefix = "groups" if library_type == "group" else "users"
             library_url = (
@@ -1810,8 +1988,8 @@ class WorkspaceSyncHooks:
                 else f"https://www.zotero.org/{prefix}/{library_id}/items"
             )
 
-            return {
-                "ok": True,
+            result: dict[str, Any] = {
+                "ok": sync_status == "synced",
                 "status": sync_status,
                 "dry_run": False,
                 "created_count": confirmed_created,
@@ -1825,7 +2003,19 @@ class WorkspaceSyncHooks:
                 "library_url": library_url,
                 "failed_items": failed_items,
                 "items": items_plan,
+                "receipt_file": receipt_rel,
             }
+            if sync_status == "partial_failure":
+                result["code"] = "zotero_partial_failure"
+                result["error"] = f"Synced {confirmed_created} item(s) to Zotero; {failed_count} item(s) failed."
+            elif sync_status == "failed":
+                result["code"] = "zotero_sync_failed"
+                result["error"] = (
+                    failed_items[0]["reason"]
+                    if failed_items
+                    else "Zotero sync failed."
+                )
+            return result
 
     def pack_obsidian(self, project_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         integrations = self._require_enabled()

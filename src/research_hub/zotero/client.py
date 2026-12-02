@@ -144,7 +144,7 @@ def _load_credentials() -> tuple[str | None, str | None, str]:
         cfg = _load_config()
         # Flat keys
         if not api_key:
-            api_key = cfg.get("zotero_api_key")
+            api_key = _decrypt_config_value(cfg.get("zotero_api_key"))
         if not lib_id:
             lib_id = cfg.get("zotero_library_id")
         flat_type = cfg.get("zotero_library_type")
@@ -163,7 +163,7 @@ def _load_credentials() -> tuple[str | None, str | None, str]:
     if not api_key or not lib_id:
         legacy = _load_legacy_zotero_skill_config()
         if not api_key:
-            api_key = legacy.get("zotero_api_key")
+            api_key = _decrypt_config_value(legacy.get("zotero_api_key"))
         if not lib_id:
             lib_id = legacy.get("zotero_library_id")
         legacy_type = legacy.get("zotero_library_type")

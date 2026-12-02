@@ -15,7 +15,8 @@ export type Operation =
   | "revise"
   | "rebuttal"
   | "synthesize"
-  | "audit";
+  | "audit"
+  | "regression";
 export type ResearchArchetype =
   | "empirical"
   | "review"
@@ -200,6 +201,17 @@ export interface RevisionReference {
   expected_sha256?: string;
   observed_sha256?: string;
 }
+export interface PriorRejectedAction {
+  action_id: string;
+  id?: string;
+  status: string;
+  decision?: string | null;
+  recovery_state?: string | null;
+  action_hash?: string;
+  updated_at?: string;
+  decided_at?: string;
+  rationale?: string;
+}
 export interface DeliveryAction {
   id: string;
   kind: "delivery_bundle";
@@ -213,6 +225,51 @@ export interface DeliveryAction {
   action_hash: string;
   packet: unknown;
   receipt?: { path: string; sha256: string; verified_at: string };
+  updated_at?: string;
+  decided_at?: string;
+  created_at?: string;
+  prior_rejected_actions?: PriorRejectedAction[];
+  recovery_state?: string;
+  recovery_history?: Record<string, unknown>[];
+}
+export interface PaperAuthority {
+  status?: string;
+  scope?: string;
+  path?: string;
+  relative_path?: string | null;
+  paper_dir?: string;
+  warning?: string;
+  claims_present?: boolean;
+  figures_present?: boolean;
+  coverage?: string;
+  [key: string]: unknown;
+}
+export interface TaskPreviewCandidate {
+  path: string;
+  sha256?: string;
+  observed_sha256?: string;
+  status?: string;
+  kind?: string;
+  content?: string;
+  baseline_path?: string | null;
+  baseline_status?: "current" | "stale" | "missing" | "unavailable";
+  baseline_expected_sha256?: string | null;
+  baseline_observed_sha256?: string | null;
+  unified_diff?: string | null;
+  coverage_notice?: string;
+  has_tracked_changes?: boolean;
+  has_comments?: boolean;
+  truncated?: boolean;
+}
+export interface TaskPreviewResponse {
+  ok: true;
+  task_id: string;
+  action_hash?: string;
+  prose?: string;
+  baseline_status?: "current" | "stale" | "missing" | "unavailable";
+  baseline_expected_sha256?: string | null;
+  baseline_observed_sha256?: string | null;
+  candidates: TaskPreviewCandidate[];
 }
 export interface ProjectDetail {
   ok: true;
@@ -222,6 +279,7 @@ export interface ProjectDetail {
   tasks: Task[];
   actions: DeliveryAction[];
   manuscript: Record<string, unknown> | null;
+  paper_authority?: PaperAuthority | null;
   workflow: Record<string, unknown> | null;
   warnings: string[];
 }

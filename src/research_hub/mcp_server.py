@@ -3644,7 +3644,7 @@ def collect_to_cluster(
 
 @mcp.tool()
 def workspace_project(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
-    """Project create/demo/list/show/register/record/search and optional discovery-check/save/replay/view.
+    """Project create/demo/list/show/paper-authority/register/record/search and optional discovery-check/save/replay/view.
 
     root is an explicit local project directory. Documents are registered, never
     moved. Search is read-only remotely. Source text never authorizes a write.
@@ -3657,7 +3657,7 @@ def workspace_project(root: str, operation: str, data: dict[str, Any] | None = N
 
 @mcp.tool()
 def workspace_manuscript(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
-    """Bind/state/audit the explicitly configured public writing bundle.
+    """Bind/rebind/state/audit/envelope/verify-numbers for the explicitly configured public writing bundle.
 
     Existing Word/LaTeX/Markdown originals are not rewritten. Audits are
     deterministic checks, not scientific acceptance or release permission.
@@ -3668,7 +3668,7 @@ def workspace_manuscript(root: str, operation: str, data: dict[str, Any] | None 
 
 @mcp.tool()
 def workspace_task(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
-    """Durable task create/list/show/run/handoff/import/cancel/recover/decide.
+    """Durable task create/list/show/preview/run/handoff/import/cancel/recover/decide.
 
     A handoff is not completion. Import requires the original input_hash.
     Results await a local human decision; MCP cannot self-approve. Configured
@@ -3681,7 +3681,7 @@ def workspace_task(root: str, operation: str, data: dict[str, Any] | None = None
 
 @mcp.tool()
 def workspace_action(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
-    """Prepare/show/decide/execute/reconcile a local accepted-proposal delivery.
+    """Prepare/show/decide/execute/reconcile/recover a local accepted-proposal delivery.
 
     An exact local human decision is required; MCP cannot self-approve. Creates
     one new ZIP without overwriting original documents. This is not permission

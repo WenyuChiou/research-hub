@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildBibtexExport, buildNotebookLmSourcePack } from "./AgentHandoffModal";
-import { ApiError, api, recoverCsrfIfForbidden, segment } from "./api";
+import { ApiError, apiAllowingSyncReceipt, recoverCsrfIfForbidden, segment } from "./api";
 import { BibtexIcon, BrandMark, CslJsonIcon, RisEndnoteIcon } from "./BrandIcons";
 import {
   buildApaBibliography,
@@ -9,6 +9,7 @@ import {
   buildObsidianUri,
   buildRisExport,
   resolveObsidianVaultName,
+  resolveReadingScope,
 } from "./citations";
 import type { IntegrationLiveState, Locale, ResearchRecord, Workspace } from "./types";
 
@@ -26,7 +27,7 @@ export interface NotebookLmBundleResponse {
 }
 
 export interface NotebookLmUploadResponse {
-  ok: true;
+  ok: boolean;
   status: "uploaded" | "partial_failure" | "failed";
   notebook_id: string;
   notebook_name: string;
@@ -36,6 +37,8 @@ export interface NotebookLmUploadResponse {
   failed_count: number;
   failed_sources?: { source_id: string; title: string; error: string }[];
   receipt_file?: string;
+  code?: string;
+  error?: string;
 }
 
 export interface ZoteroSyncItemPlan {
@@ -53,7 +56,7 @@ export interface ZoteroFailedItem {
 }
 
 export interface ZoteroSyncResponse {
-  ok: true;
+  ok: boolean;
   status: "missing_credentials" | "ready" | "synced" | "partial_failure" | "failed";
   dry_run: boolean;
   candidate_count?: number;
@@ -74,6 +77,8 @@ export interface ZoteroSyncResponse {
   source_revisions?: Record<string, string>;
   plan_digest?: string;
   items?: ZoteroSyncItemPlan[];
+  code?: string;
+  error?: string;
 }
 
 export interface ObsidianPackResponse {
@@ -90,6 +95,7 @@ export interface SyncHooksPanelProps {
   projectTitle?: string;
   sources: ResearchRecord[];
   selectedIds?: readonly string[] | ReadonlySet<string>;
+  citeKeyMap?: ReadonlyMap<string, string>;
   workspace?: Workspace | null;
   liveIntegrations?: IntegrationLiveState | null;
   locale?: Locale;
@@ -177,6 +183,7 @@ const LABELS = {
     refDownloaded: (fmt: string) => `✓ 已匯出 ${fmt}`,
     refApaCopied: "✓ 已複製 APA 7th 引文",
     localDisabledHint: "目前伺服器未啟用本機整合路由，可使用右側標準書目匯出",
+    priorReceiptSelectionChanged: "先前選取之同步結果（目前選取已變更）",
   },
   en: {
     hubTitle: "Connected Software Sync & Export Hub",
@@ -255,6 +262,7 @@ const LABELS = {
     refDownloaded: (fmt: string) => `✓ Exported ${fmt}`,
     refApaCopied: "✓ Copied APA 7th bibliography",
     localDisabledHint: "Local integration routes disabled in this mode; direct exports remain ready",
+    priorReceiptSelectionChanged: "Prior receipt (selection changed)",
   },
 } as const;
 
@@ -272,11 +280,7 @@ function safeExternalHref(raw: string | undefined | null, fallback = ""): string
 }
 
 function rawScopeOf(record: ResearchRecord): string {
-  const rl = record.data.reading_level;
-  const rs = record.data.reading_scope;
-  if (typeof rl === "string" && rl.trim()) return rl.trim();
-  if (typeof rs === "string" && rs.trim()) return rs.trim();
-  return "metadata";
+  return resolveReadingScope(record.data);
 }
 
 function triggerTextDownload(filename: string, content: string, mime: string): void {
@@ -348,11 +352,15 @@ function SyncStatusPill({ tone, label }: { tone: LedTone; label: string }) {
   );
 }
 
+type RetainedNlmUpload = NotebookLmUploadResponse & { staleSelection?: boolean };
+type RetainedZoteroSync = ZoteroSyncResponse & { staleSelection?: boolean };
+
 export function SyncHooksPanel({
   projectId,
   projectTitle,
   sources,
   selectedIds,
+  citeKeyMap,
   workspace,
   liveIntegrations,
   locale,
@@ -417,7 +425,7 @@ export function SyncHooksPanel({
   const [nlmUploadCount, setNlmUploadCount] = useState(0);
   const nlmUploadBusy = nlmUploadCount > 0;
   const [nlmResult, setNlmResult] = useState<NotebookLmBundleResponse | null>(null);
-  const [nlmUploadResult, setNlmUploadResult] = useState<NotebookLmUploadResponse | null>(null);
+  const [nlmUploadResult, setNlmUploadResult] = useState<RetainedNlmUpload | null>(null);
   const [nlmError, setNlmError] = useState<string | null>(null);
 
   const [zotPreviewBusy, setZotPreviewBusy] = useState(false);
@@ -429,7 +437,7 @@ export function SyncHooksPanel({
     payloadSourceIds: string[] | undefined;
     data: ZoteroSyncResponse;
   } | null>(null);
-  const [zotSynced, setZotSynced] = useState<ZoteroSyncResponse | null>(null);
+  const [zotSynced, setZotSynced] = useState<RetainedZoteroSync | null>(null);
   const [zotError, setZotError] = useState<string | null>(null);
 
   const [obsBusy, setObsBusy] = useState(false);
@@ -442,12 +450,12 @@ export function SyncHooksPanel({
     selectionEpochRef.current += 1;
     setNlmBusy(false);
     setNlmResult(null);
-    setNlmUploadResult(null);
+    setNlmUploadResult((prev) => (prev ? { ...prev, staleSelection: true } : null));
     setNlmError(null);
     // Keep zotWriteCount intact across scope switches so an in-flight Zotero write cannot overlap!
     setZotPreviewBusy(false);
     setZotPreviewEntry(null);
-    setZotSynced(null);
+    setZotSynced((prev) => (prev ? { ...prev, staleSelection: true } : null));
     setZotError(null);
     setObsBusy(false);
     setObsResult(null);
@@ -470,7 +478,10 @@ export function SyncHooksPanel({
     [targetSources],
   );
   const abstractOrMetaCount = targetSources.length - fullTextCount;
-  const citeKeyMap = useMemo(() => buildCiteKeyMap(targetSources), [targetSources]);
+  const resolvedCiteKeyMap = useMemo(
+    () => citeKeyMap ?? buildCiteKeyMap(allSourceRecords),
+    [citeKeyMap, allSourceRecords],
+  );
   const safeSlug =
     (projectId || "research-hub").replace(/[^a-z0-9-_]/gi, "-").toLowerCase() || "research-hub";
 
@@ -526,10 +537,10 @@ export function SyncHooksPanel({
     }
     const route = `/projects/${segment(projectId)}/integrations/${subpath}`;
     try {
-      return await api<T>(route, payload);
+      return await apiAllowingSyncReceipt<T>(route, payload);
     } catch (err) {
       if (await recoverCsrfIfForbidden(err)) {
-        return await api<T>(route, payload);
+        return await apiAllowingSyncReceipt<T>(route, payload);
       }
       throw err;
     }
@@ -593,7 +604,6 @@ export function SyncHooksPanel({
     const reqIds = payloadSourceIds ? [...payloadSourceIds] : undefined;
     setZotPreviewBusy(true);
     setZotError(null);
-    setZotSynced(null);
     try {
       const payload: Record<string, unknown> = { dry_run: true };
       if (reqIds) payload.selected_source_ids = reqIds;
@@ -629,13 +639,8 @@ export function SyncHooksPanel({
       if (previewedPlanDigest) payload.expected_plan_digest = previewedPlanDigest;
       const response = await postIntegrationHook<ZoteroSyncResponse>("zotero/sync", payload);
       if (selectionEpochRef.current !== reqEpoch || selectionSigRef.current !== reqSig) return;
-      if (response.status === "failed") {
-        setZotError(copy.zotFailedReceipt(response.failed_count ?? 1));
-        setZotSynced(null);
-      } else {
-        setZotSynced(response);
-        setZotPreviewEntry(null);
-      }
+      setZotSynced(response);
+      setZotPreviewEntry(null);
     } catch (err) {
       if (selectionEpochRef.current !== reqEpoch || selectionSigRef.current !== reqSig) return;
       if ((err as { code?: string } | null)?.code === "stale_preview") {
@@ -684,7 +689,7 @@ export function SyncHooksPanel({
     if (!targetSources.length) return;
     triggerTextDownload(
       `${safeSlug}-${targetSources.length}.bib`,
-      buildBibtexExport(targetSources, citeKeyMap),
+      buildBibtexExport(targetSources, resolvedCiteKeyMap),
       "application/x-bibtex;charset=utf-8",
     );
     setRefReceipt(copy.refDownloaded(".bib"));
@@ -694,7 +699,7 @@ export function SyncHooksPanel({
     if (!targetSources.length) return;
     triggerTextDownload(
       `${safeSlug}-${targetSources.length}.csl.json`,
-      buildCslJsonExport(targetSources, citeKeyMap),
+      buildCslJsonExport(targetSources, resolvedCiteKeyMap),
       "application/vnd.citationstyles.csl+json;charset=utf-8",
     );
     setRefReceipt(copy.refDownloaded("CSL-JSON"));
@@ -839,13 +844,17 @@ export function SyncHooksPanel({
               {nlmUploadResult.notebook_name && (
                 <code className="sync-path-chip">{nlmUploadResult.notebook_name}</code>
               )}
+              {nlmUploadResult.staleSelection && (
+                <span className="badge warn">{copy.priorReceiptSelectionChanged}</span>
+              )}
               {nlmUploadResult.failed_sources && nlmUploadResult.failed_sources.length > 0 && (
-                <small className="sync-diff-note">
-                  {nlmUploadResult.failed_sources
-                    .slice(0, 2)
-                    .map((s) => `${s.title}: ${s.error}`)
-                    .join(" · ")}
-                </small>
+                <ul className="sync-failed-list">
+                  {nlmUploadResult.failed_sources.map((s, idx) => (
+                    <li key={s.source_id || `${s.title}-${idx}`}>
+                      <strong>{s.title || s.source_id}</strong>: <span>{s.error}</span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           )}
@@ -937,23 +946,36 @@ export function SyncHooksPanel({
 
           {zotSynced && (
             <div
-              className={`sync-receipt ${zotSynced.status === "partial_failure" ? "is-warn" : "is-ok"}`}
-              role="status"
+              className={`sync-receipt ${
+                zotSynced.status === "failed"
+                  ? "is-error"
+                  : zotSynced.status === "partial_failure"
+                    ? "is-warn"
+                    : "is-ok"
+              }`}
+              role={zotSynced.status === "failed" ? "alert" : "status"}
             >
               <span className="sync-receipt-text">
-                {zotSynced.status === "partial_failure"
-                  ? copy.zotPartialReceipt(
-                      zotSynced.created_count ?? 0,
-                      zotSynced.failed_count ?? 0,
+                {zotSynced.status === "failed"
+                  ? copy.zotFailedReceipt(
+                      zotSynced.failed_count ?? zotSynced.failed_items?.length ?? 1,
                     )
-                  : copy.zotSyncedReceipt(
-                      zotSynced.created_count ?? 0,
-                      zotSynced.skipped_duplicates ?? 0,
-                      zotSynced.collection_added_count ?? 0,
-                    )}
+                  : zotSynced.status === "partial_failure"
+                    ? copy.zotPartialReceipt(
+                        zotSynced.created_count ?? 0,
+                        zotSynced.failed_count ?? zotSynced.failed_items?.length ?? 0,
+                      )
+                    : copy.zotSyncedReceipt(
+                        zotSynced.created_count ?? 0,
+                        zotSynced.skipped_duplicates ?? 0,
+                        zotSynced.collection_added_count ?? 0,
+                      )}
               </span>
               {zotSynced.collection_name && (
                 <code className="sync-path-chip">{zotSynced.collection_name}</code>
+              )}
+              {zotSynced.staleSelection && (
+                <span className="badge warn">{copy.priorReceiptSelectionChanged}</span>
               )}
               {safeExternalHref(zotSynced.library_url) && (
                 <a
@@ -964,6 +986,27 @@ export function SyncHooksPanel({
                 >
                   {copy.zotOpenCollectionBtn}
                 </a>
+              )}
+              {zotSynced.failed_items && zotSynced.failed_items.length > 0 && (
+                <ul className="sync-failed-list">
+                  {zotSynced.failed_items.map((item, idx) => (
+                    <li key={item.id || `${item.title}-${idx}`}>
+                      <strong>{item.title || item.id}</strong>
+                      {item.doi && (
+                        <>
+                          {" "}
+                          · <code>{item.doi}</code>
+                        </>
+                      )}
+                      {item.reason && (
+                        <>
+                          {" "}
+                          — <span>{item.reason}</span>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           )}

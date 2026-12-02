@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, auditProject, segment, type AuditReport } from "./api";
+import { ApiError, api, auditProject, segment, type AuditReport } from "./api";
 import {
   ErrorMessage,
   InspectJson,
@@ -8,7 +8,14 @@ import {
   ReadText,
   SmallLabel,
 } from "./components";
-import type { Translate } from "./i18n";
+import {
+  apiErrorCodeHint,
+  impactReasonLabel,
+  impactSectionLabel,
+  paperAuthorityLabel,
+  projectWarningLabel,
+  type Translate,
+} from "./i18n";
 import type { Capability, ProjectDetail } from "./types";
 
 interface ImpactReport {
@@ -37,15 +44,21 @@ export function ManuscriptTools({
   onSaved,
 }: ManuscriptToolsProps) {
   const writingUnavailable = writingCapability?.status === "unavailable";
+  const authorityStale = detail.warnings.some((w) =>
+    w.startsWith("Manuscript authority needs review:"),
+  );
   const [binding, setBinding] = useState<{
     path: string;
     state: unknown;
   } | null>(null);
+  const [rebindSummary, setRebindSummary] = useState<Record<string, unknown> | null>(
+    null,
+  );
   const [audit, setAudit] = useState<AuditReport | null>(null);
   const [impact, setImpact] = useState<ImpactReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  async function inspect(operation: "bind" | "impact") {
+  async function inspect(operation: "bind" | "rebind" | "impact") {
     setBusy(true);
     setError(null);
     try {
@@ -55,7 +68,18 @@ export function ManuscriptTools({
           {},
         );
         setBinding(result);
+        setRebindSummary(null);
         await onSaved(t("manuscriptBound"));
+      } else if (operation === "rebind") {
+        const result = await api<{
+          ok: true;
+          path: string;
+          state: unknown;
+          rebind_summary?: Record<string, unknown>;
+        }>(`/projects/${segment(detail.project.id)}/rebind`, {});
+        setBinding(result);
+        setRebindSummary(result.rebind_summary ?? null);
+        await onSaved(t("manuscriptRebound"));
       } else {
         const result = await api<ImpactReport>(
           `/projects/${segment(detail.project.id)}/impact`,
@@ -70,6 +94,12 @@ export function ManuscriptTools({
       setBusy(false);
     }
   }
+  const errorHint =
+    error instanceof ApiError ? apiErrorCodeHint(error.code, t) : null;
+  const authorityPath =
+    detail.paper_authority?.relative_path ||
+    detail.paper_authority?.path ||
+    detail.paper_authority?.paper_dir;
   return (
     <Panel title={t("writingChecks")} className="writing-tools">
       <div className="tool-intro">
@@ -78,6 +108,26 @@ export function ManuscriptTools({
           <p className="notice" role="status">
             {t("writingAdapterUnavailable")}
             {writingCapability?.message ? ` (${writingCapability.message})` : ""}
+          </p>
+        )}
+        {detail.paper_authority && (
+          <div
+            className={`authority-reference ${detail.paper_authority.status === "ambiguous" ? "notice notice-error" : ""}`}
+            role={detail.paper_authority.status === "ambiguous" ? "alert" : "status"}
+          >
+            <SmallLabel>{t("paperAuthorityScope")}</SmallLabel>
+            <strong>{paperAuthorityLabel(detail.paper_authority, t)}</strong>
+            {authorityPath && <code>{authorityPath}</code>}
+            {detail.paper_authority.warning && (
+              <p className="small">
+                {projectWarningLabel(detail.paper_authority.warning, t)}
+              </p>
+            )}
+          </div>
+        )}
+        {authorityStale && (
+          <p className="notice" role="status">
+            {t("writingAuthorityRebindHint")}
           </p>
         )}
         <div className="button-row">
@@ -89,6 +139,13 @@ export function ManuscriptTools({
             {t("bindManuscript")}
           </button>
           <button
+            className={`button ${authorityStale ? "primary" : "secondary"}`}
+            disabled={busy || writingUnavailable}
+            onClick={() => void inspect("rebind")}
+          >
+            {t("rebindManuscript")}
+          </button>
+          <button
             className="button secondary"
             disabled={busy}
             onClick={() => void inspect("impact")}
@@ -96,7 +153,33 @@ export function ManuscriptTools({
             {t("inspectImpact")}
           </button>
         </div>
-        {error !== null && <ErrorMessage error={error} t={t} />}
+        {error !== null && (
+          <>
+            <ErrorMessage error={error} t={t} />
+            {errorHint && <p className="small muted">{errorHint}</p>}
+          </>
+        )}
+        {rebindSummary && (
+          <section className="notice notice-success" aria-label={t("rebindSummaryTitle")}>
+            <strong>{t("rebindSummaryTitle")}</strong>
+            <dl className="metadata">
+              {Object.entries(rebindSummary).map(([key, val]) => (
+                <div key={key}>
+                  <dt>{key}</dt>
+                  <dd>
+                    {Array.isArray(val)
+                      ? val.length
+                        ? val.map(String).join(", ")
+                        : "0"
+                      : typeof val === "object" && val !== null
+                        ? JSON.stringify(val)
+                        : String(val)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         {(binding || detail.manuscript) && (
           <div className="authority-reference">
             <SmallLabel>{t("authorityStatePath")}</SmallLabel>
@@ -130,6 +213,7 @@ export function ManuscriptTools({
               { value: "prose", label: t("checkProse") },
               { value: "candidate", label: t("checkCandidate") },
               { value: "docx", label: t("checkDocx") },
+              { value: "regression", label: t("checkRegression") },
             ],
           },
           {
@@ -191,8 +275,12 @@ export function ManuscriptTools({
                 <SmallLabel>{t("source")}</SmallLabel>
                 <code>{entry.source}</code>
                 <SmallLabel>{t("affectedRecords")}</SmallLabel>
-                <ReadText value={entry.affected} />
-                <ReadText value={entry.reason} />
+                <ReadText
+                  value={entry.affected.map((section) =>
+                    impactSectionLabel(section, t),
+                  )}
+                />
+                <ReadText value={impactReasonLabel(entry.reason, t)} />
               </article>
             ))
           ) : (
@@ -204,7 +292,7 @@ export function ManuscriptTools({
               <article className="impact-entry" key={task.task_id}>
                 <code>{task.task_id}</code>
                 <span className="badge warn">{t("acceptanceStale")}</span>
-                <ReadText value={task.reason} />
+                <ReadText value={impactReasonLabel(task.reason, t)} />
               </article>
             ))
           ) : (

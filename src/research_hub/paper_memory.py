@@ -7,6 +7,8 @@ import json
 import posixpath
 import re
 import sys
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -799,12 +801,374 @@ def check_reciprocity(
                 )
                 continue
             if claim.get("status") == "rejected":
+                errors.append(
+                    f"{figures_path}: {section}[{idx}].supports_claims references rejected claim {cid_clean!r} in {claims_path}; remove stale link or update claim status"
+                )
                 continue
             fig_refs = _string_list_items(claim.get("figure_or_table"))
             if did and did not in fig_refs:
                 errors.append(
                     f"{figures_path}: reciprocity mismatch — {did}.supports_claims lists {cid_clean!r}, but {cid_clean!r}.figure_or_table in {claims_path} omits {did!r}"
                 )
+    return errors
+
+
+_DOC_MAX_TEXT_BYTES = 10 * 1024 * 1024
+_DOCX_MAX_ZIP_BYTES = 50 * 1024 * 1024
+_DOCX_MAX_XML_BYTES = 20 * 1024 * 1024
+
+_DISPLAY_LOCATOR_RE = re.compile(
+    r"\b(?:Supplementary\s+)?(Figure|Fig\.?|Table|Tab\.?|Slide|Equation|Eq\.?|Algorithm|Listing|Box|Scheme)\s+"
+    r"([A-Za-z]?\d+(?:[.\-]\d+)*[a-zA-Z]?)\b",
+    re.IGNORECASE,
+)
+_LABEL_LOCATOR_RE = re.compile(r"\\label\{([^}\r\n]+)\}")
+_SECTION_LOCATOR_RE = re.compile(
+    r"(?:§\s*|(?:\b(?:Section|Sec\.?)\s+))([A-Za-z]?\d+(?:\.\d+)*|[IVXLCDM]+)(?![A-Za-z0-9.])",
+    re.IGNORECASE,
+)
+_MD_HEADING_ANCHOR_RE = re.compile(r"^\s*#{1,6}\s+(.+?)\s*$")
+_EXTERNAL_ANCHOR_RE = re.compile(
+    r"(?:\b(?:of|in|from)\s+(?:[A-Z][A-Za-z'\-]+(?:\s+(?:and|&)\s+[A-Z][A-Za-z'\-]+|\s+et\s+al\.?)?\s*(?:\(\d{4}[a-z]?\)|\d{4}[a-z]?\b)|(?i:cited|external)\b)"
+    r"|\([A-Z][A-Za-z'\-]+(?:\s+(?:and|&)\s+[A-Z][A-Za-z'\-]+|\s+et\s+al\.?)?,?\s*\d{4}[a-z]?\)"
+    r"|\b(?i:doi:\s*\S+|arXiv:\s*\S+))"
+)
+
+
+def extract_document_text(path: Path) -> str | None:
+    """Safely extract bounded UTF-8 text from .md, .tex, .txt, or .docx files.
+
+    Returns ``None`` if the file is a symlink/junction, has an unsupported
+    extension, is unreadable, or (for ``.docx``) is not a valid ZIP/XML
+    WordprocessingML container.
+    """
+    try:
+        if path.is_symlink() or (getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
+            return None
+        if not path.is_file():
+            return None
+    except OSError:
+        return None
+    ext = path.suffix.lower()
+    if ext in {".md", ".tex", ".txt"}:
+        try:
+            with path.open("rb") as handle:
+                raw = handle.read(_DOC_MAX_TEXT_BYTES)
+        except OSError:
+            return None
+        return raw.decode("utf-8", errors="replace")
+    if ext == ".docx":
+        try:
+            if path.stat().st_size > _DOCX_MAX_ZIP_BYTES:
+                return None
+            with zipfile.ZipFile(path, "r") as zf:
+                try:
+                    info = zf.getinfo("word/document.xml")
+                except KeyError:
+                    return None
+                if info.file_size > _DOCX_MAX_XML_BYTES:
+                    return None
+                with zf.open(info, "r") as member:
+                    xml_bytes = member.read(_DOCX_MAX_XML_BYTES + 1)
+        except (OSError, zipfile.BadZipFile, RuntimeError):
+            return None
+        if len(xml_bytes) > _DOCX_MAX_XML_BYTES:
+            return None
+        if b"<!ENTITY" in xml_bytes.upper():
+            return None
+        try:
+            root = ET.fromstring(xml_bytes)
+        except ET.ParseError:
+            return None
+        paragraphs: list[str] = []
+        for elem in root.iter():
+            tag_local = elem.tag.rsplit("}", 1)[-1]
+            if tag_local == "p":
+                para = "".join(elem.itertext()).strip()
+                if para:
+                    paragraphs.append(para)
+        if paragraphs:
+            return "\n".join(paragraphs)
+        return "".join(root.itertext())
+    return None
+
+
+def _is_valid_embedded_locator(raw_loc: Any) -> bool:
+    if not isinstance(raw_loc, str):
+        return False
+    from research_hub.design_brief import _is_unresolved_marker, _strip_emphasis_for_tokens
+
+    loc_str = raw_loc.strip()
+    norm_loc = re.sub(r"^[>*_`~\s]+|[*_`~\s]+$", "", _strip_emphasis_for_tokens(loc_str)).strip()
+    loc_no_labels = re.sub(r"\\label\{[^}\r\n]+\}", "label", loc_str)
+    return (
+        bool(loc_str)
+        and bool(norm_loc)
+        and bool(re.search(r"[^\W_]", norm_loc, re.UNICODE))
+        and not _is_unresolved_marker(loc_str)
+        and not re.search(r"<[^<>]{1,80}>|\[[^\[\]]{1,80}\]|\{[^\{\}]{1,80}\}|\.{3,}", loc_no_labels)
+        and not re.search(
+            r"(?:^|[^A-Za-z0-9])(?:TODO|TBD|FIXME|XXX|PENDING|UNKNOWN|PLACEHOLDER|NA|NONE|NULL|NIL|NOT[-_\s]?APPLICABLE)(?:$|[^A-Za-z0-9])",
+            norm_loc,
+            re.I,
+        )
+        and not re.search(r"(?:^|[^A-Za-z0-9])N\s*/\s*A(?:$|[^A-Za-z0-9])", norm_loc, re.I)
+        and not re.match(r"^not[-_\s]?applicable\b", norm_loc, re.I)
+    )
+
+
+def _section_number_in_document(sec_num: str, doc_text: str) -> bool:
+    esc = re.escape(sec_num)
+    heading_pat = re.compile(
+        rf"(?im)^(?:#{{1,6}}\s*|\\(?:sub)*section\*?\{{|\\chapter\*?\{{|\\paragraph\*?\{{)?\s*"
+        rf"(?:(?:Section|Sec\.?|§)\s*)?{esc}(?![A-Za-z0-9.])(?:[\s.:}}\)\-—–]|$)"
+    )
+    if heading_pat.search(doc_text):
+        return True
+    in_heading_pat = re.compile(
+        rf"(?im)^(?:#{{1,6}}\s+|\\(?:sub)*section\*?\{{).*?(?:§\s*|\b(?:Section|Sec\.?)\s+){esc}(?![A-Za-z0-9.])"
+    )
+    if in_heading_pat.search(doc_text):
+        return True
+    if re.search(rf"\\label\{{(?:sec:|section:)?{esc}\}}", doc_text, re.IGNORECASE):
+        return True
+    # Also resolve auto-numbered LaTeX \section / \subsection / \subsubsection headings.
+    sec_idx = sub_idx = subsub_idx = 0
+    for raw_line in doc_text.splitlines():
+        line = re.sub(r"(?<!\\)%.*$", "", raw_line).strip()
+        if not line:
+            continue
+        for cmd in re.finditer(r"\\((?:sub){0,2})section(?!\*)\s*\{", line):
+            depth = len(cmd.group(1)) // 3
+            if depth == 0:
+                sec_idx += 1
+                sub_idx = 0
+                subsub_idx = 0
+                num_str = str(sec_idx)
+            elif depth == 1:
+                if sec_idx == 0:
+                    sec_idx = 1
+                sub_idx += 1
+                subsub_idx = 0
+                num_str = f"{sec_idx}.{sub_idx}"
+            else:
+                if sec_idx == 0:
+                    sec_idx = 1
+                if sub_idx == 0:
+                    sub_idx = 1
+                subsub_idx += 1
+                num_str = f"{sec_idx}.{sub_idx}.{subsub_idx}"
+            if num_str == sec_num:
+                return True
+    return False
+
+
+def _heading_text_in_document(heading_text: str, doc_text: str) -> bool:
+    cleaned = re.sub(r"\s+", " ", heading_text.strip().strip("#").strip())
+    if not cleaned:
+        return False
+    target = cleaned.casefold()
+    for raw_line in doc_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        md_m = re.match(r"^#{1,6}\s+(.+?)\s*#*$", line)
+        if md_m:
+            cand = re.sub(r"\s+", " ", md_m.group(1)).casefold()
+            if target == cand or target in cand:
+                return True
+            continue
+        tex_m = re.search(r"\\(?:sub)*section\*?\{([^}]*)\}", line, re.IGNORECASE)
+        if tex_m:
+            cand = re.sub(r"\s+", " ", tex_m.group(1)).casefold()
+            if target == cand or target in cand:
+                return True
+            continue
+        plain = re.sub(r"\s+", " ", line).casefold()
+        if plain == target:
+            return True
+    return False
+
+
+def _locator_present_in_document(locator: str, doc_text: str) -> bool:
+    doc_norm = re.sub(r"\s+", " ", doc_text)
+    labels = _LABEL_LOCATOR_RE.findall(locator)
+    if labels:
+        for lbl in labels:
+            if re.search(rf"\\label\{{\s*{re.escape(lbl)}\s*\}}", doc_text):
+                return True
+        return False
+    displays = _DISPLAY_LOCATOR_RE.findall(locator)
+    if displays:
+        for kind, num in displays:
+            kind_l = kind.lower().rstrip(".")
+            if kind_l in {"figure", "fig"}:
+                pat = re.compile(rf"\b(?:Figure|Fig\.?)\s+{re.escape(num)}(?![0-9]|\.\d)", re.IGNORECASE)
+            elif kind_l in {"table", "tab"}:
+                pat = re.compile(rf"\b(?:Table|Tab\.?)\s+{re.escape(num)}(?![0-9]|\.\d)", re.IGNORECASE)
+            elif kind_l in {"equation", "eq"}:
+                pat = re.compile(rf"\b(?:Equation|Eq\.?)\s+{re.escape(num)}(?![0-9]|\.\d)", re.IGNORECASE)
+            else:
+                pat = re.compile(rf"\b{re.escape(kind_l)}\s+{re.escape(num)}(?![0-9]|\.\d)", re.IGNORECASE)
+            if pat.search(doc_norm):
+                return True
+        return False
+    sections = _SECTION_LOCATOR_RE.findall(locator)
+    if sections:
+        return any(_section_number_in_document(sec_num, doc_text) for sec_num in sections)
+    cleaned = re.sub(r"\(\s*pp?\.\s*[^)]+\)", "", locator, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" \t\r\n.,;:-")
+    if not cleaned:
+        return False
+    doc_cf = doc_norm.casefold()
+    if cleaned.casefold() in doc_cf:
+        return True
+    if ":" in cleaned:
+        tail = cleaned.split(":", 1)[1].strip()
+        if len(tail) >= 4 and tail.casefold() in doc_cf:
+            return True
+    return False
+
+
+def _discover_single_in_scope_manuscript(
+    root_resolved: Path, expected_pid: str | None
+) -> list[tuple[str, str]]:
+    search_root = (
+        root_resolved / ".research" / "projects" / expected_pid
+        if expected_pid is not None
+        else root_resolved
+    )
+    if not search_root.is_dir():
+        return []
+    candidate_dirs = [
+        search_root,
+        search_root / "paper",
+        search_root / "manuscript",
+        search_root / "drafts",
+    ]
+    if expected_pid is None:
+        candidate_dirs.append(search_root / "docs")
+    seen: set[Path] = set()
+    candidates: list[Path] = []
+    excluded_names = {
+        "readme.md",
+        "design_brief.md",
+        "run_log.md",
+        "decisions.md",
+        "open_questions.md",
+        "changelog.md",
+        "agents.md",
+        "contributing.md",
+    }
+    for cdir in candidate_dirs:
+        try:
+            if (
+                not cdir.is_dir()
+                or cdir.is_symlink()
+                or (getattr(cdir.lstat(), "st_file_attributes", 0) & 0x400)
+            ):
+                continue
+            for child in sorted(cdir.iterdir()):
+                if not child.is_file():
+                    continue
+                if child.suffix.lower() not in {".md", ".tex", ".txt", ".docx"}:
+                    continue
+                if child.name.lower() in excluded_names:
+                    continue
+                is_named_ms = child.stem.lower() in {"manuscript", "paper", "draft"}
+                in_ms_subdir = cdir.name.lower() in {"paper", "manuscript", "drafts"}
+                if not (is_named_ms or in_ms_subdir):
+                    continue
+                rel_str = child.relative_to(root_resolved).as_posix()
+                res, errs = _resolve_safe_file(
+                    root_resolved=root_resolved,
+                    rel_str=rel_str,
+                    prefix="manuscript",
+                    require_exists=True,
+                    expected_pid=expected_pid,
+                )
+                if res is not None and not errs and res not in seen:
+                    seen.add(res)
+                    candidates.append(res)
+        except OSError:
+            continue
+    if len(candidates) != 1:
+        return []
+    only_path = candidates[0]
+    text = extract_document_text(only_path)
+    if text is None:
+        return []
+    return [(only_path.relative_to(root_resolved).as_posix(), text)]
+
+
+def _check_claim_manuscript_anchors(
+    *,
+    claims_path: Path,
+    claims_list: list[Any],
+    root_resolved: Path,
+    expected_pid: str | None,
+    fig_data: dict[str, Any] | None,
+) -> list[str]:
+    structural_refs: list[tuple[int, int, str, list[str], str | None]] = []
+    for idx, claim in enumerate(claims_list):
+        if not isinstance(claim, dict) or claim.get("status") == "rejected":
+            continue
+        anchors = claim.get("manuscript_anchors")
+        if not isinstance(anchors, list):
+            continue
+        for a_idx, raw_anchor in enumerate(anchors):
+            if not isinstance(raw_anchor, str) or not raw_anchor.strip():
+                continue
+            anchor = raw_anchor.strip()
+            if _EXTERNAL_ANCHOR_RE.search(anchor):
+                continue
+            md_m = _MD_HEADING_ANCHOR_RE.match(anchor)
+            md_heading = md_m.group(1).strip() if md_m else None
+            sec_nums = _SECTION_LOCATOR_RE.findall(anchor)
+            if sec_nums or md_heading:
+                structural_refs.append((idx, a_idx, anchor, sec_nums, md_heading))
+    if not structural_refs:
+        return []
+
+    manuscripts: list[tuple[str, str]] = []
+    seen_doc_paths: set[Path] = set()
+    if isinstance(fig_data, dict):
+        for _sec, _fidx, entry in _extract_display_items(fig_data):
+            doc_path = entry.get("document_path")
+            if not isinstance(doc_path, str) or not doc_path.strip():
+                continue
+            res, errs = _resolve_safe_file(
+                root_resolved=root_resolved,
+                rel_str=doc_path,
+                prefix="manuscript",
+                require_exists=True,
+                expected_pid=expected_pid,
+            )
+            if res is not None and not errs and res not in seen_doc_paths:
+                seen_doc_paths.add(res)
+                text = extract_document_text(res)
+                if text is not None:
+                    manuscripts.append((doc_path, text))
+    if not manuscripts:
+        manuscripts = _discover_single_in_scope_manuscript(root_resolved, expected_pid)
+    if not manuscripts:
+        return []
+
+    errors: list[str] = []
+    for idx, a_idx, anchor, sec_nums, md_heading in structural_refs:
+        found = False
+        for _doc_rel, doc_text in manuscripts:
+            if md_heading and _heading_text_in_document(md_heading, doc_text):
+                found = True
+                break
+            if sec_nums and any(_section_number_in_document(sec_num, doc_text) for sec_num in sec_nums):
+                found = True
+                break
+        if not found:
+            doc_names = ", ".join(rel for rel, _ in manuscripts)
+            errors.append(
+                f"{claims_path}: claims[{idx}].manuscript_anchors[{a_idx}]: referenced manuscript section {anchor!r} not found in {doc_names}"
+            )
     return errors
 
 
@@ -864,6 +1228,7 @@ def validate_claims_file(
             for c in claims_list
             if isinstance(c, dict) and c.get("status") != "rejected" and c.get("figure_or_table")
         ]
+        fig_data_loaded: dict[str, Any] | None = None
         if figures_file is not None:
             fig_data, fig_load_errors = _load_yaml_doc(figures_file)
             if fig_load_errors:
@@ -873,6 +1238,7 @@ def validate_claims_file(
                     f"{figures_file}: <root>: companion figures file must be a YAML mapping/object"
                 )
             else:
+                fig_data_loaded = fig_data
                 if strict:
                     fig_validator = Draft202012Validator(_load_json_schema("figures.schema.json"))
                     fig_schema_errs = sorted(
@@ -893,6 +1259,18 @@ def validate_claims_file(
         elif strict and linked_claims:
             out.append(
                 f"{path}: claims reference figure_or_table entries, but companion figures.yml is missing"
+            )
+        if strict and evidence_root is not None:
+            root_resolved = evidence_root.resolve()
+            expected_pid = _infer_expected_pid(root_resolved, path)
+            out.extend(
+                _check_claim_manuscript_anchors(
+                    claims_path=path,
+                    claims_list=claims_list,
+                    root_resolved=root_resolved,
+                    expected_pid=expected_pid,
+                    fig_data=fig_data_loaded,
+                )
             )
     return out
 
@@ -969,6 +1347,7 @@ def validate_figures_file(
 
     root_resolved = evidence_root.resolve() if evidence_root is not None else None
     expected_pid = _infer_expected_pid(root_resolved, path) if root_resolved is not None else None
+    doc_text_cache: dict[Path, str | None] = {}
     for section, idx, entry in displays:
         raw_did = entry.get("id")
         loc = f"{path}: {section}[{idx}]"
@@ -999,11 +1378,12 @@ def validate_figures_file(
                 )
                 out.extend(errs)
 
+        doc_path = entry.get("document_path")
+        doc_res: Path | None = None
         if root_resolved is not None:
-            doc_path = entry.get("document_path")
             if isinstance(doc_path, str):
                 doc_sha = entry.get("document_sha256")
-                _res, errs = _resolve_safe_file(
+                doc_res, errs = _resolve_safe_file(
                     root_resolved=root_resolved,
                     rel_str=doc_path,
                     prefix=f"{loc}.document_path",
@@ -1040,11 +1420,7 @@ def validate_figures_file(
                     out.extend(errs)
 
         if strict:
-            from research_hub.design_brief import (
-                _is_not_applicable,
-                _is_unresolved_marker,
-                _strip_emphasis_for_tokens,
-            )
+            from research_hub.design_brief import _is_not_applicable
 
             supports_supported = any(
                 cid in supported_claim_ids for cid in _string_list_items(entry.get("supports_claims"))
@@ -1056,29 +1432,9 @@ def validate_figures_file(
                 out.append(
                     f"{loc}.provenance_na_reason: must follow 'not-applicable: <substantive reason>' without placeholder tokens"
                 )
+            raw_loc = entry.get("embedded_locator")
+            valid_locator = _is_valid_embedded_locator(raw_loc)
             if supports_supported and not has_na:
-                raw_loc = entry.get("embedded_locator")
-                loc_str = str(raw_loc or "").strip()
-                norm_loc = (
-                    re.sub(r"^[>*_`~\s]+|[*_`~\s]+$", "", _strip_emphasis_for_tokens(loc_str)).strip()
-                    if isinstance(raw_loc, str)
-                    else ""
-                )
-                valid_locator = (
-                    isinstance(raw_loc, str)
-                    and bool(loc_str)
-                    and bool(norm_loc)
-                    and bool(re.search(r"[^\W_]", norm_loc, re.UNICODE))
-                    and not _is_unresolved_marker(loc_str)
-                    and not re.search(r"<[^<>]{1,80}>|\[[^\[\]]{1,80}\]|\{[^\{\}]{1,80}\}|\.{3,}", loc_str)
-                    and not re.search(
-                        r"(?:^|[^A-Za-z0-9])(?:TODO|TBD|FIXME|XXX|PENDING|UNKNOWN|PLACEHOLDER|NA|NONE|NULL|NIL|NOT[-_\s]?APPLICABLE)(?:$|[^A-Za-z0-9])",
-                        norm_loc,
-                        re.I,
-                    )
-                    and not re.search(r"(?:^|[^A-Za-z0-9])N\s*/\s*A(?:$|[^A-Za-z0-9])", norm_loc, re.I)
-                    and not re.match(r"^not[-_\s]?applicable\b", norm_loc, re.I)
-                )
                 if is_embedded:
                     if not (entry.get("document_path") and entry.get("document_sha256") and valid_locator):
                         out.append(
@@ -1087,6 +1443,20 @@ def validate_figures_file(
                 if not entry.get("source_data") and not entry.get("generating_script"):
                     out.append(
                         f"{loc}: display backing a supported claim requires source_data or generating_script (or valid provenance_na_reason)"
+                    )
+            if (
+                root_resolved is not None
+                and is_embedded
+                and isinstance(doc_path, str)
+                and doc_res is not None
+                and valid_locator
+            ):
+                if doc_res not in doc_text_cache:
+                    doc_text_cache[doc_res] = extract_document_text(doc_res)
+                doc_text = doc_text_cache[doc_res]
+                if doc_text is not None and not _locator_present_in_document(str(raw_loc), doc_text):
+                    out.append(
+                        f"{loc}.embedded_locator: locator {raw_loc!r} not found in resolved document_path {doc_path!r}"
                     )
 
     if claims_data is not None:

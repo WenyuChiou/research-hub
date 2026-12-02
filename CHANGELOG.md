@@ -12,6 +12,26 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-01
+
+### Highlights
+- **Pre-Approval Delivery Redaction & Interrupted ZIP Recovery (`workspace/actions.py`, `workspace/core.py`, `web/src/Delivery.tsx`):** Removed the pre-approval raw-text leak when `include_restricted_sources=true`, added `ActionService.redact_action_for_read` across all action/snapshot/MCP surfaces, enabled fresh re-proposal after `declined`/`cancelled` with `prior_rejected_actions`, enforced non-overwriting atomic ZIP placement, and added `POST /api/v1/actions/<id>/recover` (`inspect`, `retry`, `abandon`).
+- **Pinned `academic-writing-skills 1.7.1` & Manuscript Rebind / Preview (`workspace/writing.py`, `workspace/tasks.py`, `web/src/ManuscriptTools.tsx`, `web/src/Tasks.tsx`, `web/src/VisualInsights.tsx`):** Pinned `academic-writing-skills` `1.7.1` (`e13880e9b0c8b03f50e53be9e71b1a3e4aada440`), added `WritingAdapter.rebind`, `build_envelope`, and `verify_numbers` wrappers, unified single `.paper/` authority resolution across `context_cli.py` and `core.py`, prevented Stage 4 false-green badges when authority or artifacts are stale, and added `GET /api/v1/tasks/<id>/preview` with unified diff and bounded `.docx` structure/tracked-changes/comments inspection.
+- **Strict No-Tools LLM CLI Isolation & External Sync Resilience (`llm_cli.py`, `workspace/agent_chat.py`, `workspace/sync_hooks.py`, `notebooklm/client.py`, `web/src/SyncHooksBar.tsx`):** Excluded `gemini` from `no_tools=True` auto-selection while enforcing strict `no_tools` verification, gated live Zotero assistant mutations on exact `expected_library`/`expected_plan_digest`/`expected_revisions`, persisted progressive NotebookLM/Zotero sync receipts (`upload_receipt.json`, `sync_receipt.json`) with `locked_notebook_id` and retry reconciliation, and surfaced `partial_failure`/`failed` receipts and `failed_items` visibly in the UI.
+- **Paper Memory Locator Verification & Workflow Release Binding (`paper_memory.py`, `workflow_runtime.py`, `cli_workflow.py`):** Rejected residual `rejected` claims in `supports_claims`, added safe bounded `.docx`/`.tex`/`.md` embedded locator and structural heading verification, enforced `release_authorization` + `candidate_manifest_sha256` binding, and added `workflow complete`.
+
+### Added
+- **Candidate Preview & Recovery Routes (`workspace/server.py`, `workspace/service.py`, `workspace/cli.py`):** Added `GET /api/v1/tasks/<id>/preview` (`task preview`), `POST /api/v1/actions/<id>/recover` (`action recover`), `POST /api/v1/projects/<id>/rebind` (`manuscript rebind`), `POST /api/v1/projects/<id>/envelope` (`manuscript envelope`), `POST /api/v1/projects/<id>/verify-numbers` (`manuscript verify-numbers`), `POST /api/v1/projects/<id>/paper-authority` (`project paper-authority`), and `research-hub workflow complete`.
+- **Canonical Citation Keys & Scope Resolution (`web/src/citations.ts`, `web/src/LiteratureLibrary.tsx`, `web/src/AgentHandoffModal.tsx`):** Aligned UI `resolveReadingScope` with `core.py` (normalizing `fulltext` to `full-text` and failing closed on disagreement) and preserved CJK/Unicode authors and deterministic `_2` disambiguation across `.bib`, `.csl.json`, and `@citekey` copy.
+- **Publish Integrity Gate (`.github/workflows/publish.yml`):** Added post-upload PyPI JSON and direct `.whl` SHA-256 verification against local build artifacts.
+
+### Fixed
+- **Encrypted Credential Decryption & MLA Citations (`zotero/client.py`, `writing.py`, `notebooklm/auth.py`):** Decrypted flat `zotero_api_key` values in `_load_credentials()`, fixed MLA author-page inline citations (`(Doe 42)` / `(Doe and Roe)` / `(Doe et al.)`), and tightened NotebookLM session state directory/file permissions via `chmod_sensitive`.
+- **Stage 4 & Writing Freshness Accuracy (`workspace/tasks.py`, `workspace/writing.py`, `web/src/VisualInsights.tsx`):** Included `review` records in `revise`/`rebuttal`/`revision_context` freshness, hashed `.paper/` / `design_brief.md` / `runs/` writing state, and flagged `.paper/` authority drift in `check_alignment`.
+
+### Changed
+- Bumped package version to `1.6.0` and plugin version to `0.5.48`.
+
 ## [1.5.0] - 2026-11-29
 
 ### Highlights

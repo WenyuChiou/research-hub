@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { api, downloadPacket, metaToken, segment } from "./api";
+import { ApiError, api, downloadPacket, metaToken, segment } from "./api";
 import {
   Disclosure,
   ErrorMessage,
   InspectJson,
   MutationForm,
+  ReadText,
   SmallLabel,
   StatusBadge,
 } from "./components";
-import { operationLabel, type Translate } from "./i18n";
+import { apiErrorCodeHint, operationLabel, type Translate } from "./i18n";
 import { AbstractDraftReview, uncertainMutation } from "./AbstractDraft";
-import type { Operation, Task } from "./types";
+import type { Operation, Task, TaskPreviewResponse } from "./types";
 import { TaskWorkingSummaryEditor } from "./WorkingSummaryEditor";
 import { taskFreshnessStatus } from "./taskFreshness";
 
@@ -123,6 +124,41 @@ export function TaskCard({
   const [runLocked, setRunLocked] = useState(false);
   const runLock = useRef(false);
   const [runUncertain, setRunUncertain] = useState(false);
+  const previewKey = `${task.id}:${task.action_hash}`;
+  const previewKeyRef = useRef(previewKey);
+  previewKeyRef.current = previewKey;
+  const [previewState, setPreviewState] = useState<{
+    key: string;
+    status: "loading" | "ready" | "unavailable";
+    data?: TaskPreviewResponse;
+  } | null>(null);
+  const previewMountedRef = useRef(true);
+  useEffect(() => {
+    previewMountedRef.current = true;
+    return () => {
+      previewMountedRef.current = false;
+    };
+  }, []);
+  async function loadCandidatePreview() {
+    if (abstractDraft || !task.result) return;
+    const reqKey = previewKey;
+    setPreviewState({ key: reqKey, status: "loading" });
+    try {
+      const data = await api<TaskPreviewResponse>(
+        `/tasks/${segment(task.id)}/preview`,
+      );
+      if (!previewMountedRef.current || previewKeyRef.current !== reqKey) return;
+      if (!data || typeof data !== "object" || !Array.isArray(data.candidates)) {
+        setPreviewState({ key: reqKey, status: "unavailable" });
+        return;
+      }
+      setPreviewState({ key: reqKey, status: "ready", data });
+    } catch {
+      if (previewMountedRef.current && previewKeyRef.current === reqKey) {
+        setPreviewState({ key: reqKey, status: "unavailable" });
+      }
+    }
+  }
   useEffect(() => {
     // A new object with the same preparable state is not a receipt that an
     // uncertain Run never started. Only observed post-claim/review/terminal
@@ -309,11 +345,16 @@ export function TaskCard({
         </Disclosure>
       )}
       {error !== null && (
-        <ErrorMessage
-          error={error}
-          t={t}
-          guidance={runUncertain ? "uncertain" : "retry"}
-        />
+        <>
+          <ErrorMessage
+            error={error}
+            t={t}
+            guidance={runUncertain ? "uncertain" : "retry"}
+          />
+          {error instanceof ApiError && apiErrorCodeHint(error.code, t) && (
+            <p className="small muted">{apiErrorCodeHint(error.code, t)}</p>
+          )}
+        </>
       )}
       {task.error && <ErrorMessage error={new Error(task.error)} t={t} />}
       {task.blocker && <p role="status">{task.blocker}</p>}
@@ -335,7 +376,149 @@ export function TaskCard({
         </dl>
       </details>
       {task.result ? (
-        <InspectJson title={t("taskOutput")} value={task.result} />
+        (() => {
+          const resultObj =
+            typeof task.result === "object" && task.result !== null
+              ? (task.result as Record<string, unknown>)
+              : null;
+          const resultProse =
+            resultObj && typeof resultObj.prose === "string"
+              ? resultObj.prose.trim()
+              : "";
+          const activePreview =
+            previewState?.key === previewKey ? previewState : null;
+          const previewProse =
+            !resultProse && activePreview?.data?.prose
+              ? activePreview.data.prose.trim()
+              : "";
+          const displayProse = resultProse || previewProse;
+          return (
+            <>
+              {!abstractDraft && displayProse && (
+                <section className="task-prose-preview">
+                  <SmallLabel>{t("prose")}</SmallLabel>
+                  <ReadText value={displayProse} />
+                </section>
+              )}
+              {!abstractDraft && (
+                <div className="candidate-preview-section">
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={activePreview?.status === "loading"}
+                      onClick={() => void loadCandidatePreview()}
+                    >
+                      {activePreview?.status === "loading"
+                        ? t("loadingPreview")
+                        : t("previewCandidates")}
+                    </button>
+                  </div>
+                  {activePreview?.status === "unavailable" && (
+                    <p className="small muted" role="status">
+                      {t("previewUnavailable")}
+                    </p>
+                  )}
+                  {activePreview?.status === "ready" && activePreview.data && (
+                    <div className="candidate-preview-list">
+                      {activePreview.data.candidates.length === 0 ? (
+                        <p className="small muted">{t("noCandidateFiles")}</p>
+                      ) : (
+                        activePreview.data.candidates.map((cand, idx) => {
+                          const badgeTone =
+                            cand.status === "verified"
+                              ? "good"
+                              : cand.status === "hash_mismatch" ||
+                                  cand.status === "missing"
+                                ? "danger"
+                                : "neutral";
+                          const badgeText =
+                            cand.status === "verified"
+                              ? t("candidateVerificationVerified")
+                              : cand.status === "hash_mismatch"
+                                ? t("candidateVerificationMismatch")
+                                : cand.status === "missing"
+                                  ? t("candidateVerificationMissing")
+                                  : cand.status;
+                          return (
+                            <article
+                              className="candidate-preview-card"
+                              key={`${cand.path}-${idx}`}
+                            >
+                              <div className="task-heading">
+                                <code>{cand.path}</code>
+                                {badgeText && (
+                                  <span className={`badge ${badgeTone}`}>
+                                    {badgeText}
+                                  </span>
+                                )}
+                              </div>
+                              {cand.baseline_path && (
+                                <p className="small">
+                                  <SmallLabel>{t("baselinePath")}</SmallLabel>{" "}
+                                  <code>{cand.baseline_path}</code>
+                                </p>
+                              )}
+                              {cand.kind === "docx_structure" && (
+                                <div className="notice" role="status">
+                                  <strong>{t("docxPreviewDisclaimer")}</strong>
+                                  {cand.coverage_notice && (
+                                    <p className="small">{cand.coverage_notice}</p>
+                                  )}
+                                  {(cand.has_tracked_changes ||
+                                    cand.has_comments) && (
+                                    <div className="button-row">
+                                      {cand.has_tracked_changes && (
+                                        <span className="badge warn">
+                                          {t("docxTrackedChanges")}
+                                        </span>
+                                      )}
+                                      {cand.has_comments && (
+                                        <span className="badge warn">
+                                          {t("docxComments")}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              {cand.kind !== "docx_structure" &&
+                                cand.coverage_notice && (
+                                  <p className="small muted">
+                                    {cand.coverage_notice}
+                                  </p>
+                                )}
+                              {cand.unified_diff && (
+                                <div>
+                                  <SmallLabel>{t("baselineDiff")}</SmallLabel>
+                                  <pre className="candidate-diff">
+                                    {cand.unified_diff}
+                                  </pre>
+                                </div>
+                              )}
+                              {typeof cand.content === "string" &&
+                                cand.content.length > 0 && (
+                                  <div>
+                                    <SmallLabel>
+                                      {t("candidateContent")}
+                                    </SmallLabel>
+                                    <pre className="candidate-content">
+                                      {cand.content}
+                                    </pre>
+                                  </div>
+                                )}
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              <InspectJson title={t("taskOutput")} value={task.result} />
+            </>
+          );
+        })()
       ) : !task.error && !task.blocker ? (
         <p className="muted small">{t("noOutput")}</p>
       ) : null}

@@ -126,12 +126,22 @@ export async function auditProject(
   );
 }
 
+/** Integration sync hooks return ok:false with partial_failure or failed receipts on HTTP 200. */
+export async function apiAllowingSyncReceipt<T>(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  return request<T>(path, body, signal, false, undefined, true);
+}
+
 async function request<T>(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
   allowAuditFindings = false,
   workspaceInstance?: string,
+  allowSyncReceipt = false,
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (workspaceInstance) headers["X-Workspace-Instance"] = workspaceInstance;
@@ -152,6 +162,7 @@ async function request<T>(
   });
   let value: {
     ok?: boolean;
+    status?: string;
     error?: string;
     code?: string;
     report?: unknown;
@@ -185,9 +196,15 @@ async function request<T>(
     typeof value.operation === "string" &&
     typeof value.adapter_sha256 === "string" &&
     value.semantic_acceptance === "not_performed";
+  const syncReceipt =
+    allowSyncReceipt &&
+    response.status === 200 &&
+    value.ok === false &&
+    typeof value.status === "string" &&
+    ["partial_failure", "failed"].includes(value.status);
   if (
     (!response.ok && !(response.status === 400 && auditFindings)) ||
-    (value.ok !== true && !auditFindings)
+    (value.ok !== true && !auditFindings && !syncReceipt)
   ) {
     throw new ApiError(
       value.error || `The request failed (HTTP ${response.status}).`,

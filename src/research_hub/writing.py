@@ -55,6 +55,10 @@ def build_inline_citation(paper_meta: dict, style: str = "apa") -> str:
     if normalized_style == "chicago":
         author_part = _join_authors_chicago(surnames)
         return f"({author_part}{' ' + year if year else ''})"
+    if normalized_style == "mla":
+        author_part = _join_authors_chicago(surnames)
+        page = str(paper_meta.get("page", "") or "").strip()
+        return f"({author_part}{' ' + page if page else ''})"
     author_part = _join_authors_chicago(surnames)
     return f"({author_part}{' ' + year if year else ''})"
 

@@ -638,53 +638,157 @@ def context_audit(args, cfg) -> int:
             )
             issues += 1
 
-    paper_dir = (research_dir / ".paper") if project_id is not None else (root / ".paper")
-    claims_path = paper_dir / "claims.yml"
-    figures_path = paper_dir / "figures.yml"
-    if _is_linked_or_escaped(paper_dir, root):
-        print("  [WARN] .paper/ must not be a symlink or escape workspace")
-        issues += 1
+    paper_dir: Path | None = None
+    if project_id is not None:
+        proj_json_scope: str | None = None
+        sqlite_scope: str | None = None
+        project_json_path = research_dir / "project.json"
+        if _is_linked_or_escaped(project_json_path, root):
+            print("  [WARN] project.json must not be a symlink or escape workspace")
+            issues += 1
+        elif project_json_path.is_file():
+            try:
+                proj_meta = json.loads(project_json_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                print(f"  [WARN] project.json is unreadable or invalid ({type(exc).__name__})")
+                issues += 1
+                proj_meta = None
+            if isinstance(proj_meta, dict) and proj_meta.get("paper_dir_scope") is not None:
+                raw_scope = proj_meta.get("paper_dir_scope")
+                if isinstance(raw_scope, str) and raw_scope.strip().lower() in {"project", "root", "none"}:
+                    proj_json_scope = raw_scope.strip().lower()
+                else:
+                    print(f"  [WARN] project.json has invalid paper_dir_scope: {raw_scope!r}")
+                    issues += 1
+
+        sqlite_db_path = root / ".research" / "workspace.sqlite3"
+        sqlite_project_count = 0
+        if sqlite_db_path.is_file() and not _is_linked_or_escaped(sqlite_db_path, root):
+            try:
+                import sqlite3
+
+                with sqlite3.connect(f"{sqlite_db_path.as_uri()}?mode=ro", timeout=2, uri=True) as conn:
+                    has_table = conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'"
+                    ).fetchone()
+                    if has_table:
+                        sqlite_project_count = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+                        row = conn.execute("SELECT body FROM projects WHERE id=?", (project_id,)).fetchone()
+                        if row and isinstance(row[0], str):
+                            sqlite_meta = json.loads(row[0])
+                            raw_scope = sqlite_meta.get("paper_dir_scope") if isinstance(sqlite_meta, dict) else None
+                            if isinstance(raw_scope, str) and raw_scope.strip().lower() in {"project", "root", "none"}:
+                                sqlite_scope = raw_scope.strip().lower()
+            except (OSError, sqlite3.Error, ValueError, TypeError):
+                pass
+
+        # Explicit SQLite paper_dir_scope takes precedence over project.json fallback.
+        effective_scope = sqlite_scope if sqlite_scope is not None else proj_json_scope
+        proj_paper = research_dir / ".paper"
+        root_paper = root / ".paper"
+        proj_linked = _is_linked_or_escaped(proj_paper, root) or _is_linked_or_escaped(
+            proj_paper / "claims.yml", root
+        ) or _is_linked_or_escaped(proj_paper / "figures.yml", root)
+        root_linked = _is_linked_or_escaped(root_paper, root) or _is_linked_or_escaped(
+            root_paper / "claims.yml", root
+        ) or _is_linked_or_escaped(root_paper / "figures.yml", root)
+        if effective_scope == "none":
+            paper_dir = None
+            print("  [INFO] .paper/ authority: none present (SQLite/workspace-only coverage)")
+        elif (effective_scope == "project" and proj_linked) or (effective_scope is None and proj_linked):
+            paper_dir = proj_paper
+        elif (effective_scope == "root" and root_linked) or (
+            effective_scope is None and root_linked and sqlite_project_count <= 1
+        ):
+            paper_dir = root_paper
+        else:
+            from research_hub.workspace.core import WorkspaceError, resolve_project_paper_authority
+
+            meta_arg = {"paper_dir_scope": effective_scope} if effective_scope is not None else None
+            try:
+                authority = resolve_project_paper_authority(
+                    root,
+                    project_id,
+                    project_meta=meta_arg,
+                    multi_project=sqlite_project_count > 1,
+                )
+            except WorkspaceError:
+                paper_dir = proj_paper if proj_linked or effective_scope == "project" else root_paper
+            else:
+                status = authority.get("status")
+                scope = authority.get("scope")
+                if status == "ambiguous":
+                    print(
+                        f"  [WARN] ambiguous .paper/ authority: both .paper/ and .research/projects/{project_id}/.paper/ exist; designate one authority"
+                    )
+                    issues += 1
+                    paper_dir = proj_paper
+                elif scope == "root":
+                    paper_dir = root_paper
+                    print("  [INFO] .paper/ authority resolved to workspace root (.paper/)")
+                elif scope == "project":
+                    paper_dir = proj_paper
+                else:
+                    paper_dir = None
+                    print("  [INFO] .paper/ authority: none present (SQLite/workspace-only coverage)")
     else:
-        figures_linked_or_escaped = _is_linked_or_escaped(figures_path, root)
-        claims_linked_or_escaped = _is_linked_or_escaped(claims_path, root)
-        has_safe_figures = (not figures_linked_or_escaped) and figures_path.exists()
-        if claims_linked_or_escaped:
-            print("  [WARN] .paper/claims.yml must not be a symlink or escape workspace")
+        paper_dir = root / ".paper"
+
+    if paper_dir is not None:
+        claims_path = paper_dir / "claims.yml"
+        figures_path = paper_dir / "figures.yml"
+        if _is_linked_or_escaped(paper_dir, root):
+            print("  [WARN] .paper/ must not be a symlink or escape workspace")
             issues += 1
-        elif claims_path.exists():
-            claim_errs = validate_claims_file(
-                claims_path,
-                evidence_root=root,
-                figures_file=figures_path if has_safe_figures else None,
-                strict=strict,
-                run_receipts=run_report["receipts"],
-                receipt_digests=run_report.get("receipt_digests"),
-                discover_companion=not figures_linked_or_escaped,
-            )
-            if claim_errs:
-                for err in claim_errs:
-                    print(f"  [WARN] {err}")
-                issues += len(claim_errs)
+        else:
+            figures_linked_or_escaped = _is_linked_or_escaped(figures_path, root)
+            claims_linked_or_escaped = _is_linked_or_escaped(claims_path, root)
+            if (
+                not claims_linked_or_escaped
+                and not figures_linked_or_escaped
+                and not claims_path.exists()
+                and not figures_path.exists()
+            ):
+                print("  [INFO] .paper/ authority: none present (SQLite/workspace-only coverage)")
             else:
-                print("  [OK]   .paper/claims.yml validated")
-        has_safe_claims = (not claims_linked_or_escaped) and claims_path.exists()
-        if figures_linked_or_escaped:
-            print("  [WARN] .paper/figures.yml must not be a symlink or escape workspace")
-            issues += 1
-        elif figures_path.exists():
-            fig_errs = validate_figures_file(
-                figures_path,
-                evidence_root=root,
-                claims_file=claims_path if has_safe_claims else None,
-                strict=strict,
-                discover_companion=not claims_linked_or_escaped,
-            )
-            if fig_errs:
-                for err in fig_errs:
-                    print(f"  [WARN] {err}")
-                issues += len(fig_errs)
-            else:
-                print("  [OK]   .paper/figures.yml validated")
+                has_safe_figures = (not figures_linked_or_escaped) and figures_path.exists()
+                if claims_linked_or_escaped:
+                    print("  [WARN] .paper/claims.yml must not be a symlink or escape workspace")
+                    issues += 1
+                elif claims_path.exists():
+                    claim_errs = validate_claims_file(
+                        claims_path,
+                        evidence_root=root,
+                        figures_file=figures_path if has_safe_figures else None,
+                        strict=strict,
+                        run_receipts=run_report["receipts"],
+                        receipt_digests=run_report.get("receipt_digests"),
+                        discover_companion=not figures_linked_or_escaped,
+                    )
+                    if claim_errs:
+                        for err in claim_errs:
+                            print(f"  [WARN] {err}")
+                        issues += len(claim_errs)
+                    else:
+                        print("  [OK]   .paper/claims.yml validated")
+                has_safe_claims = (not claims_linked_or_escaped) and claims_path.exists()
+                if figures_linked_or_escaped:
+                    print("  [WARN] .paper/figures.yml must not be a symlink or escape workspace")
+                    issues += 1
+                elif figures_path.exists():
+                    fig_errs = validate_figures_file(
+                        figures_path,
+                        evidence_root=root,
+                        claims_file=claims_path if has_safe_claims else None,
+                        strict=strict,
+                        discover_companion=not claims_linked_or_escaped,
+                    )
+                    if fig_errs:
+                        for err in fig_errs:
+                            print(f"  [WARN] {err}")
+                        issues += len(fig_errs)
+                    else:
+                        print("  [OK]   .paper/figures.yml validated")
 
     if issues == 0:
         print("\n[context audit] all checks passed")

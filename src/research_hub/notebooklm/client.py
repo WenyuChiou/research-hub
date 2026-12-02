@@ -67,6 +67,7 @@ class UploadResult:
     error: str = ""
     title: str = ""
     retryable: bool = True
+    source_id: str = ""
 
     @property
     def ok(self) -> bool:
@@ -187,6 +188,37 @@ class NotebookLMClient:
         except Exception as exc:
             raise NotebookLMError(f"failed to list notebooks: {exc}") from exc
 
+    def get_notebook_by_id(self, notebook_id: str) -> NotebookHandle | None:
+        """Resolve a NotebookLM notebook strictly by its exact notebook_id."""
+        target_id = str(notebook_id or "").strip()
+        if not target_id:
+            return None
+        for notebook in self.list_notebooks():
+            if notebook.notebook_id == target_id:
+                return notebook
+        return None
+
+    def resolve_project_notebook(
+        self, title: str, *, locked_notebook_id: str = ""
+    ) -> NotebookHandle:
+        """Resolve a project's locked notebook by ID or create a new notebook when unlocked.
+
+        If ``locked_notebook_id`` is non-empty, resolves strictly by ID and raises
+        ``NotebookLMError`` when absent rather than hijacking a same-titled notebook.
+        When ``locked_notebook_id`` is empty, creates a dedicated notebook so
+        colliding titles across projects do not share remote notebooks silently.
+        """
+        locked_id = str(locked_notebook_id or "").strip()
+        if locked_id:
+            found = self.get_notebook_by_id(locked_id)
+            if found is None:
+                raise NotebookLMError(
+                    f"Locked NotebookLM notebook '{locked_id}' was not found on remote; "
+                    f"refusing to hijack another notebook with title '{title}'."
+                )
+            return found
+        return self.create_notebook(title)
+
     def find_or_create_notebook(self, title: str) -> NotebookHandle:
         for notebook in self.list_notebooks():
             if notebook.name == title:
@@ -253,26 +285,29 @@ class NotebookLMClient:
                 else title if text          # F8: keep caller's paper title
                 else url
             )
+            source_id = str(getattr(source, "id", "") or getattr(source, "source_id", "") or "")
             return UploadResult(
                 source_kind=source_kind,
                 path_or_url=path_or_url,
                 success=True,
                 title=source_title,
+                source_id=source_id,
             )
         except Exception as exc:
             # The SDK knows whether a mutation may already have committed.
             # Post-registration file failures may be unwrapped OSErrors with
             # source_id/stage attributes, not only typed SDK exceptions.
+            err_source_id = str(getattr(exc, "source_id", "") or "")
             retryable = not (
                 getattr(exc, "unconfirmed", False)
                 or getattr(exc, "commit_state", None) == "confirmed"
-                or getattr(exc, "source_id", None)
+                or err_source_id
             )
             detail = str(exc)
             if not retryable:
                 detail += " Inspect the notebook before retrying; this upload may already exist."
             return UploadResult(source_kind=source_kind, path_or_url=path_or_url,
-                                error=detail, retryable=retryable)
+                                error=detail, retryable=retryable, source_id=err_source_id)
 
     def upload_pdf(self, pdf_path: Path) -> UploadResult:
         notebook_id = getattr(self, "_active_notebook_id", "")

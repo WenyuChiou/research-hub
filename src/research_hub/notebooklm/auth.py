@@ -33,14 +33,29 @@ def _tighten_state_file_perms(target: Path) -> None:
     state.json file itself stayed at default umask (0644 on POSIX,
     world-readable). state.json holds Google session cookies; any
     local user could read it and hijack the NLM session. On Windows,
-    chmod_sensitive is currently a no-op (G3 P2 #14 will fix that in
-    a separate wave); the POSIX path tightens to 0600 immediately.
+    chmod_sensitive restricts ACLs via icacls; the POSIX path tightens
+    to 0600 immediately.
     """
     if not target.is_file():
         return
     try:
         from research_hub.security import chmod_sensitive
         chmod_sensitive(target, mode=0o600)
+    except Exception as exc:
+        print(
+            f"  [nlm] WARN could not tighten {target} permissions: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+
+
+def _tighten_dir_perms(target: Path) -> None:
+    """Restrict a NotebookLM session directory to user-only (0700 / Windows ACL)."""
+    if not target.is_dir():
+        return
+    try:
+        from research_hub.security import chmod_sensitive
+        chmod_sensitive(target, mode=0o700)
     except Exception as exc:
         print(
             f"  [nlm] WARN could not tighten {target} permissions: "
@@ -259,12 +274,19 @@ def import_session(
             shutil.rmtree(dest_session_dir)
         dest_session_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(source_session_dir, dest_session_dir)
+        _tighten_dir_perms(dest_session_dir)
         copied_files = [path for path in dest_session_dir.rglob("*") if path.is_file()]
+        for subdir in (path for path in dest_session_dir.rglob("*") if path.is_dir()):
+            _tighten_dir_perms(subdir)
+        for copied_file in copied_files:
+            _tighten_state_file_perms(copied_file)
         files_copied += len(copied_files)
         bytes_copied += sum(path.stat().st_size for path in copied_files)
 
     dest_state_file.parent.mkdir(parents=True, exist_ok=True)
+    _tighten_dir_perms(dest_state_file.parent)
     shutil.copy2(source_state_file, dest_state_file)
+    _tighten_state_file_perms(dest_state_file)
     files_copied += 1
     bytes_copied += dest_state_file.stat().st_size
 
@@ -313,6 +335,7 @@ def login_from_browser(
         cmd.append(browser)
     rc = subprocess.run(cmd, check=False).returncode
     if rc == 0:
+        _tighten_dir_perms(state_file.parent)
         _tighten_state_file_perms(state_file)
     return rc
 
