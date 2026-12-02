@@ -12,6 +12,22 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-02
+
+### Highlights
+- **Pinned `academic-writing-skills 1.8.0` & Manuscript Ledger / Triad / Scoped Pass (`workspace/writing.py`, `workspace/cli.py`, `workspace/server.py`, `web/src/ManuscriptTools.tsx`):** Pinned `academic-writing-skills` `1.8.0` (`e8bebcef31dcb646a1115b04e1148ef4e90c3469`), added `WritingAdapter.init_ledger` (`manuscript ledger`), `audit_revision_triad` (`manuscript triad`), and strictly offline `envelope-only` `scoped_pass` (`manuscript scoped-pass`), plus `audit` extensions (`--before`, `--prose-diff` for `candidate`, and `--docx-mode` for `docx`).
+- **Tier B Opt-In Submission Readiness & Human Waivers (`workspace/readiness.py`, `workspace/service.py`, `workspace/server.py`, `web/src/Delivery.tsx`):** Added strictly read-only 5-pillar readiness assessment (`manuscript_binding`, `delivery_candidates`, `paper_memory`, `bibliography`, `run_receipts`) via `project submission-readiness` and `GET /api/v1/projects/<id>/submission-readiness`, plus human-gated, snapshot-bound waivers (`project submission-waiver`, `POST /api/v1/projects/<id>/submission-waiver`) that invalidate automatically on input drift and never alter Tier A `prepare_delivery()` or authorize publication (`publication_authorized: false`).
+- **Workstation Tour & Bilingual Documentation (`README.md`, `README.zh-TW.md`, `docs/`):** Added `v1.7.0` showcase captures for Manuscript Writing 1.8.0 Tools and Review & Delivery Submission Readiness, and documented all new `manuscript` and `project` CLI/REST contracts.
+
+### Added
+- **Writing 1.8.0 CLI & REST Routes (`workspace/cli.py`, `workspace/server.py`, `workspace/service.py`):** Added `manuscript ledger` (`POST /api/v1/projects/<id>/ledger`), `manuscript triad` (`POST /api/v1/projects/<id>/triad`), `manuscript scoped-pass` (`POST /api/v1/projects/<id>/scoped-pass`), and `audit` parameters (`before`, `prose_diff`, `docx_mode` across `default`, `clean-submission`, `clean-labeled`, `track-changes`).
+- **Submission Readiness & Waiver Routes (`workspace/readiness.py`, `workspace/cli.py`, `workspace/server.py`):** Added `project submission-readiness` (`GET /api/v1/projects/<id>/submission-readiness`) and interactive/token-gated `project submission-waiver` (`POST /api/v1/projects/<id>/submission-waiver` requiring `X-Human-Token`).
+- **Writing 1.8.0 & Readiness UI (`web/src/ManuscriptTools.tsx`, `web/src/Delivery.tsx`, `web/src/api.ts`, `web/src/i18n.ts`):** Added tabbed `Writing ledger`, `Revision triad`, and `Scoped pass` panels, `before` / `prose_diff` / `docx_mode` controls in `Audit checks`, and the separated `Submission Readiness` panel in **Review & delivery**.
+
+### Changed
+- Pinned `academic-writing-skills` `1.8.0` (`e8bebcef31dcb646a1115b04e1148ef4e90c3469`, manifest SHA-256 `2308adfbd6349087c891e3dd73a07ff1acbd75b63cd7aafb66db663b9447d780`, bundle SHA-256 `8241ec705729388568d0d08f44babe2f0e39b99f5215f58e7bb727f3036d9728`) in `docs/workspace-writing-source.json`, `.github/workflows/ci.yml`, and bilingual workspace guides.
+- Bumped package version to `1.7.0` and plugin version to `0.5.49`.
+
 ## [1.6.0] - 2026-12-01
 
 ### Highlights

@@ -80,8 +80,8 @@ py -3 -m venv .venv
 | **文獻** | **閱讀**、**總表**（`Markdown`／`CSV` 匯出）、**矩陣**、`#` 標籤、**APA／BibTeX／RIS** 一鍵引用與唯讀 Obsidian 瀏覽。 |
 | **證據** | 將研究主張綁定至已驗證來源 ID，提前抓出僅憑摘要或單一來源的脆弱論點。 |
 | **設計與結果** | 追蹤研究方法、實驗執行收據（`research-hub context record-run`）、研究限制與 SHA-256 分析產物。 |
-| **論文** | 追蹤 **Word**、**LaTeX** 或 **Markdown** 稿件、輸入新鮮度與 `.paper/claims.yml`／`.paper/figures.yml` 雙向綁定。 |
-| **審閱與交付** | 審核 AI 寫作提案（`awaiting_human`）、在本機留下人類接受決定並打包驗證通過的交付 ZIP。 |
+| **論文** | 追蹤 **Word**、**LaTeX** 或 **Markdown** 稿件、`.paper/` 權威狀態、**Writing 1.8.0** 寫作帳本、修訂三件組稽核與離線分區段落作業。 |
+| **審閱與交付** | 審核 AI 寫作提案（`awaiting_human`）、檢視五大支柱**投稿整備清單**與人工授權豁免，並於本機核准打包驗證交付 ZIP。 |
 
 > *點擊下方任意截圖可檢視原始 `2880×1800` 高畫質介面細節。*
 
@@ -92,7 +92,11 @@ py -3 -m venv .venv
 [![深色模式文獻閱讀工作臺：顯示深色巖灰介面、閱讀覆蓋比例條、結構化標籤、已保存摘要與一鍵複製 APA、BibTeX、citekey 及下載 RIS 按鈕。](docs/images/showcase-dark-desk.zh-TW.png)](docs/images/showcase-dark-desk.zh-TW.png)
 
 <details>
-<summary>更多實機畫面與架構圖：文獻矩陣、三方同步設定中心、研究生命週期與 AI 寫作審閱流程</summary>
+<summary>更多實機畫面與架構圖：Writing 1.8.0 寫作工具、投稿整備清單、文獻矩陣、三方同步設定中心與研究流程</summary>
+
+[![淺色模式論文頁面 Writing 1.8.0 工具：顯示文稿檢查、寫作帳本、修訂三件組稽核與分區段落作業分頁，以及離線 envelope-only 分區作業完成結果。](docs/images/showcase-v170-writing-tools.en.png)](docs/images/showcase-v170-writing-tools.en.png)
+
+[![深色模式審閱與交付投稿整備清單：顯示五大支柱整備檢核結果、未授權發表提醒、快照指紋與人工豁免控制項。](docs/images/showcase-v170-submission-readiness.en.png)](docs/images/showcase-v170-submission-readiness.en.png)
 
 [![深色模式文獻交叉矩陣：將專案文獻與閱讀範圍、篩選狀態、證據引用數及結構化主題標籤欄位進行二維交叉比對。](docs/images/showcase-dark-matrix.zh-TW.png)](docs/images/showcase-dark-matrix.zh-TW.png)
 

@@ -80,8 +80,8 @@ Try your first 60-second walkthrough directly in the running demo:
 | **Literature** | **Reader**, **Master table** (`Markdown` / `CSV`), **Matrix**, `#` labels, **APA / BibTeX / RIS**, and Obsidian snapshot browsing. |
 | **Evidence** | Bind claims to verified source IDs and catch abstract-only or single-source fragility early. |
 | **Design & results** | Track research methods, run receipts (`research-hub context record-run`), limitations, and SHA-256 artifacts. |
-| **Manuscript** | Track **Word**, **LaTeX**, or **Markdown** drafts, input freshness, and `.paper/claims.yml` / `.paper/figures.yml` links. |
-| **Review & delivery** | Review AI proposals (`awaiting_human`), approve decisions locally, and package verified delivery ZIPs. |
+| **Manuscript** | Track **Word**, **LaTeX**, or **Markdown** drafts, `.paper/` authority, **Writing 1.8.0** ledger, revision triad, and offline scoped passes. |
+| **Review & delivery** | Review AI proposals (`awaiting_human`), inspect 5-pillar **Submission Readiness** with human-gated waivers, approve locally, and package verified ZIPs. |
 
 > *Click any screenshot below to view full `2880×1800` workstation details.*
 
@@ -92,7 +92,11 @@ Try your first 60-second walkthrough directly in the running demo:
 [![Dark Mode Literature Reading Desk showing deep-slate surfaces, reading scope breakdown, scoped labels, saved summary, and 1-click APA, BibTeX, citekey, and RIS actions.](docs/images/showcase-dark-desk.en.png)](docs/images/showcase-dark-desk.en.png)
 
 <details>
-<summary>More screenshots & diagrams: Literature Matrix, Settings Sync Hub, Lifecycle & AI Writing Flow</summary>
+<summary>More screenshots & diagrams: Writing 1.8.0 Tools, Submission Readiness, Matrix, Settings Sync Hub & Architecture</summary>
+
+[![Light Mode Manuscript Writing 1.8.0 Tools showing the Audit checks, Writing ledger, Revision triad, and Scoped pass tabs with an offline envelope-only scoped pass completed on demo manuscript data.](docs/images/showcase-v170-writing-tools.en.png)](docs/images/showcase-v170-writing-tools.en.png)
+
+[![Dark Mode Review and Delivery Submission Readiness panel showing the 5-pillar checklist verdict, non-authorization notice, snapshot fingerprint, and human-gated waiver controls.](docs/images/showcase-v170-submission-readiness.en.png)](docs/images/showcase-v170-submission-readiness.en.png)
 
 [![Dark Mode Literature Synthesis Matrix cross-tabulating papers against reading scope, screening triage, evidence citation counts, and scoped theme label columns.](docs/images/showcase-dark-matrix.en.png)](docs/images/showcase-dark-matrix.en.png)
 

@@ -15,6 +15,14 @@ backup checklist + a historical appendix for very old releases.
 
 > **Backup first.** Before any upgrade that crosses a major version: copy your `~/.research_hub/` config dir AND your vault's `.research_hub/` dir somewhere safe. The vault `.md` files don't need backup (they're never destructively modified by upgrades).
 
+## v1.6 -> v1.7
+
+### Released in v1.7.0 (Writing 1.8.0 Integration & Opt-In Submission Readiness)
+
+- Upgrade directly with `pip install -U research-hub-pipeline` (existing vaults, SQLite workspace ledgers, and workflow state need no automatic migration).
+- **Optional writing adapter upgraded to `academic-writing-skills 1.8.0`:** If you configure `RESEARCH_HUB_WRITING_ADAPTER`, update your detached producer checkout to commit `e8bebcef31dcb646a1115b04e1148ef4e90c3469` (manifest SHA-256 `2308adfbd6349087c891e3dd73a07ff1acbd75b63cd7aafb66db663b9447d780`) and re-run `build_adapter_bundle.py --check` to enable `manuscript ledger`, `manuscript triad`, `manuscript scoped-pass`, and `audit --before` / `--prose-diff` / `--docx-mode`.
+- **Opt-in Tier B Submission Readiness & Waivers:** `research-hub project submission-readiness` and the **Submission Readiness** panel in **Review & delivery** perform strictly read-only 5-pillar assessments (`publication_authorized: false`). Human-gated waivers (`project submission-waiver`) are stored per project in `submission_waivers.json`, bind to the current `snapshot_fingerprint`, go stale automatically on input changes, and never alter Tier A `prepare_delivery()` approval requirements.
+
 ## v1.2 -> v1.3
 
 ### Released in v1.3.0 (Visual Research Workstation, Sync Hub & AI Assistant Console)
