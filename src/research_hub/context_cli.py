@@ -660,6 +660,28 @@ def context_audit(args, cfg) -> int:
                     print(f"  [WARN] project.json has invalid paper_dir_scope: {raw_scope!r}")
                     issues += 1
 
+        sqlite_db_path = root / ".research" / "workspace.sqlite3"
+        sqlite_project_count = 0
+        if sqlite_db_path.is_file() and not _is_linked_or_escaped(sqlite_db_path, root):
+            try:
+                import sqlite3
+
+                with sqlite3.connect(f"{sqlite_db_path.as_uri()}?mode=ro", timeout=2, uri=True) as conn:
+                    has_table = conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'"
+                    ).fetchone()
+                    if has_table:
+                        sqlite_project_count = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+                        if paper_dir_scope is None:
+                            row = conn.execute("SELECT body FROM projects WHERE id=?", (project_id,)).fetchone()
+                            if row and isinstance(row[0], str):
+                                sqlite_meta = json.loads(row[0])
+                                raw_scope = sqlite_meta.get("paper_dir_scope") if isinstance(sqlite_meta, dict) else None
+                                if isinstance(raw_scope, str) and raw_scope.strip().lower() in {"project", "root", "none"}:
+                                    paper_dir_scope = raw_scope.strip().lower()
+            except (OSError, sqlite3.Error, ValueError, TypeError):
+                pass
+
         proj_paper = research_dir / ".paper"
         root_paper = root / ".paper"
         if paper_dir_scope == "none":
@@ -692,6 +714,7 @@ def context_audit(args, cfg) -> int:
                     project_count = sum(1 for p in projects_parent.iterdir() if p.is_dir())
                 except OSError:
                     project_count = 2
+            project_count = max(project_count, sqlite_project_count)
             if proj_linked:
                 paper_dir = proj_paper
             elif proj_has and root_has:

@@ -97,7 +97,9 @@ export function ManuscriptTools({
   const errorHint =
     error instanceof ApiError ? apiErrorCodeHint(error.code, t) : null;
   const authorityPath =
-    detail.paper_authority?.path || detail.paper_authority?.paper_dir;
+    detail.paper_authority?.relative_path ||
+    detail.paper_authority?.path ||
+    detail.paper_authority?.paper_dir;
   return (
     <Panel title={t("writingChecks")} className="writing-tools">
       <div className="tool-intro">

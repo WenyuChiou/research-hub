@@ -230,6 +230,7 @@ export interface PaperAuthority {
   status?: string;
   scope?: string;
   path?: string;
+  relative_path?: string | null;
   paper_dir?: string;
   warning?: string;
   claims_present?: boolean;
@@ -240,6 +241,7 @@ export interface PaperAuthority {
 export interface TaskPreviewCandidate {
   path: string;
   sha256?: string;
+  observed_sha256?: string;
   status?: string;
   kind?: string;
   content?: string;
@@ -248,6 +250,7 @@ export interface TaskPreviewCandidate {
   coverage_notice?: string;
   has_tracked_changes?: boolean;
   has_comments?: boolean;
+  truncated?: boolean;
 }
 export interface TaskPreviewResponse {
   ok: true;

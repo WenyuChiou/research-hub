@@ -1117,6 +1117,7 @@ export const en = {
   warningAuthorityResearchStale: "Manuscript authority needs review: research authority alignment is stale. Review existing state explicitly or rebind.",
   warningAuthorityWrongProject: "Manuscript authority needs review: manuscript state belongs to another project.",
   warningAuthorityMalformed: "Manuscript authority needs review: manuscript alignment metadata is malformed.",
+  warningAuthorityPaperChanged: "Manuscript authority needs review: .paper/ claims or figures changed; review and rebind manuscript state.",
   warningSourceChangedPrefix: "Source changed or unavailable: ",
   warningAmbiguousPaper: "Ambiguous .paper/ authority detected; designate a single project or root authority.",
   errorCodeStaleAlignment: "Manuscript state is out of alignment with current artifacts or questions. Rebind manuscript state to sync.",
@@ -2205,6 +2206,7 @@ export const zhTW: Record<MessageKey, string> = {
   warningAuthorityResearchStale: "論文規範狀態需要檢核：研究證據來源對齊已過時，請明確檢視現有狀態或重新綁定。",
   warningAuthorityWrongProject: "論文規範狀態需要檢核：manuscript_state.json 屬於另一個專案。",
   warningAuthorityMalformed: "論文規範狀態需要檢核：論文對齊中繼資料格式不正確。",
+  warningAuthorityPaperChanged: "論文規範狀態需要檢核：.paper/ 主張或圖表檔案已變更，請檢視並重新綁定論文狀態。",
   warningSourceChangedPrefix: "來源已變更或無法讀取：",
   warningAmbiguousPaper: "偵測到重複的 .paper/ 權威來源；請指定單一專案或根目錄權威路徑。",
   errorCodeStaleAlignment: "論文狀態與目前的檔案或研究問題不同步，請使用「重新綁定論文狀態」。",
@@ -2255,6 +2257,9 @@ export function projectWarningLabel(warning: string, t: Translate): string {
     }
     if (detail.startsWith("Malformed manuscript")) {
       return t("warningAuthorityMalformed");
+    }
+    if (detail.startsWith("Manuscript .paper/ authority changed")) {
+      return t("warningAuthorityPaperChanged");
     }
     if (/ambiguous \.paper\//i.test(detail)) {
       return t("warningAmbiguousPaper");

@@ -288,6 +288,7 @@ export interface ResearchStageStepperProps {
 }
 
 const MANUSCRIPT_ROLES = new Set(["main_manuscript", "supplement", "reviewer_response"]);
+const STAGE4_ARTIFACT_ROLES = new Set(["main_manuscript", "supplement", "reviewer_response", "figure", "table"]);
 
 export function ResearchStageStepper({
   sources,
@@ -332,7 +333,7 @@ export function ResearchStageStepper({
     w.startsWith("Manuscript authority needs review:"),
   );
   const manuscriptArtifactStale = Boolean(
-    artifacts?.some((a) => MANUSCRIPT_ROLES.has(a.role) && a.current === false),
+    artifacts?.some((a) => STAGE4_ARTIFACT_ROLES.has(a.role) && a.current === false),
   );
   const authorityBound = hasBoundState && !authorityStale;
   const activeManuscriptArtifacts = artifacts

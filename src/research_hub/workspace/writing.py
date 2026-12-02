@@ -51,6 +51,23 @@ def check_alignment(workspace, project_id: str, state: dict) -> None:
     bound_questions = {(q.get("id"), q.get("text")) for q in state.get("contract", {}).get("questions", [])}
     if expected != actual or not questions.issubset(bound_questions):
         raise WorkspaceError("Manuscript alignment is stale. Review manuscript_state.json against project show, explicitly update intended artifact IDs/paths and questions, then bind again. Existing authority was preserved.", "stale_alignment")
+    if "paper_authority" in state:
+        recorded_pa = state.get("paper_authority")
+        if not isinstance(recorded_pa, dict):
+            raise WorkspaceError("Malformed manuscript paper authority", "stale_alignment")
+        current_pa = resolve_project_paper_authority(
+            workspace.root,
+            project_id,
+            project_meta=workspace.project(project_id),
+            multi_project=len(workspace.list_projects()) > 1,
+        )
+        if (
+            recorded_pa.get("scope") != current_pa.get("scope")
+            or recorded_pa.get("status") != current_pa.get("status")
+            or recorded_pa.get("relative_path") != current_pa.get("relative_path")
+            or (recorded_pa.get("files") or {}) != (current_pa.get("files") or {})
+        ):
+            raise WorkspaceError("Manuscript .paper/ authority changed; review and rebind manuscript state.", "stale_alignment")
 
 
 class WritingAdapter:

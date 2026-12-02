@@ -482,6 +482,12 @@ export function TaskCard({
                                   )}
                                 </div>
                               )}
+                              {cand.kind !== "docx_structure" &&
+                                cand.coverage_notice && (
+                                  <p className="small muted">
+                                    {cand.coverage_notice}
+                                  </p>
+                                )}
                               {cand.unified_diff && (
                                 <div>
                                   <SmallLabel>{t("baselineDiff")}</SmallLabel>
