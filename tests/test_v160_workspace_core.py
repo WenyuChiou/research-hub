@@ -334,10 +334,10 @@ def test_p1_3_repropose_and_interrupted_zip_recovery_and_routes(tmp_path, monkey
     t2 = tasks.decide(t2["id"], outcome="accept", actor="lead", rationale="Ok", action_hash=t2["action_hash"], proof=_LOCAL_HUMAN)
     act_c = actions.prepare_delivery("study", task_ids=[t2["id"]])
     act_c = actions.decide(act_c["id"], outcome="accept", actor="lead", rationale="Ship", action_hash=act_c["action_hash"], proof=_LOCAL_HUMAN)
-    monkeypatch.setattr(actions, "reconcile", lambda _id: (_ for _ in ()).throw(RuntimeError("crash")))
-    with pytest.raises(RuntimeError):
-        actions.execute(act_c["id"])
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(actions, "reconcile", lambda _id: (_ for _ in ()).throw(RuntimeError("crash")))
+        with pytest.raises(RuntimeError):
+            actions.execute(act_c["id"])
     corrupt_zip = ws.root / f".research/deliveries/{act_c['id']}.zip"
     corrupt_zip.write_bytes(b"CORRUPT_BYTES")
 
