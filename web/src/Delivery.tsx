@@ -1,5 +1,12 @@
-import { useState } from "react";
-import { ApiError, api, metaToken, segment } from "./api";
+import { useEffect, useState } from "react";
+import {
+  ApiError,
+  api,
+  fetchSubmissionReadiness,
+  metaToken,
+  mutateSubmissionWaiver,
+  segment,
+} from "./api";
 import {
   EmptyState,
   ErrorMessage,
@@ -9,8 +16,22 @@ import {
   ReadText,
   SmallLabel,
 } from "./components";
-import { apiErrorCodeHint, operationLabel, statusLabel, statusTone, type Translate } from "./i18n";
-import type { DeliveryAction, Task } from "./types";
+import {
+  apiErrorCodeHint,
+  operationLabel,
+  readinessCategoryLabel,
+  statusLabel,
+  statusTone,
+  type Translate,
+} from "./i18n";
+import type {
+  DeliveryAction,
+  ReadinessCheckStatus,
+  ReadinessVerdict,
+  SubmissionReadinessCheck,
+  SubmissionReadinessResponse,
+  Task,
+} from "./types";
 import { taskFreshnessStatus } from "./taskFreshness";
 
 export function candidateArtifacts(
@@ -353,5 +374,362 @@ export function DeliveryCard({ action, t, onSaved }: DeliveryCardProps) {
         </section>
       )}
     </article>
+  );
+}
+
+const READINESS_CATEGORY_ORDER = [
+  "manuscript_binding",
+  "delivery_candidates",
+  "paper_memory",
+  "bibliography",
+  "run_receipts",
+] as const;
+
+function verdictBadgeTone(verdict: ReadinessVerdict): string {
+  if (verdict === "ready") return "good";
+  if (verdict === "ready_with_waivers") return "warn";
+  return "danger";
+}
+
+function verdictLabel(verdict: ReadinessVerdict, t: Translate): string {
+  if (verdict === "ready") return t("readinessVerdictReady");
+  if (verdict === "ready_with_waivers") {
+    return t("readinessVerdictReadyWithWaivers");
+  }
+  return t("readinessVerdictNotReady");
+}
+
+function checkStatusTone(status: ReadinessCheckStatus): string {
+  if (status === "pass") return "good";
+  if (status === "block") return "danger";
+  return "warn";
+}
+
+function checkStatusLabel(status: ReadinessCheckStatus, t: Translate): string {
+  if (status === "pass") return t("readinessStatusPass");
+  if (status === "warn") return t("readinessStatusWarn");
+  if (status === "block") return t("readinessStatusBlock");
+  return t("readinessStatusWaived");
+}
+
+function groupReadinessChecks(
+  checks: SubmissionReadinessCheck[],
+): [string, SubmissionReadinessCheck[]][] {
+  const byCategory = new Map<string, SubmissionReadinessCheck[]>();
+  for (const check of checks) {
+    const key = check.category || "other";
+    const bucket = byCategory.get(key);
+    if (bucket) bucket.push(check);
+    else byCategory.set(key, [check]);
+  }
+  const ordered: [string, SubmissionReadinessCheck[]][] = [];
+  for (const category of READINESS_CATEGORY_ORDER) {
+    const items = byCategory.get(category);
+    if (items?.length) {
+      ordered.push([category, items]);
+      byCategory.delete(category);
+    }
+  }
+  for (const [category, items] of byCategory.entries()) {
+    ordered.push([category, items]);
+  }
+  return ordered;
+}
+
+export interface SubmissionReadinessPanelProps {
+  projectId: string;
+  t: Translate;
+  onSaved?: (message: string) => Promise<void>;
+}
+
+/** Tier B opt-in submission readiness checklist with human-gated waivers. */
+export function SubmissionReadinessPanel({
+  projectId,
+  t,
+  onSaved,
+}: SubmissionReadinessPanelProps) {
+  const [readiness, setReadiness] =
+    useState<SubmissionReadinessResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [mutatingId, setMutatingId] = useState<string | null>(null);
+  const [waiverDraftCheckId, setWaiverDraftCheckId] = useState<string | null>(
+    null,
+  );
+  const [error, setError] = useState<unknown>(null);
+
+  const humanEnabled = Boolean(metaToken("research-hub-human-token"));
+
+  useEffect(() => {
+    setReadiness(null);
+    setWaiverDraftCheckId(null);
+    setError(null);
+  }, [projectId]);
+
+  async function loadReadiness() {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await fetchSubmissionReadiness(projectId);
+      setReadiness(result);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitWaiver(
+    action: "add" | "remove",
+    checkId: string,
+    actor?: string,
+    rationale?: string,
+  ) {
+    setMutatingId(checkId);
+    setError(null);
+    try {
+      const result = await mutateSubmissionWaiver(projectId, {
+        action,
+        check_id: checkId,
+        ...(actor ? { actor } : {}),
+        ...(rationale ? { rationale } : {}),
+      });
+      if (result.readiness) {
+        setReadiness(result.readiness);
+      } else {
+        const refreshed = await fetchSubmissionReadiness(projectId);
+        setReadiness(refreshed);
+      }
+      if (action === "add") setWaiverDraftCheckId(null);
+      await onSaved?.(
+        t(action === "add" ? "waiverRecorded" : "waiverRemoved"),
+      );
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setMutatingId(null);
+    }
+  }
+
+  const errorHint =
+    error instanceof ApiError ? apiErrorCodeHint(error.code, t) : null;
+  const groupedChecks = readiness ? groupReadinessChecks(readiness.checks) : [];
+
+  return (
+    <Panel
+      title={t("submissionReadinessTitle")}
+      className="submission-readiness-panel"
+      meta={
+        readiness ? (
+          <span className={`badge ${verdictBadgeTone(readiness.verdict)}`}>
+            <span aria-hidden="true" className="badge-dot" />
+            {verdictLabel(readiness.verdict, t)}
+          </span>
+        ) : undefined
+      }
+    >
+      <div className="tool-intro">
+        <p>{t("submissionReadinessScopeNote")}</p>
+        <div className="button-row">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={loading || mutatingId !== null}
+            onClick={() => void loadReadiness()}
+          >
+            {loading
+              ? t("loadingReadiness")
+              : readiness
+                ? t("refreshSubmissionReadiness")
+                : t("loadSubmissionReadiness")}
+          </button>
+        </div>
+        {!humanEnabled && (
+          <p className="small muted readiness-human-note">
+            {t("waiverHumanUnavailable")}
+          </p>
+        )}
+        {error !== null && (
+          <>
+            <ErrorMessage error={error} t={t} />
+            {errorHint && <p className="small muted">{errorHint}</p>}
+          </>
+        )}
+      </div>
+
+      {!readiness && !loading && (
+        <div className="readiness-body">
+          <EmptyState compact>{t("readinessIdlePrompt")}</EmptyState>
+        </div>
+      )}
+
+      {readiness && (
+        <div className="readiness-body">
+          <div className="notice readiness-nonauth-banner" role="status">
+            <strong>{t("readinessPublicationUnauthorized")}</strong>
+            <span>{t("semanticNotPerformed")}</span>
+          </div>
+
+          <dl className="overview-lit-metrics readiness-metrics">
+            <div>
+              <dt>{t("readinessBlockingCount")}</dt>
+              <dd>{readiness.blocking_count}</dd>
+            </div>
+            <div>
+              <dt>{t("readinessWarningCount")}</dt>
+              <dd>{readiness.warning_count}</dd>
+            </div>
+            <div>
+              <dt>{t("readinessWaivedCount")}</dt>
+              <dd>{readiness.waived_count}</dd>
+            </div>
+            <div>
+              <dt>{t("readinessSnapshotFingerprint")}</dt>
+              <dd className="readiness-fingerprint">
+                <code>{readiness.snapshot_fingerprint}</code>
+              </dd>
+            </div>
+          </dl>
+
+          {groupedChecks.length === 0 ? (
+            <EmptyState compact>{t("noReadinessChecks")}</EmptyState>
+          ) : (
+            <div className="readiness-categories">
+              {groupedChecks.map(([category, items]) => (
+                <section
+                  key={category}
+                  className="readiness-category"
+                  aria-label={readinessCategoryLabel(category, t)}
+                >
+                  <h3>{readinessCategoryLabel(category, t)}</h3>
+                  <div className="readiness-check-list">
+                    {items.map((check) => {
+                      const canWaive =
+                        check.status === "warn" ||
+                        check.status === "block" ||
+                        Boolean(check.waiver_stale);
+                      const canRemoveWaiver =
+                        check.status === "waived" || Boolean(check.waiver_stale);
+                      const draftOpen = waiverDraftCheckId === check.id;
+                      const rowBusy = mutatingId === check.id;
+                      return (
+                        <article
+                          key={check.id}
+                          className="readiness-check-row"
+                        >
+                          <div className="readiness-check-header">
+                            <div className="readiness-check-title">
+                              <strong>{check.title}</strong>
+                              <code>{check.id}</code>
+                            </div>
+                            <div className="readiness-check-badges">
+                              {check.waiver_stale && (
+                                <span className="badge warn">
+                                  {t("readinessWaiverStale")}
+                                </span>
+                              )}
+                              <span
+                                className={`badge ${checkStatusTone(check.status)}`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="badge-dot"
+                                />
+                                {checkStatusLabel(check.status, t)}
+                              </span>
+                            </div>
+                          </div>
+                          <ReadText value={check.detail} />
+                          {(check.waived_by || check.waiver_rationale) && (
+                            <dl className="metadata readiness-waiver-meta">
+                              {check.waived_by && (
+                                <>
+                                  <dt>{t("readinessWaivedBy")}</dt>
+                                  <dd>{check.waived_by}</dd>
+                                </>
+                              )}
+                              {check.waiver_rationale && (
+                                <>
+                                  <dt>{t("readinessWaiverRationale")}</dt>
+                                  <dd>{check.waiver_rationale}</dd>
+                                </>
+                              )}
+                            </dl>
+                          )}
+                          {(canWaive || canRemoveWaiver) && (
+                            <div className="readiness-waiver-controls">
+                              <div className="button-row">
+                                {canWaive && (
+                                  <button
+                                    type="button"
+                                    className="button secondary small"
+                                    disabled={!humanEnabled || rowBusy}
+                                    onClick={() =>
+                                      setWaiverDraftCheckId(
+                                        draftOpen ? null : check.id,
+                                      )
+                                    }
+                                  >
+                                    {draftOpen
+                                      ? t("cancel")
+                                      : t("recordWaiverBtn")}
+                                  </button>
+                                )}
+                                {canRemoveWaiver && (
+                                  <button
+                                    type="button"
+                                    className="button secondary small"
+                                    disabled={!humanEnabled || rowBusy}
+                                    onClick={() =>
+                                      void submitWaiver("remove", check.id)
+                                    }
+                                  >
+                                    {t("removeWaiverBtn")}
+                                  </button>
+                                )}
+                              </div>
+                              {draftOpen && humanEnabled && (
+                                <div className="decision-box readiness-waiver-form">
+                                  <MutationForm
+                                    t={t}
+                                    submit={t("recordWaiverBtn")}
+                                    successMessage={false}
+                                    disabled={rowBusy}
+                                    fields={[
+                                      {
+                                        name: "actor",
+                                        label: t("waiverActorLabel"),
+                                      },
+                                      {
+                                        name: "rationale",
+                                        label: t("waiverRationaleLabel"),
+                                        textarea: true,
+                                      },
+                                    ]}
+                                    onSubmit={async (data) => {
+                                      await submitWaiver(
+                                        "add",
+                                        check.id,
+                                        String(data.get("actor") ?? "").trim(),
+                                        String(
+                                          data.get("rationale") ?? "",
+                                        ).trim(),
+                                      );
+                                    }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </Panel>
   );
 }
