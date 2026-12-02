@@ -230,7 +230,7 @@ jobs:
           RESEARCH_HUB_TEST_WRITING_ADAPTER: ${{ github.workspace }}/.writing-adapter
         run: |
           pip install -e '.[dev,mcp]'
-          pytest -q tests/test_workspace_producer_integration.py
+          pytest -q tests/test_workspace_producer_integration.py tests/test_workspace_writing_v180.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -12,7 +12,7 @@ from typing import Any
 
 from research_hub.locks import file_lock
 
-from ._source_storage import reference as storage_reference
+from ._source_storage import current_hash, reference as storage_reference
 from .core import (
     WorkspaceError,
     atomic_json,
@@ -399,7 +399,7 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
                     "detail": "No unresolved gap or draft claims in .paper/claims.yml.",
                     "waivable": True,
                 })
-        elif figures_path.is_file():
+        if figures_path.is_file():
             pm_errors.extend(
                 validate_figures_file(
                     figures_path,
@@ -485,13 +485,14 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
             "waivable": True,
         })
 
-    excluded_source_ids = {
-        r["data"].get("source_id")
-        for r in records
-        if r.get("kind") == "screening"
-        and isinstance(r.get("data"), dict)
-        and r["data"].get("decision") == "exclude"
-    }
+    latest_screenings: dict[str, str] = {}
+    for r in records:
+        if r.get("kind") == "screening" and isinstance(r.get("data"), dict):
+            sid = r["data"].get("source_id")
+            dec = str(r["data"].get("decision") or "").strip()
+            if isinstance(sid, str) and sid and dec in {"include", "exclude"}:
+                latest_screenings[sid] = dec
+    excluded_source_ids = {sid for sid, dec in latest_screenings.items() if dec == "exclude"}
     active_sources = [
         r for r in records
         if r.get("kind") == "source" and r.get("id") not in excluded_source_ids
@@ -618,6 +619,12 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
     # ------------------------------------------------------------------
     # Snapshot fingerprint & waiver merging
     # ------------------------------------------------------------------
+    def _observed_artifact_hash(artifact: dict) -> str:
+        try:
+            return str(current_hash(workspace, artifact))
+        except (WorkspaceError, OSError):
+            return "missing_or_unreadable"
+
     fingerprint_payload = {
         "project": {
             "id": project.get("id"),
@@ -627,7 +634,14 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
             "paper_dir_scope": project.get("paper_dir_scope"),
         },
         "artifacts": sorted(
-            (a.get("id"), a.get("path"), a.get("role"), a.get("sha256"), bool(a.get("current")))
+            (
+                a.get("id"),
+                storage_reference(a),
+                a.get("role"),
+                a.get("sha256"),
+                bool(a.get("current")),
+                _observed_artifact_hash(a),
+            )
             for a in artifacts
         ),
         "records_digest": digest(records),

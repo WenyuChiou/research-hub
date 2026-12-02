@@ -331,7 +331,7 @@ export interface LedgerResponse {
   report: unknown;
   exit_code: number;
   adapter_sha256: string;
-  checked_files: string[];
+  checked_files: Record<string, string>;
   semantic_acceptance: "not_performed";
 }
 
@@ -350,7 +350,7 @@ export interface TriadResponse {
   report: unknown;
   exit_code: number;
   adapter_sha256: string;
-  checked_files: string[];
+  checked_files: Record<string, string>;
   semantic_acceptance: "not_performed";
 }
 
@@ -385,7 +385,7 @@ export interface ScopedPassResponse {
   exit_code: number;
   pass_dir: string;
   adapter_sha256: string;
-  checked_files: string[];
+  checked_files: Record<string, string>;
   semantic_acceptance: "not_performed";
 }
 
@@ -398,15 +398,22 @@ export type ReadinessCategory =
   | "bibliography"
   | "run_receipts";
 
+export interface SubmissionReadinessCheckWaiver {
+  actor?: string;
+  rationale?: string;
+  recorded_at?: string;
+  snapshot_fingerprint?: string;
+}
+
 export interface SubmissionReadinessCheck {
   id: string;
   category: ReadinessCategory | string;
   title: string;
   status: ReadinessCheckStatus;
   detail: string;
-  waived_by?: string;
-  waiver_rationale?: string;
-  waiver_stale?: boolean;
+  waivable?: boolean;
+  original_status?: "warn" | "block" | string;
+  waiver?: SubmissionReadinessCheckWaiver;
   [key: string]: unknown;
 }
 
@@ -415,8 +422,9 @@ export interface SubmissionWaiver {
   actor?: string;
   rationale?: string;
   snapshot_fingerprint?: string;
-  created_at?: string;
-  stale?: boolean;
+  recorded_at?: string;
+  status?: "active" | "stale" | "inactive" | string;
+  reason?: string;
   [key: string]: unknown;
 }
 
@@ -435,10 +443,11 @@ export interface SubmissionReadinessResponse {
 }
 
 export interface SubmissionWaiverMutationRequest {
-  action: "add" | "remove";
+  action: "record" | "remove";
   check_id: string;
   actor?: string;
   rationale?: string;
+  snapshot_fingerprint?: string;
 }
 
 export interface SubmissionWaiverMutationResponse {

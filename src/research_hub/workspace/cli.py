@@ -272,10 +272,14 @@ def dispatch_workspace(args) -> int:
                 raise WorkspaceError("Submission waiver not confirmed", "human_required")
             proof = _LOCAL_HUMAN
             values["action"] = args.action
-            for key in ("check_id", "actor", "rationale", "snapshot_fingerprint"):
+            values["check_id"] = args.check_id
+            for key in ("actor", "rationale"):
                 val = getattr(args, key, None)
                 if val is not None:
                     values[key] = val
+            if args.action == "record":
+                fp = getattr(args, "snapshot_fingerprint", None)
+                values["snapshot_fingerprint"] = fp if fp is not None else readiness["snapshot_fingerprint"]
         if operation == "decide":
             if not sys.stdin.isatty() or not sys.stderr.isatty():
                 raise WorkspaceError("Human decisions require an interactive terminal; no --yes or agent proof is accepted", "human_required")

@@ -479,7 +479,7 @@ export function SubmissionReadinessPanel({
   }
 
   async function submitWaiver(
-    action: "add" | "remove",
+    action: "record" | "remove",
     checkId: string,
     actor?: string,
     rationale?: string,
@@ -490,6 +490,9 @@ export function SubmissionReadinessPanel({
       const result = await mutateSubmissionWaiver(projectId, {
         action,
         check_id: checkId,
+        ...(action === "record" && readiness?.snapshot_fingerprint
+          ? { snapshot_fingerprint: readiness.snapshot_fingerprint }
+          : {}),
         ...(actor ? { actor } : {}),
         ...(rationale ? { rationale } : {}),
       });
@@ -499,9 +502,9 @@ export function SubmissionReadinessPanel({
         const refreshed = await fetchSubmissionReadiness(projectId);
         setReadiness(refreshed);
       }
-      if (action === "add") setWaiverDraftCheckId(null);
+      if (action === "record") setWaiverDraftCheckId(null);
       await onSaved?.(
-        t(action === "add" ? "waiverRecorded" : "waiverRemoved"),
+        t(action === "record" ? "waiverRecorded" : "waiverRemoved"),
       );
     } catch (failure) {
       setError(failure);
@@ -513,6 +516,11 @@ export function SubmissionReadinessPanel({
   const errorHint =
     error instanceof ApiError ? apiErrorCodeHint(error.code, t) : null;
   const groupedChecks = readiness ? groupReadinessChecks(readiness.checks) : [];
+  const staleWaiversByCheckId = new Map(
+    (readiness?.waivers ?? [])
+      .filter((w) => w.status === "stale")
+      .map((w) => [w.check_id, w]),
+  );
 
   return (
     <Panel
@@ -603,14 +611,25 @@ export function SubmissionReadinessPanel({
                   <h3>{readinessCategoryLabel(category, t)}</h3>
                   <div className="readiness-check-list">
                     {items.map((check) => {
+                      const staleTargetId = check.id.startsWith("waiver.stale.")
+                        ? check.id.slice("waiver.stale.".length)
+                        : null;
+                      const staleWaiver = staleTargetId
+                        ? staleWaiversByCheckId.get(staleTargetId)
+                        : undefined;
+                      const isStaleWaiver = Boolean(staleTargetId);
                       const canWaive =
-                        check.status === "warn" ||
-                        check.status === "block" ||
-                        Boolean(check.waiver_stale);
+                        check.waivable === true &&
+                        (check.status === "warn" || check.status === "block");
                       const canRemoveWaiver =
-                        check.status === "waived" || Boolean(check.waiver_stale);
+                        check.status === "waived" || isStaleWaiver;
+                      const removeTargetId = staleTargetId ?? check.id;
+                      const waiverActor =
+                        check.waiver?.actor ?? staleWaiver?.actor;
+                      const waiverRationale =
+                        check.waiver?.rationale ?? staleWaiver?.rationale;
                       const draftOpen = waiverDraftCheckId === check.id;
-                      const rowBusy = mutatingId === check.id;
+                      const rowBusy = mutatingId === removeTargetId;
                       return (
                         <article
                           key={check.id}
@@ -622,7 +641,7 @@ export function SubmissionReadinessPanel({
                               <code>{check.id}</code>
                             </div>
                             <div className="readiness-check-badges">
-                              {check.waiver_stale && (
+                              {isStaleWaiver && (
                                 <span className="badge warn">
                                   {t("readinessWaiverStale")}
                                 </span>
@@ -639,18 +658,18 @@ export function SubmissionReadinessPanel({
                             </div>
                           </div>
                           <ReadText value={check.detail} />
-                          {(check.waived_by || check.waiver_rationale) && (
+                          {(waiverActor || waiverRationale) && (
                             <dl className="metadata readiness-waiver-meta">
-                              {check.waived_by && (
+                              {waiverActor && (
                                 <>
                                   <dt>{t("readinessWaivedBy")}</dt>
-                                  <dd>{check.waived_by}</dd>
+                                  <dd>{waiverActor}</dd>
                                 </>
                               )}
-                              {check.waiver_rationale && (
+                              {waiverRationale && (
                                 <>
                                   <dt>{t("readinessWaiverRationale")}</dt>
-                                  <dd>{check.waiver_rationale}</dd>
+                                  <dd>{waiverRationale}</dd>
                                 </>
                               )}
                             </dl>
@@ -680,7 +699,7 @@ export function SubmissionReadinessPanel({
                                     className="button secondary small"
                                     disabled={!humanEnabled || rowBusy}
                                     onClick={() =>
-                                      void submitWaiver("remove", check.id)
+                                      void submitWaiver("remove", removeTargetId)
                                     }
                                   >
                                     {t("removeWaiverBtn")}
@@ -707,7 +726,7 @@ export function SubmissionReadinessPanel({
                                     ]}
                                     onSubmit={async (data) => {
                                       await submitWaiver(
-                                        "add",
+                                        "record",
                                         check.id,
                                         String(data.get("actor") ?? "").trim(),
                                         String(

@@ -370,3 +370,109 @@ def test_submission_waivers_require_human_and_invalidate_on_snapshot_drift(tmp_p
         "--actor", "Wenyu", "--rationale", "non-tty",
     ]) == 1
     assert json.loads(capsys.readouterr().out)["code"] == "human_required"
+
+
+def test_readiness_validates_figures_with_claims_folds_screening_and_detects_stale_byte_drift(
+    tmp_path, monkeypatch
+):
+    ws, _ = _setup_ready_project(tmp_path, monkeypatch)
+
+    # 1. Both claims.yml AND broken figures.yml present -> figures.yml validation must NOT be skipped
+    paper_dir = ws.project_dir("p1") / ".paper"
+    (paper_dir / "figures.yml").write_text(
+        "figures:\n  - id: F1\n    caption: Missing file\n    file: figures/does-not-exist.png\n    supports_claims: [C1]\n",
+        encoding="utf-8",
+    )
+    fig_report = assess_submission_readiness(ws, "p1")
+    fig_by_id = {c["id"]: c for c in fig_report["checks"]}
+    assert fig_by_id["paper_memory.validation"]["status"] == "block"
+
+    # Restore clean figures.yml
+    (paper_dir / "figures.yml").write_text("figures: []\ntables: []\n", encoding="utf-8")
+
+    # 2. Screening fold uses latest decision per source_id: exclude -> include keeps source active
+    src = ws.add_record(
+        "p1",
+        kind="source",
+        data={
+            "title": "Re-included abstract-only source",
+            "locator": "https://doi.org/10.1000/reinclude",
+            "doi": "10.1000/reinclude",
+            "reading_scope": "abstract-only",
+        },
+    )
+    ws.add_record(
+        "p1",
+        kind="screening",
+        data={"source_id": src["id"], "decision": "exclude", "rationale": "Initial exclude"},
+    )
+    ws.add_record(
+        "p1",
+        kind="screening",
+        data={"source_id": src["id"], "decision": "include", "rationale": "Re-included on full review"},
+    )
+    screen_report = assess_submission_readiness(ws, "p1")
+    screen_by_id = {c["id"]: c for c in screen_report["checks"]}
+    assert screen_by_id["bibliography.evidence_fragility"]["status"] == "warn"
+    assert screen_by_id["bibliography.evidence_fragility"]["metrics"]["active_sources"] == 1
+
+    # 3. Editing an already-stale registered artifact changes snapshot_fingerprint & invalidates active waiver
+    (ws.root / "manuscript.md").write_text("# 1 Introduction\n\nFirst stale edit.\n", encoding="utf-8")
+    stale_first = assess_submission_readiness(ws, "p1")
+    fp_first = stale_first["snapshot_fingerprint"]
+    record_submission_waiver(
+        ws,
+        "p1",
+        check_id="manuscript.inputs_current",
+        actor="Wenyu",
+        rationale="Reviewed first stale edit",
+        snapshot_fingerprint=fp_first,
+        proof=_LOCAL_HUMAN,
+    )
+    (ws.root / "manuscript.md").write_text("# 1 Introduction\n\nSecond unreviewed stale edit.\n", encoding="utf-8")
+    stale_second = assess_submission_readiness(ws, "p1")
+    assert stale_second["snapshot_fingerprint"] != fp_first
+    assert any(w["status"] == "stale" and w["check_id"] == "manuscript.inputs_current" for w in stale_second["waivers"])
+    assert any(c["id"] == "waiver.stale.manuscript.inputs_current" and c["status"] == "warn" for c in stale_second["checks"])
+
+
+def test_cli_submission_waiver_interactive_pins_snapshot_and_removes_cleanly(tmp_path, monkeypatch, capsys):
+    ws, _ = _setup_ready_project(tmp_path, monkeypatch)
+    (ws.root / "manuscript.md").write_text("# 1 Introduction\n\nMutated.\n", encoding="utf-8")
+    initial = assess_submission_readiness(ws, "p1")
+
+    class _Tty:
+        def isatty(self):
+            return True
+
+        def write(self, s):
+            return len(s)
+
+        def flush(self):
+            pass
+
+    monkeypatch.setattr("sys.stdin", _Tty())
+    monkeypatch.setattr("sys.stderr", _Tty())
+    inputs = iter(["manuscript.inputs_current", "manuscript.inputs_current"])
+    monkeypatch.setattr("builtins.input", lambda: next(inputs))
+
+    assert cli_main([
+        "project", "submission-waiver",
+        "--root", str(ws.root), "--project", "p1",
+        "--check-id", "manuscript.inputs_current",
+        "--action", "record",
+        "--actor", "Wenyu", "--rationale", "Reviewed edit",
+    ]) == 0
+    rec_out = json.loads(capsys.readouterr().out)
+    assert rec_out["ok"] is True
+    assert rec_out["waiver"]["snapshot_fingerprint"] == initial["snapshot_fingerprint"]
+
+    assert cli_main([
+        "project", "submission-waiver",
+        "--root", str(ws.root), "--project", "p1",
+        "--check-id", "manuscript.inputs_current",
+        "--action", "remove",
+    ]) == 0
+    rem_out = json.loads(capsys.readouterr().out)
+    assert rem_out["ok"] is True
+    assert rem_out["action"] == "removed"

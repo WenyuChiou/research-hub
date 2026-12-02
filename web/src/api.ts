@@ -123,7 +123,8 @@ export interface AuditReport {
   report: unknown;
   exit_code: number;
   adapter_sha256: string;
-  checked_files?: string[];
+  checked_files?: Record<string, string>;
+  checked_artifacts?: Record<string, string>;
   semantic_acceptance: "not_performed";
 }
 
@@ -282,7 +283,9 @@ async function request<T>(
       typeof value.action === "string" ||
       typeof value.stage === "string" ||
       typeof value.pass_dir === "string" ||
-      Array.isArray(value.checked_files));
+      (typeof value.checked_files === "object" &&
+        value.checked_files !== null &&
+        !Array.isArray(value.checked_files)));
   const syncReceipt =
     allowSyncReceipt &&
     response.status === 200 &&

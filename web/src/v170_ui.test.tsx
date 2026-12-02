@@ -105,7 +105,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
         report: { findings: ["Rule R1 violated"] },
         exit_code: 2,
         adapter_sha256: sha,
-        checked_files: ["manuscript.md"],
+        checked_files: { "manuscript.md": sha },
         semantic_acceptance: "not_performed",
       };
       const triadFindings = {
@@ -114,7 +114,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
         report: { mismatches: ["Clean vs track-changes mismatch"] },
         exit_code: 1,
         adapter_sha256: sha,
-        checked_files: ["clean.docx", "tracked.docx"],
+        checked_files: { "clean.docx": sha, "tracked.docx": sha },
         semantic_acceptance: "not_performed",
       };
       const scopedFindings = {
@@ -123,7 +123,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
         exit_code: 1,
         pass_dir: ".research/projects/proj-v170/writing_passes/pass-1",
         adapter_sha256: sha,
-        checked_files: ["manuscript.md"],
+        checked_files: { "manuscript.md": sha },
         semantic_acceptance: "not_performed",
       };
 
@@ -143,10 +143,11 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
         readinessFixture,
       );
       await mutateSubmissionWaiver("proj-v170", {
-        action: "add",
+        action: "record",
         check_id: "chk-1",
         actor: "Alice",
         rationale: "Verified manually.",
+        snapshot_fingerprint: "snap-1",
       });
       await expect(
         runManuscriptLedger("proj-v170", { action: "sync" }),
@@ -190,7 +191,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           report: { mode: parsed.docx_mode ?? "candidate-diff", passed: true },
           exit_code: 0,
           adapter_sha256: sha,
-          checked_files: ["candidates/rev.md", "manuscript.md"],
+          checked_files: { "candidates/rev.md": sha, "manuscript.md": sha },
           semantic_acceptance: "not_performed",
         });
       });
@@ -217,7 +218,8 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
         before: "manuscript.md",
         prose_diff: true,
       });
-      expect(screen.getByText(/candidates\/rev\.md, manuscript\.md/)).toBeInTheDocument();
+      expect(screen.getByText("candidates/rev.md")).toBeInTheDocument();
+      expect(screen.getByText("manuscript.md")).toBeInTheDocument();
 
       // Select docx -> docx_mode select appears
       await user.selectOptions(screen.getByLabelText(/^Check/), "docx");
@@ -252,7 +254,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
             report: { ledger_status: "recorded", rule: parsed.record_rule },
             exit_code: 0,
             adapter_sha256: sha,
-            checked_files: ["manuscript.md"],
+            checked_files: { "manuscript.md": sha },
             semantic_acceptance: "not_performed",
           });
         }
@@ -263,7 +265,11 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
             report: { findings: ["Missing tracked edit"] },
             exit_code: 2,
             adapter_sha256: sha,
-            checked_files: ["clean.docx", "tracked.docx", "response.md"],
+            checked_files: {
+              "clean.docx": sha,
+              "tracked.docx": sha,
+              "response.md": sha,
+            },
             semantic_acceptance: "not_performed",
           });
         }
@@ -277,7 +283,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           pass_dir:
             parsed.pass_dir || ".research/projects/proj-v170/writing_passes/pass-01",
           adapter_sha256: sha,
-          checked_files: ["manuscript.md"],
+          checked_files: { "manuscript.md": sha },
           semantic_acceptance: "not_performed",
         });
       });
@@ -427,6 +433,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           title: "Manuscript state bound and aligned",
           status: "pass",
           detail: "manuscript_state.json matches registered artifacts.",
+          waivable: true,
         },
         {
           id: "delivery-ready",
@@ -434,6 +441,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           title: "Accepted delivery candidates",
           status: "block",
           detail: "No current accepted delivery bundle candidates found.",
+          waivable: true,
         },
         {
           id: "paper-claims",
@@ -441,6 +449,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           title: "Paper memory claims verified",
           status: "warn",
           detail: "1 claim has status: gap.",
+          waivable: true,
         },
         {
           id: "bib-doi",
@@ -448,6 +457,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           title: "Bibliography & DOI verification",
           status: "pass",
           detail: "All 5 cited sources have verified DOIs.",
+          waivable: true,
         },
         {
           id: "run-confirmatory",
@@ -455,6 +465,7 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           title: "Confirmatory run receipts",
           status: "pass",
           detail: "2 confirmatory runs recorded.",
+          waivable: true,
         },
       ],
       waivers: [],
@@ -473,8 +484,13 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           ? {
               ...c,
               status: "waived",
-              waived_by: "Dr. Chen",
-              waiver_rationale: "Submitting camera-ready directly via Overleaf.",
+              original_status: "block",
+              waiver: {
+                actor: "Dr. Chen",
+                rationale: "Submitting camera-ready directly via Overleaf.",
+                snapshot_fingerprint: "fp-1234567890",
+                recorded_at: "2026-12-02T17:00:00Z",
+              },
             }
           : c,
       ),
@@ -483,6 +499,8 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
           check_id: "delivery-ready",
           actor: "Dr. Chen",
           rationale: "Submitting camera-ready directly via Overleaf.",
+          snapshot_fingerprint: "fp-1234567890",
+          status: "active",
         },
       ],
     };
@@ -604,10 +622,11 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
         "v170-human-token",
       );
       expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
-        action: "add",
+        action: "record",
         check_id: "delivery-ready",
         actor: "Dr. Chen",
         rationale: "Submitting camera-ready directly via Overleaf.",
+        snapshot_fingerprint: "fp-1234567890",
       });
 
       expect(
@@ -634,6 +653,91 @@ describe("v1.7.0 UI: Writing 1.8.0 Tools & Submission Readiness", () => {
       expect(
         await screen.findByText(tEn("readinessVerdictNotReady")),
       ).toBeVisible();
+    });
+
+    it("hides Record waiver when waivable=false and lets users remove stale waivers", async () => {
+      setMeta("research-hub-human-token", "v170-human-token");
+      const user = userEvent.setup();
+      const tEn = translator("en");
+      const onSaved = vi.fn().mockResolvedValue(undefined);
+      const staleReadiness: SubmissionReadinessResponse = {
+        ...initialReadiness,
+        snapshot_fingerprint: "fp-new",
+        checks: [
+          {
+            id: "waivers.integrity",
+            category: "manuscript_binding",
+            title: "Submission waivers store integrity",
+            status: "block",
+            detail: "Non-waivable integrity block.",
+            waivable: false,
+          },
+          ...initialReadiness.checks.filter((c) => c.id !== "bind-current"),
+          {
+            id: "waiver.stale.delivery-ready",
+            category: "delivery_candidates",
+            title: "Stale waiver for delivery-ready",
+            status: "warn",
+            detail: "Stored waiver was recorded against an older snapshot.",
+            waivable: false,
+          },
+        ],
+        waivers: [
+          {
+            check_id: "delivery-ready",
+            actor: "Dr. Chen",
+            rationale: "Old rationale",
+            snapshot_fingerprint: "fp-old",
+            status: "stale",
+          },
+        ],
+      };
+
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(staleReadiness))
+        .mockResolvedValueOnce(jsonResponse({ ok: true, readiness: initialReadiness }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      render(
+        <SubmissionReadinessPanel
+          projectId="proj-v170"
+          t={tEn}
+          onSaved={onSaved}
+        />,
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: tEn("loadSubmissionReadiness") }),
+      );
+      expect(await screen.findByText("Non-waivable integrity block.")).toBeVisible();
+
+      const bindingCategory = screen.getByRole("region", {
+        name: tEn("readinessCategoryManuscriptBinding"),
+      });
+      expect(
+        within(bindingCategory).queryByRole("button", {
+          name: tEn("recordWaiverBtn"),
+        }),
+      ).toBeNull();
+
+      const deliveryCategory = screen.getByRole("region", {
+        name: tEn("readinessCategoryDeliveryCandidates"),
+      });
+      expect(within(deliveryCategory).getByText(tEn("readinessWaiverStale"))).toBeVisible();
+      expect(within(deliveryCategory).getByText("Dr. Chen")).toBeVisible();
+      await user.click(
+        within(deliveryCategory).getByRole("button", {
+          name: tEn("removeWaiverBtn"),
+        }),
+      );
+      await waitFor(() =>
+        expect(onSaved).toHaveBeenCalledWith(tEn("waiverRemoved")),
+      );
+      expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+        action: "remove",
+        check_id: "delivery-ready",
+      });
     });
   });
 

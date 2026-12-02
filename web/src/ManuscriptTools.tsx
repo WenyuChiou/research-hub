@@ -67,7 +67,7 @@ interface ToolReportViewProps {
   report: unknown;
   exitCode: number;
   adapterSha256: string;
-  checkedFiles?: string[];
+  checkedFiles?: Record<string, string>;
   passDir?: string;
   t: Translate;
 }
@@ -84,6 +84,7 @@ function WritingToolReportView({
   passDir,
   t,
 }: ToolReportViewProps) {
+  const checkedEntries = checkedFiles ? Object.entries(checkedFiles) : [];
   return (
     <section className="audit-report" aria-label={ariaLabel}>
       <div
@@ -113,11 +114,22 @@ function WritingToolReportView({
           <dd>
             <code>{adapterSha256}</code>
           </dd>
-          {checkedFiles && checkedFiles.length > 0 && (
+          {checkedEntries.length > 0 && (
             <>
               <dt>{t("checkedFilesLabel")}</dt>
               <dd>
-                <code>{checkedFiles.join(", ")}</code>
+                <ul className="checked-files-list">
+                  {checkedEntries.map(([path, hash]) => (
+                    <li key={path}>
+                      <code>{path}</code>{" "}
+                      {hash && (
+                        <small className="muted" title={hash}>
+                          ({hash.slice(0, 12)}…)
+                        </small>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </dd>
             </>
           )}
@@ -487,7 +499,7 @@ export function ManuscriptTools({
               report={audit.report}
               exitCode={audit.exit_code}
               adapterSha256={audit.adapter_sha256}
-              checkedFiles={audit.checked_files}
+              checkedFiles={audit.checked_files ?? audit.checked_artifacts}
               t={t}
             />
           )}
