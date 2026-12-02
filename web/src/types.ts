@@ -289,3 +289,161 @@ export interface SearchResult {
   locator?: string;
   doi?: string;
 }
+
+export type DocxAuditMode =
+  | "default"
+  | "clean-submission"
+  | "clean-labeled"
+  | "track-changes";
+
+export interface AuditProjectRequest {
+  operation:
+    | "state"
+    | "consistency"
+    | "prose"
+    | "candidate"
+    | "docx"
+    | "regression"
+    | string;
+  candidate?: string;
+  before?: string;
+  prose_diff?: boolean;
+  docx_mode?: DocxAuditMode;
+}
+
+export type LedgerAction = "init" | "sync" | "record-rule";
+
+export interface LedgerRequest {
+  manuscript?: string;
+  action: LedgerAction;
+  record_rule?: string;
+  rule_id?: string;
+  rule_kind?: string;
+  rule_severity?: string;
+  scope_roles?: string[];
+  extended_outline?: boolean;
+  force?: boolean;
+}
+
+export interface LedgerResponse {
+  ok: boolean;
+  action: LedgerAction;
+  report: unknown;
+  exit_code: number;
+  adapter_sha256: string;
+  checked_files: string[];
+  semantic_acceptance: "not_performed";
+}
+
+export type TriadStage = "working-draft" | "final";
+
+export interface TriadRequest {
+  clean_revision?: string;
+  track_change_final?: string;
+  response?: string;
+  stage: TriadStage;
+}
+
+export interface TriadResponse {
+  ok: boolean;
+  stage: TriadStage;
+  report: unknown;
+  exit_code: number;
+  adapter_sha256: string;
+  checked_files: string[];
+  semantic_acceptance: "not_performed";
+}
+
+export type ScopedPassMode =
+  | "plan"
+  | "draft"
+  | "revise"
+  | "proofread"
+  | "review";
+
+export type ScopedPassVerificationMode =
+  | "auto"
+  | "strict_preservation"
+  | "curated_salience";
+
+export interface ScopedPassRequest {
+  manuscript?: string;
+  target?: string;
+  target_blocks?: string[];
+  frozen_blocks?: string[];
+  mode?: ScopedPassMode;
+  verification_mode?: ScopedPassVerificationMode;
+  task?: string;
+  verify_reply?: string;
+  pass_dir?: string;
+  outbound_guard?: boolean;
+}
+
+export interface ScopedPassResponse {
+  ok: boolean;
+  report: unknown;
+  exit_code: number;
+  pass_dir: string;
+  adapter_sha256: string;
+  checked_files: string[];
+  semantic_acceptance: "not_performed";
+}
+
+export type ReadinessVerdict = "ready" | "ready_with_waivers" | "not_ready";
+export type ReadinessCheckStatus = "pass" | "warn" | "block" | "waived";
+export type ReadinessCategory =
+  | "manuscript_binding"
+  | "delivery_candidates"
+  | "paper_memory"
+  | "bibliography"
+  | "run_receipts";
+
+export interface SubmissionReadinessCheck {
+  id: string;
+  category: ReadinessCategory | string;
+  title: string;
+  status: ReadinessCheckStatus;
+  detail: string;
+  waived_by?: string;
+  waiver_rationale?: string;
+  waiver_stale?: boolean;
+  [key: string]: unknown;
+}
+
+export interface SubmissionWaiver {
+  check_id: string;
+  actor?: string;
+  rationale?: string;
+  snapshot_fingerprint?: string;
+  created_at?: string;
+  stale?: boolean;
+  [key: string]: unknown;
+}
+
+export interface SubmissionReadinessResponse {
+  ok: true;
+  project_id: string;
+  verdict: ReadinessVerdict;
+  blocking_count: number;
+  warning_count: number;
+  waived_count: number;
+  snapshot_fingerprint: string;
+  checks: SubmissionReadinessCheck[];
+  waivers: SubmissionWaiver[];
+  publication_authorized: false;
+  semantic_acceptance: "not_performed";
+}
+
+export interface SubmissionWaiverMutationRequest {
+  action: "add" | "remove";
+  check_id: string;
+  actor?: string;
+  rationale?: string;
+}
+
+export interface SubmissionWaiverMutationResponse {
+  ok: true;
+  readiness?: SubmissionReadinessResponse;
+  waivers?: SubmissionWaiver[];
+  [key: string]: unknown;
+}

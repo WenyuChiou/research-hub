@@ -32,7 +32,7 @@ import {
 } from "./i18n";
 import { TaskCard, TaskComposer } from "./Tasks";
 import { ManuscriptTools } from "./ManuscriptTools";
-import { DeliveryPanel } from "./Delivery";
+import { DeliveryPanel, SubmissionReadinessPanel } from "./Delivery";
 import { ReturningWork } from "./ReturningWork";
 import { AbstractDraftComposer } from "./AbstractDraft";
 import { TextIntakeForm } from "./TextIntakeForm";
@@ -1418,6 +1418,13 @@ export function ProjectPages({
             </Panel>
             <Readiness workspace={workspace} t={t} />
           </aside>
+        </div>
+        <div id="review-submission-readiness" tabIndex={-1}>
+          <SubmissionReadinessPanel
+            projectId={detail.project.id}
+            t={t}
+            onSaved={onSaved}
+          />
         </div>
         <div id="review-local-delivery" tabIndex={-1}>
           <DeliveryPanel
