@@ -77,6 +77,12 @@ def test_pinned_bundle_closure_audits_and_offline_handoff(tmp_path, monkeypatch)
     assert adapter.sha256 == PIN["adapter_manifest_sha256"]
     assert adapter.instructions("academic-writing-skills")
     assert adapter.instructions("paper-review")
+    for v180_script in (
+        "skills/academic-writing-skills/scripts/init_writing_ledger.py",
+        "skills/academic-writing-skills/scripts/audit_revision_triad.py",
+        "skills/academic-writing-skills/scripts/run_scoped_manuscript_pass.py",
+    ):
+        assert v180_script in adapter.manifest["files"]
     monkeypatch.setenv("RESEARCH_HUB_WRITING_ADAPTER", str(extracted))
     monkeypatch.delenv("RESEARCH_HUB_AGENT_POLICY", raising=False)
     monkeypatch.delenv("RESEARCH_HUB_AGENT_CHECKPOINT", raising=False)
