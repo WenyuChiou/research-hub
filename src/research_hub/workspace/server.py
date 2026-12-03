@@ -385,6 +385,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         "bind": "bind", "rebind": "rebind", "audit": "audit", "impact": "impact",
                         "envelope": "envelope", "verify-numbers": "verify-numbers",
                         "ledger": "ledger", "triad": "triad", "scoped-pass": "scoped-pass",
+                        "check": "check", "apply-pass": "apply-pass", "figure-style": "figure-style",
                         "paper-authority": "paper-authority", "delivery": "prepare",
                         "submission-readiness": "submission-readiness", "submission-waiver": "submission-waiver",
                         "source-text": "source_text", "working-summary": "working-summary-save",
@@ -394,7 +395,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         else "action" if parts[4] == "delivery"
                         else "manuscript" if parts[4] in {
                             "bind", "rebind", "audit", "impact", "envelope", "verify-numbers",
-                            "ledger", "triad", "scoped-pass",
+                            "ledger", "triad", "scoped-pass", "check", "apply-pass", "figure-style",
                         }
                         else "project"
                     )

@@ -480,10 +480,10 @@ run no model and do not mark human acceptance. See
 coordinates, history limits, platform-specific safe-read limits, and revision
 semantics.
 
-## Workspace manuscript & readiness (`v1.6.0`–`v1.7.0`)
+## Workspace manuscript & readiness (`v1.6.0`–`v1.7.x`)
 
 ### `manuscript`
-Operate on a project's bound `manuscript_state.json` and configured `RESEARCH_HUB_WRITING_ADAPTER` (`academic-writing-skills 1.8.0`):
+Operate on a project's bound `manuscript_state.json` and configured `RESEARCH_HUB_WRITING_ADAPTER` (`academic-writing-skills 2.0.0`, backward-compatible with `1.8.0`):
 
 ```bash
 research-hub manuscript bind --root ROOT --project PROJECT --json
@@ -491,14 +491,17 @@ research-hub manuscript rebind --root ROOT --project PROJECT --json
 research-hub manuscript state --root ROOT --project PROJECT --json
 research-hub manuscript impact --root ROOT --project PROJECT --json
 research-hub manuscript audit --root ROOT --project PROJECT --check state|consistency|prose|candidate|docx|regression [--candidate PATH] [--before PATH] [--prose-diff] [--docx-mode default|clean-submission|clean-labeled|track-changes] --json
+research-hub manuscript check --root ROOT --project PROJECT [--manuscript PATH] [--stage draft|revision|submission] [--companion PATH ...] [--response PATH] [--tracked PATH] [--bib PATH] [--highlights PATH] [--abstract PATH] --json
 research-hub manuscript envelope --root ROOT --project PROJECT [--manuscript PATH] [--target SECTION] [--mode plan|draft|revise|proofread|review] [--task TEXT] [--companion PATH ...] [--max-tokens 4500] --json
 research-hub manuscript verify-numbers --root ROOT --project PROJECT --mode strict_preservation|curated_salience [--before PATH] [--after PATH] [--reply-json PATH] [--source PATH ...] [--spine PATH] --json
 research-hub manuscript ledger --root ROOT --project PROJECT --action init|sync|record-rule [--manuscript PATH] [--record-rule TEXT] [--rule-id ID] [--rule-kind KIND] [--rule-severity SEV] [--scope-roles ROLE ...] [--supersedes ID] [--extended-outline] [--force] --json
 research-hub manuscript triad --root ROOT --project PROJECT [--clean-revision PATH] [--track-change-final PATH] [--response PATH] [--stage working-draft|final] --json
 research-hub manuscript scoped-pass --root ROOT --project PROJECT [--manuscript PATH] [--target SECTION] [--target-blocks B ...] [--frozen-blocks B ...] [--mode plan|draft|revise|proofread|review] [--verification-mode auto|strict_preservation|curated_salience] [--task TEXT] [--companion PATH ...] [--ledger PATH] [--max-tokens 4500] [--outbound-guard] [--verify-reply PATH] [--pass-dir DIR] --json
+research-hub manuscript apply-pass --root ROOT --project PROJECT --pass-dir DIR [--manuscript PATH] [--output PATH | --in-place] [--force] [--docx-mode track-changes|clean-replace] [--author NAME] [--allow-flatten] [--dry-run] --json
+research-hub manuscript figure-style --root ROOT --project PROJECT [--paths PATH ...] [--min-width 900] --json
 ```
 
-`manuscript scoped-pass` always invokes `run_scoped_manuscript_pass.py` in strictly offline `--backend envelope-only` mode (never calling external CLIs or `--cmd-template`) and checks `.paper/` authority before running.
+`manuscript scoped-pass` always invokes `run_scoped_manuscript_pass.py` in strictly offline `--backend envelope-only` mode (never calling external CLIs or `--cmd-template`) and checks `.paper/` authority before running. With `academic-writing-skills 2.0.0`, `manuscript check` runs unified stage/extension routing via `manuscript_check.py`, `manuscript apply-pass` performs fail-closed write-back verified against `pass_receipt.json` via `apply_verified_pass.py`, `manuscript figure-style` audits `.py` plotting scripts and `.png` images via `audit_figure_style.py`, and `paper-review` uses the de-personalized `advisor-strict-overlay.md`.
 
 ### `project submission-readiness` & `project submission-waiver`
 Assess Tier B opt-in readiness across five pillars (`manuscript_binding`, `delivery_candidates`, `paper_memory`, `bibliography`, `run_receipts`) and manage explicit human waivers:

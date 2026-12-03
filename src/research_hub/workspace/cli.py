@@ -22,7 +22,7 @@ def add_workspace_parsers(subparsers):
         ),
         "manuscript": (
             "bind", "rebind", "state", "audit", "impact", "envelope", "verify-numbers",
-            "ledger", "triad", "scoped-pass",
+            "ledger", "triad", "scoped-pass", "check", "apply-pass", "figure-style",
         ),
         "task": ("audit-batch", "create", "list", "show", "preview", "run", "handoff", "import", "decide", "cancel", "recover"),
         "action": ("prepare", "show", "decide", "execute", "reconcile", "recover"),
@@ -161,6 +161,28 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("--outbound-guard", action="store_true")
                 parser.add_argument("--verify-reply")
                 parser.add_argument("--pass-dir")
+            if resource == "manuscript" and operation == "check":
+                parser.add_argument("--manuscript")
+                parser.add_argument("--stage", choices=["draft", "revision", "submission"], default="draft")
+                parser.add_argument("--companion", nargs="*")
+                parser.add_argument("--response")
+                parser.add_argument("--tracked")
+                parser.add_argument("--bib")
+                parser.add_argument("--highlights")
+                parser.add_argument("--abstract")
+            if resource == "manuscript" and operation == "apply-pass":
+                parser.add_argument("--pass-dir", required=True)
+                parser.add_argument("--manuscript")
+                parser.add_argument("--output")
+                parser.add_argument("--in-place", action="store_true")
+                parser.add_argument("--force", action="store_true")
+                parser.add_argument("--docx-mode", choices=["track-changes", "clean-replace"], default="track-changes")
+                parser.add_argument("--author")
+                parser.add_argument("--allow-flatten", action="store_true")
+                parser.add_argument("--dry-run", action="store_true")
+            if resource == "manuscript" and operation == "figure-style":
+                parser.add_argument("--paths", nargs="*")
+                parser.add_argument("--min-width", type=int, default=900)
 
 
 def dispatch_workspace(args) -> int:
@@ -258,6 +280,26 @@ def dispatch_workspace(args) -> int:
                     values[key] = val
             if getattr(args, "outbound_guard", False):
                 values["outbound_guard"] = True
+        if resource == "manuscript" and operation == "check":
+            values["stage"] = args.stage
+            for key in ("response", "tracked", "bib", "highlights", "abstract"):
+                val = getattr(args, key, None)
+                if val is not None:
+                    values[key] = val
+        if resource == "manuscript" and operation == "apply-pass":
+            values["pass_dir"] = args.pass_dir
+            values["docx_mode"] = args.docx_mode
+            for key in ("output", "author"):
+                val = getattr(args, key, None)
+                if val is not None:
+                    values[key] = val
+            for bool_key in ("in_place", "force", "allow_flatten", "dry_run"):
+                if getattr(args, bool_key, False):
+                    values[bool_key] = True
+        if resource == "manuscript" and operation == "figure-style":
+            values["min_width"] = args.min_width
+            if getattr(args, "paths", None) is not None:
+                values["paths"] = args.paths
         if resource == "project" and operation == "submission-waiver":
             if not sys.stdin.isatty() or not sys.stderr.isatty():
                 raise WorkspaceError("Submission waivers require an interactive terminal; no --yes or agent proof is accepted", "human_required")

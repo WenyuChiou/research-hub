@@ -1,7 +1,13 @@
 import type {
+  ApplyVerifiedPassRequest,
+  ApplyVerifiedPassResponse,
   AuditProjectRequest,
+  FigureStyleRequest,
+  FigureStyleResponse,
   LedgerRequest,
   LedgerResponse,
+  ManuscriptCheckRequest,
+  ManuscriptCheckResponse,
   ScopedPassRequest,
   ScopedPassResponse,
   SubmissionReadinessResponse,
@@ -174,6 +180,45 @@ export async function runScopedPass(
 ): Promise<ScopedPassResponse> {
   return request<ScopedPassResponse>(
     `/projects/${segment(projectId)}/scoped-pass`,
+    body,
+    signal,
+    true,
+  );
+}
+
+export async function runManuscriptCheck(
+  projectId: string,
+  body: ManuscriptCheckRequest,
+  signal?: AbortSignal,
+): Promise<ManuscriptCheckResponse> {
+  return request<ManuscriptCheckResponse>(
+    `/projects/${segment(projectId)}/check`,
+    body,
+    signal,
+    true,
+  );
+}
+
+export async function runApplyVerifiedPass(
+  projectId: string,
+  body: ApplyVerifiedPassRequest,
+  signal?: AbortSignal,
+): Promise<ApplyVerifiedPassResponse> {
+  return request<ApplyVerifiedPassResponse>(
+    `/projects/${segment(projectId)}/apply-pass`,
+    body,
+    signal,
+    true,
+  );
+}
+
+export async function runFigureStyleAudit(
+  projectId: string,
+  body: FigureStyleRequest,
+  signal?: AbortSignal,
+): Promise<FigureStyleResponse> {
+  return request<FigureStyleResponse>(
+    `/projects/${segment(projectId)}/figure-style`,
     body,
     signal,
     true,

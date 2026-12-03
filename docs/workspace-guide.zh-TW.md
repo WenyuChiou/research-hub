@@ -148,12 +148,12 @@ research-hub project search --root ./my-study --project study --query "research 
 
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/academic-writing-skills.git ../academic-writing-adapter
-git -C ../academic-writing-adapter checkout --detach e8bebcef31dcb646a1115b04e1148ef4e90c3469
+git -C ../academic-writing-adapter checkout --detach 92485abbfd94db239d57dd8f817cc921984b0179
 python ../academic-writing-adapter/scripts/build_adapter_bundle.py --help
 python ../academic-writing-adapter/scripts/build_adapter_bundle.py --root ../academic-writing-adapter --check
 ```
 
-此介接器固定版本的預期清單 SHA256 為 `2308adfbd6349087c891e3dd73a07ff1acbd75b63cd7aafb66db663b9447d780`；可重現套件 ZIP 的 SHA256 為 `8241ec705729388568d0d08f44babe2f0e39b99f5215f58e7bb727f3036d9728`。這些完整性數值識別固定的原始碼與套件，不代表新的即時模型測試或科學判斷驗收結果。
+此介接器固定版本的預期清單 SHA256 為 `47a0d0cbc7509f003b876188ad24cb9b4ab91a6da5b92a4452d0a3a94cacbe6c`；可重現套件 ZIP 的 SHA256 為 `0b55ef8b9150a4ab268a183e7555c0046f30baa0a54c6c0611420b4de24c5362`。這些完整性數值識別固定的原始碼與套件，不代表新的即時模型測試或科學判斷驗收結果。
 
 僅在結束碼為 `0` 且輸出 `"status": "PASS"` 後繼續。此指令檢查公開檔案集合、路徑、介面契約與雜湊值，不執行稽核程式。若需可攜式 ZIP，以 `--output ./academic-writing-adapter.zip` 取代 `--check`；目的檔案不得已存在。使用端應指向已檢查的目錄，或另行驗證過的解壓目錄，而不是 ZIP 檔。
 
@@ -183,11 +183,14 @@ research-hub manuscript verify-numbers --root ./my-study --project study --mode 
 research-hub manuscript ledger --root ./my-study --project study --action init --json
 research-hub manuscript triad --root ./my-study --project study --stage working-draft --clean-revision clean.docx --track-change-final tracked.docx --response response.md --json
 research-hub manuscript scoped-pass --root ./my-study --project study --target "Results" --mode revise --verification-mode curated_salience --json
+research-hub manuscript check --root ./my-study --project study --stage draft --json
+research-hub manuscript apply-pass --root ./my-study --project study --pass-dir .research/projects/study/writing_passes/PASS --dry-run --json
+research-hub manuscript figure-style --root ./my-study --project study --min-width 900 --json
 ```
 
 綁定會使用已驗證的公開範本，初始化 `.research/projects/study/manuscript_state.json`，不代表接受稿件。尚未完成的專案可能合理地產生稽核問題。既有狀態會保留；問題或檔案變動時，`bind` 不會默默更新其權威資料。登錄新版稿件或研究問題而出現 `stale_alignment` 時，請檢視既有 `manuscript_state.json` 並明確執行 `research-hub manuscript rebind`，以更新現行／已取代的成品清單、附加新研究問題、記錄現行 `.paper/` 雜湊，並將變動的 `authority_sources` 重設為 `UNVERIFIED`，同時保留人工撰寫的 `contract`、`alignment`、`sections` 與 `review_rounds`。若需解決歧義的 `.paper/` 目錄，請執行 `research-hub project paper-authority --root ./my-study --project study --scope project|root|none --json`。
 
-可用稽核包括 `state`、`consistency`、`prose`、`candidate`、`docx` 與 `regression`。`candidate` 須指定 `--candidate candidates/proposed-text.md`，使用工作區內含有確切候選文字的 UTF-8 檔案，並可選用 `--before` 與 `--prose-diff` 對照基準檔檢查文字差異。`docx` 檢查已登錄 DOCX 的結構，並支援 `--docx-mode default|clean-submission|clean-labeled|track-changes`。`envelope` 會依單一解析後的 `.paper/` 權威目錄呼叫 `build_context_envelope.py` 建立受限語境封包；`verify-numbers` 則執行 `verify_delegate_numbers.py`。搭配 `1.8.0` 介接器時，`ledger`（`--action init|sync|record-rule`）可管理寫作規則（`--record-rule`、`--rule-id`、`--rule-kind`、`--rule-severity`、`--scope-roles`、`--supersedes`、`--extended-outline`、`--force`）；`triad` 稽核淨稿／追蹤修訂／審查回覆一致性（`--stage working-draft|final`）；`scoped-pass` 準備嚴格離線 `envelope-only` 分區段落作業（`--target`／`--target-blocks`、`--frozen-blocks`、`--companion`、`--ledger`、`--outbound-guard`、`--verify-reply`、`--pass-dir`；REST 端點為 `POST /api/v1/projects/{id}/ledger`、`/triad`、`/scoped-pass`、`/audit`）。稽核與數字驗證成功是機械檢查證據，不代表科學判斷通過或人工接受。
+可用稽核包括 `state`、`consistency`、`prose`、`candidate`、`docx` 與 `regression`。`candidate` 須指定 `--candidate candidates/proposed-text.md`，使用工作區內含有確切候選文字的 UTF-8 檔案，並可選用 `--before` 與 `--prose-diff` 對照基準檔檢查文字差異。`docx` 檢查已登錄 DOCX 的結構，並支援 `--docx-mode default|clean-submission|clean-labeled|track-changes`。`envelope` 會依單一解析後的 `.paper/` 權威目錄呼叫 `build_context_envelope.py` 建立受限語境封包；`verify-numbers` 則執行 `verify_delegate_numbers.py`。搭配 `1.8.0+`／`2.0.0` 介接器時，`ledger`（`--action init|sync|record-rule`）可管理寫作規則（`--record-rule`、`--rule-id`、`--rule-kind`、`--rule-severity`、`--scope-roles`、`--supersedes`、`--extended-outline`、`--force`）；`triad` 稽核淨稿／追蹤修訂／審查回覆一致性（`--stage working-draft|final`）；`scoped-pass` 準備嚴格離線 `envelope-only` 分區段落作業（`--target`／`--target-blocks`、`--frozen-blocks`、`--companion`、`--ledger`、`--outbound-guard`、`--verify-reply`、`--pass-dir`；REST 端點為 `POST /api/v1/projects/{id}/ledger`、`/triad`、`/scoped-pass`、`/audit`）。搭配 `academic-writing-skills 2.0.0`（同時將嚴格指導風格疊加層更名為 `advisor-strict-overlay.md`）時，`check` 執行跨格式與階段的整合文稿檢查（`manuscript_check.py`，REST：`POST /api/v1/projects/{id}/check`），`apply-pass` 執行經 `pass_receipt.json` 驗證的 fail-closed 回寫（`apply_verified_pass.py`，REST：`POST /api/v1/projects/{id}/apply-pass`），`figure-style` 則檢查 `.py` 繪圖腳本與 `.png` 圖檔風格（`audit_figure_style.py`，REST：`POST /api/v1/projects/{id}/figure-style`）。稽核與數字驗證成功是機械檢查證據，不代表科學判斷通過或人工接受。
 
 ## 準備可攜式任務
 
