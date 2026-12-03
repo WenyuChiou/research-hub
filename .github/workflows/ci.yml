@@ -222,7 +222,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: WenyuChiou/academic-writing-skills
-          ref: e8bebcef31dcb646a1115b04e1148ef4e90c3469
+          ref: 92485abbfd94db239d57dd8f817cc921984b0179
           path: .writing-adapter
           persist-credentials: false
       - name: Verify pinned producer bundle and offline handoffs
@@ -230,7 +230,7 @@ jobs:
           RESEARCH_HUB_TEST_WRITING_ADAPTER: ${{ github.workspace }}/.writing-adapter
         run: |
           pip install -e '.[dev,mcp]'
-          pytest -q tests/test_workspace_producer_integration.py tests/test_workspace_writing_v180.py
+          pytest -q tests/test_workspace_producer_integration.py tests/test_workspace_writing_v180.py tests/test_workspace_writing_v200.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:

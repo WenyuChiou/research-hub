@@ -28,6 +28,8 @@ LEDGER_ACTIONS = frozenset({"init", "sync", "record-rule"})
 TRIAD_STAGES = frozenset({"working-draft", "final"})
 PASS_MODES = frozenset({"plan", "draft", "revise", "proofread", "review"})
 VERIFICATION_MODES = frozenset({"auto", "strict_preservation", "curated_salience"})
+CHECK_STAGES = frozenset({"draft", "revision", "submission"})
+APPLY_DOCX_MODES = frozenset({"track-changes", "clean-replace"})
 
 
 def check_alignment(workspace, project_id: str, state: dict) -> None:
@@ -995,10 +997,251 @@ class WritingAdapter:
             "semantic_acceptance": "not_performed",
         }
 
+    def manuscript_check(
+        self,
+        workspace,
+        project_id: str,
+        *,
+        manuscript: str | None = None,
+        stage: str = "draft",
+        companion: list[str] | None = None,
+        response: str | None = None,
+        tracked: str | None = None,
+        bib: str | None = None,
+        highlights: str | None = None,
+        abstract: str | None = None,
+    ) -> dict:
+        if stage not in CHECK_STAGES:
+            raise WorkspaceError("Unsupported check stage; choose draft, revision, or submission")
+        verified = WritingAdapter(self.root)
+        state = self.bind(workspace, project_id)
+        manuscript_path = self._resolve_manuscript(workspace, project_id, manuscript)
+        checked_files: dict[str, str] = {
+            manuscript_path.relative_to(workspace.root).as_posix(): file_hash(manuscript_path),
+        }
+        state_hash = file_hash(state)
+
+        script_args = [str(manuscript_path), "--stage", stage, "--state", str(state), "--project-root", str(workspace.root), "--json"]
+        if companion is not None:
+            if not isinstance(companion, list) or any(not isinstance(c, str) or not c.strip() for c in companion):
+                raise WorkspaceError("companion must be a list of relative file paths")
+            if companion:
+                script_args.append("--companion")
+                for rel_c in companion:
+                    resolved_c = safe_path(workspace.root, rel_c, exists=True)
+                    checked_files[resolved_c.relative_to(workspace.root).as_posix()] = file_hash(resolved_c)
+                    script_args.append(str(resolved_c))
+        for flag, rel_val in (
+            ("--response", response),
+            ("--tracked", tracked),
+            ("--bib", bib),
+            ("--highlights", highlights),
+            ("--abstract", abstract),
+        ):
+            if rel_val is not None:
+                if not isinstance(rel_val, str) or not rel_val.strip():
+                    raise WorkspaceError(f"{flag.lstrip('-')} must be a non-empty relative path")
+                resolved = safe_path(workspace.root, rel_val, exists=True)
+                checked_files[resolved.relative_to(workspace.root).as_posix()] = file_hash(resolved)
+                script_args += [flag, str(resolved)]
+
+        returncode, report = self._run_verified_script(
+            verified, workspace, "manuscript_check.py", script_args, label="Unified manuscript check"
+        )
+        if file_hash(state) != state_hash or any(
+            file_hash(safe_path(workspace.root, rel, exists=True)) != expected
+            for rel, expected in checked_files.items()
+        ):
+            raise WorkspaceError("Input changed during manuscript check; report is stale", "stale_input")
+        return {
+            "ok": returncode == 0,
+            "exit_code": returncode,
+            "stage": stage,
+            "status": report.get("status") if isinstance(report, dict) else None,
+            "report": report,
+            "adapter_sha256": verified.sha256,
+            "manuscript_state_sha256": state_hash,
+            "checked_files": checked_files,
+            "semantic_acceptance": "not_performed",
+        }
+
+    def apply_verified_pass(
+        self,
+        workspace,
+        project_id: str,
+        *,
+        pass_dir: str,
+        manuscript: str | None = None,
+        output: str | None = None,
+        in_place: bool = False,
+        force: bool = False,
+        docx_mode: str = "track-changes",
+        author: str | None = None,
+        allow_flatten: bool = False,
+        dry_run: bool = False,
+    ) -> dict:
+        if any(not isinstance(flag, bool) for flag in (in_place, force, allow_flatten, dry_run)):
+            raise WorkspaceError("in_place, force, allow_flatten, and dry_run must be booleans")
+        if docx_mode not in APPLY_DOCX_MODES:
+            raise WorkspaceError("Unsupported docx_mode; choose track-changes or clean-replace")
+        if in_place and output is not None:
+            raise WorkspaceError("Cannot specify both output and in_place")
+        if author is not None and (not isinstance(author, str) or not author.strip()):
+            raise WorkspaceError("author must be a non-empty string")
+        project_dir = workspace.project_dir(project_id)
+        if not isinstance(pass_dir, str) or not pass_dir.strip():
+            raise WorkspaceError("pass_dir must be a non-empty relative path inside the project directory")
+        workdir = safe_path(workspace.root, pass_dir)
+        if not workdir.is_dir() or not workdir.is_relative_to(project_dir) or workdir == project_dir:
+            raise WorkspaceError("pass_dir must be an existing directory inside the project directory", "unsafe_path")
+
+        verified = WritingAdapter(self.root)
+        state = self.bind(workspace, project_id)
+        manuscript_path = self._resolve_manuscript(workspace, project_id, manuscript)
+        ms_rel = manuscript_path.relative_to(workspace.root).as_posix()
+        if (ms_rel == ".research" or ms_rel.startswith(".research/")) and (in_place or output is None):
+            raise WorkspaceError("Verified pass write-back cannot target files inside .research/", "unsafe_path")
+        output_path: Path | None = None
+        if output is not None:
+            if not isinstance(output, str) or not output.strip():
+                raise WorkspaceError("output must be a non-empty relative path")
+            output_path = safe_path(workspace.root, output)
+            out_rel = output_path.relative_to(workspace.root).as_posix()
+            if out_rel == ".research" or out_rel.startswith(".research/"):
+                raise WorkspaceError("Output path cannot target .research/", "unsafe_path")
+            if output_path.exists() and output_path.is_dir():
+                raise WorkspaceError("Output path must not be a directory", "unsafe_path")
+            if output_path == manuscript_path:
+                raise WorkspaceError("Output path cannot equal source manuscript unless in_place=True")
+
+        state_hash = file_hash(state)
+        before_sha256 = file_hash(manuscript_path)
+
+        script_args = [
+            "--manuscript", str(manuscript_path),
+            "--workdir", str(workdir),
+            "--docx-mode", docx_mode,
+            "--json",
+        ]
+        if output_path is not None:
+            script_args += ["--output", str(output_path)]
+        if in_place:
+            script_args.append("--in-place")
+        if force:
+            script_args.append("--force")
+        if author is not None:
+            script_args.append(f"--author={author.strip()}")
+        if allow_flatten:
+            script_args.append("--allow-flatten")
+        if dry_run:
+            script_args.append("--dry-run")
+
+        returncode, report = self._run_verified_script(
+            verified, workspace, "apply_verified_pass.py", script_args, label="Verified pass apply"
+        )
+        if file_hash(state) != state_hash:
+            raise WorkspaceError("Manuscript state changed during pass application; output is stale", "stale_input")
+        after_sha256 = file_hash(manuscript_path)
+        if (dry_run or not in_place or returncode != 0) and after_sha256 != before_sha256:
+            raise WorkspaceError("Source manuscript modified unexpectedly during pass application", "stale_input")
+
+        output_rel: str | None = None
+        raw_out = report.get("output") if isinstance(report, dict) else None
+        if isinstance(raw_out, str) and raw_out.strip():
+            try:
+                resolved_root = workspace.root.resolve()
+                resolved_out = (workspace.root / raw_out).resolve()
+                if resolved_out.is_relative_to(resolved_root):
+                    output_rel = resolved_out.relative_to(resolved_root).as_posix()
+            except OSError:
+                output_rel = None
+        return {
+            "ok": returncode == 0,
+            "exit_code": returncode,
+            "dry_run": dry_run,
+            "in_place": in_place,
+            "pass_dir": workdir.relative_to(workspace.root).as_posix(),
+            "output": output_rel,
+            "before_sha256": before_sha256,
+            "after_sha256": after_sha256,
+            "report": report,
+            "adapter_sha256": verified.sha256,
+            "manuscript_state_sha256": state_hash,
+            "checked_files": {ms_rel: before_sha256},
+            "semantic_acceptance": "not_performed",
+        }
+
+    def audit_figure_style(
+        self,
+        workspace,
+        project_id: str,
+        *,
+        paths: list[str] | str | None = None,
+        min_width: int = 900,
+    ) -> dict:
+        if type(min_width) is not int or min_width <= 0:
+            raise WorkspaceError("min_width must be a positive integer")
+        verified = WritingAdapter(self.root)
+        workspace.project(project_id)
+
+        raw_paths: list[str]
+        if paths is None:
+            active = workspace.artifacts(project_id)
+            raw_paths = []
+            for art in active:
+                p = art.get("path", "")
+                suffix = Path(p).suffix.lower()
+                if suffix == ".png" or (suffix == ".py" and art.get("role") in {"figure", "analysis", "code", "script"}):
+                    raw_paths.append(p)
+            if not raw_paths:
+                raise WorkspaceError("No registered .png/.py figure artifacts or explicit paths provided", "missing_file")
+        elif isinstance(paths, list):
+            if not paths or any(not isinstance(p, str) or not p.strip() for p in paths):
+                raise WorkspaceError("paths must be a non-empty list of relative file paths")
+            raw_paths = [p.strip() for p in paths]
+        elif isinstance(paths, str):
+            raw_paths = [part.strip() for part in paths.split(",") if part.strip()]
+            if not raw_paths:
+                raise WorkspaceError("paths must contain at least one relative file path")
+        else:
+            raise WorkspaceError("paths must be a string or list of strings")
+
+        resolved_paths: list[Path] = []
+        checked_files: dict[str, str] = {}
+        for rel in raw_paths:
+            resolved = safe_path(workspace.root, rel, exists=True)
+            if resolved.suffix.lower() not in {".py", ".png"}:
+                raise WorkspaceError("Figure style audit only accepts .py scripts or .png images")
+            resolved_paths.append(resolved)
+            checked_files[resolved.relative_to(workspace.root).as_posix()] = file_hash(resolved)
+
+        script_args = [*[str(p) for p in resolved_paths], "--min-width", str(min_width), "--json"]
+        returncode, report = self._run_verified_script(
+            verified, workspace, "audit_figure_style.py", script_args, label="Figure style audit"
+        )
+        if any(
+            file_hash(safe_path(workspace.root, rel, exists=True)) != expected
+            for rel, expected in checked_files.items()
+        ):
+            raise WorkspaceError("Input changed during figure style audit; report is stale", "stale_input")
+        return {
+            "ok": returncode == 0,
+            "exit_code": returncode,
+            "min_width": min_width,
+            "report": report,
+            "adapter_sha256": verified.sha256,
+            "checked_files": checked_files,
+            "semantic_acceptance": "not_performed",
+        }
+
 
 def writing_capability() -> dict:
     try:
         adapter = WritingAdapter()
-        return {"status": "available", "message": f"Verified writing adapter {adapter.manifest['adapter_version']}", "sha256": adapter.sha256}
+        info = {"status": "available", "message": f"Verified writing adapter {adapter.manifest['adapter_version']}", "sha256": adapter.sha256}
+        skill_version = adapter.manifest.get("skill_version")
+        if isinstance(skill_version, str) and skill_version:
+            info["skill_version"] = skill_version
+        return info
     except (WorkspaceError, OSError, ValueError, TypeError) as exc:
         return {"status": "unavailable", "message": str(exc)}

@@ -3,6 +3,9 @@ import {
   ApiError,
   api,
   auditProject,
+  runApplyVerifiedPass,
+  runFigureStyleAudit,
+  runManuscriptCheck,
   runManuscriptLedger,
   runRevisionTriad,
   runScopedPass,
@@ -26,10 +29,15 @@ import {
   type Translate,
 } from "./i18n";
 import type {
+  ApplyPassDocxMode,
+  ApplyVerifiedPassResponse,
   Capability,
   DocxAuditMode,
+  FigureStyleResponse,
   LedgerAction,
   LedgerResponse,
+  ManuscriptCheckResponse,
+  ManuscriptCheckStage,
   ProjectDetail,
   ScopedPassMode,
   ScopedPassResponse,
@@ -50,7 +58,13 @@ interface ImpactReport {
   automatic_semantic_sync: false;
 }
 
-type WritingTab = "audit" | "ledger" | "triad" | "scoped-pass";
+type WritingTab =
+  | "audit"
+  | "check"
+  | "ledger"
+  | "triad"
+  | "scoped-pass"
+  | "figure-style";
 
 function splitCsvList(raw: string): string[] {
   return raw
@@ -166,11 +180,18 @@ export function ManuscriptTools({
     null,
   );
   const [audit, setAudit] = useState<AuditReport | null>(null);
+  const [checkResult, setCheckResult] = useState<ManuscriptCheckResponse | null>(
+    null,
+  );
   const [ledgerResult, setLedgerResult] = useState<LedgerResponse | null>(null);
   const [triadResult, setTriadResult] = useState<TriadResponse | null>(null);
   const [scopedPassResult, setScopedPassResult] = useState<ScopedPassResponse | null>(
     null,
   );
+  const [applyPassResult, setApplyPassResult] =
+    useState<ApplyVerifiedPassResponse | null>(null);
+  const [figureStyleResult, setFigureStyleResult] =
+    useState<FigureStyleResponse | null>(null);
   const [impact, setImpact] = useState<ImpactReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -211,6 +232,27 @@ export function ManuscriptTools({
   const [scopedPassDir, setScopedPassDir] = useState("");
   const [scopedVerifyReply, setScopedVerifyReply] = useState("");
   const [outboundGuard, setOutboundGuard] = useState(false);
+
+  // Unified manuscript check form state
+  const [checkStage, setCheckStage] = useState<ManuscriptCheckStage>("draft");
+  const [checkManuscript, setCheckManuscript] = useState("");
+  const [checkCompanion, setCheckCompanion] = useState("");
+  const [checkResponsePath, setCheckResponsePath] = useState("");
+  const [checkTrackedPath, setCheckTrackedPath] = useState("");
+  const [checkBibPath, setCheckBibPath] = useState("");
+  const [checkHighlightsPath, setCheckHighlightsPath] = useState("");
+  const [checkAbstractPath, setCheckAbstractPath] = useState("");
+
+  // Apply verified pass form state (dry_run defaults to true so preview precedes write)
+  const [applyOutputPath, setApplyOutputPath] = useState("");
+  const [applyDocxMode, setApplyDocxMode] =
+    useState<ApplyPassDocxMode>("track-changes");
+  const [applyDryRun, setApplyDryRun] = useState(true);
+  const [applyForce, setApplyForce] = useState(false);
+
+  // Figure style form state
+  const [figurePaths, setFigurePaths] = useState("");
+  const [figureMinWidth, setFigureMinWidth] = useState("900");
 
   const idPrefix = useId();
 
@@ -359,9 +401,11 @@ export function ManuscriptTools({
         {(
           [
             ["audit", t("writingTabAudit")],
+            ["check", t("writingTabCheck")],
             ["ledger", t("writingTabLedger")],
             ["triad", t("writingTabTriad")],
             ["scoped-pass", t("writingTabScopedPass")],
+            ["figure-style", t("writingTabFigureStyle")],
           ] as const
         ).map(([tabKey, tabLabel]) => (
           <button
@@ -968,6 +1012,329 @@ export function ManuscriptTools({
               adapterSha256={scopedPassResult.adapter_sha256}
               checkedFiles={scopedPassResult.checked_files}
               passDir={scopedPassResult.pass_dir}
+              t={t}
+            />
+          )}
+          {scopedPassDir.trim() && (
+            <section className="apply-verified-pass" aria-label={t("applyPassHeading")}>
+              <h4>{t("applyPassHeading")}</h4>
+              <MutationForm
+                t={t}
+                submit={t("applyPassSubmit")}
+                note={t("applyPassNote")}
+                reset={false}
+                successMessage={false}
+                disabled={busy || writingUnavailable}
+                fields={[]}
+                onSubmit={async () => {
+                  const result = await runApplyVerifiedPass(detail.project.id, {
+                    pass_dir: scopedPassDir.trim(),
+                    ...(scopedManuscript.trim()
+                      ? { manuscript: scopedManuscript.trim() }
+                      : {}),
+                    ...(applyOutputPath.trim()
+                      ? { output: applyOutputPath.trim() }
+                      : {}),
+                    docx_mode: applyDocxMode,
+                    dry_run: applyDryRun,
+                    ...(applyForce ? { force: true } : {}),
+                  });
+                  setApplyPassResult(result);
+                  await onSaved(t("applyPassUpdated"));
+                }}
+              >
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-apply-output`}>
+                    {t("applyPassOutputPath")}
+                  </label>
+                  <input
+                    id={`${idPrefix}-apply-output`}
+                    name="output"
+                    value={applyOutputPath}
+                    onChange={(event) => setApplyOutputPath(event.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-apply-docx-mode`}>
+                    {t("applyPassDocxMode")}
+                  </label>
+                  <select
+                    id={`${idPrefix}-apply-docx-mode`}
+                    name="docx_mode"
+                    value={applyDocxMode}
+                    onChange={(event) =>
+                      setApplyDocxMode(event.target.value as ApplyPassDocxMode)
+                    }
+                  >
+                    <option value="track-changes">
+                      {t("applyPassDocxTrackChanges")}
+                    </option>
+                    <option value="clean-replace">
+                      {t("applyPassDocxCleanReplace")}
+                    </option>
+                  </select>
+                </div>
+                <div className="field field-checkbox">
+                  <label className="checkbox-inline" htmlFor={`${idPrefix}-apply-dry-run`}>
+                    <input
+                      id={`${idPrefix}-apply-dry-run`}
+                      type="checkbox"
+                      name="dry_run"
+                      checked={applyDryRun}
+                      onChange={(event) => setApplyDryRun(event.target.checked)}
+                    />
+                    <span>{t("applyPassDryRun")}</span>
+                  </label>
+                </div>
+                <div className="field field-checkbox">
+                  <label className="checkbox-inline" htmlFor={`${idPrefix}-apply-force`}>
+                    <input
+                      id={`${idPrefix}-apply-force`}
+                      type="checkbox"
+                      name="force"
+                      checked={applyForce}
+                      onChange={(event) => setApplyForce(event.target.checked)}
+                    />
+                    <span>{t("applyPassForce")}</span>
+                  </label>
+                </div>
+              </MutationForm>
+              {applyPassResult && (
+                <WritingToolReportView
+                  ok={applyPassResult.ok}
+                  passedText={
+                    applyPassResult.dry_run
+                      ? t("applyPassDryRunPassed")
+                      : t("applyPassPassed")
+                  }
+                  findingsText={t("applyPassFindings")}
+                  ariaLabel={t("applyPassHeading")}
+                  report={applyPassResult.report}
+                  exitCode={applyPassResult.exit_code}
+                  adapterSha256={applyPassResult.adapter_sha256}
+                  checkedFiles={applyPassResult.checked_files}
+                  passDir={applyPassResult.pass_dir}
+                  t={t}
+                />
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {activeTab === "check" && (
+        <div
+          id={`${idPrefix}-panel-check`}
+          role="tabpanel"
+          aria-labelledby={`${idPrefix}-tab-check`}
+        >
+          <MutationForm
+            t={t}
+            submit={t("checkSubmit")}
+            note={t("checkNote")}
+            reset={false}
+            successMessage={false}
+            disabled={busy || writingUnavailable}
+            fields={[]}
+            onSubmit={async () => {
+              const companions = splitCsvList(checkCompanion);
+              const result = await runManuscriptCheck(detail.project.id, {
+                stage: checkStage,
+                ...(checkManuscript.trim()
+                  ? { manuscript: checkManuscript.trim() }
+                  : {}),
+                ...(companions.length > 0 ? { companion: companions } : {}),
+                ...(checkResponsePath.trim()
+                  ? { response: checkResponsePath.trim() }
+                  : {}),
+                ...(checkTrackedPath.trim()
+                  ? { tracked: checkTrackedPath.trim() }
+                  : {}),
+                ...(checkBibPath.trim() ? { bib: checkBibPath.trim() } : {}),
+                ...(checkHighlightsPath.trim()
+                  ? { highlights: checkHighlightsPath.trim() }
+                  : {}),
+                ...(checkAbstractPath.trim()
+                  ? { abstract: checkAbstractPath.trim() }
+                  : {}),
+              });
+              setCheckResult(result);
+              await onSaved(t("checkUpdated"));
+            }}
+          >
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-stage`}>
+                {t("checkStageLabel")}
+              </label>
+              <select
+                id={`${idPrefix}-check-stage`}
+                name="stage"
+                value={checkStage}
+                onChange={(event) =>
+                  setCheckStage(event.target.value as ManuscriptCheckStage)
+                }
+              >
+                <option value="draft">{t("checkStageDraft")}</option>
+                <option value="revision">{t("checkStageRevision")}</option>
+                <option value="submission">{t("checkStageSubmission")}</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-ms`}>
+                {t("checkManuscriptPath")}
+              </label>
+              <input
+                id={`${idPrefix}-check-ms`}
+                name="manuscript"
+                value={checkManuscript}
+                onChange={(event) => setCheckManuscript(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-companion`}>
+                {t("checkCompanionPaths")}
+              </label>
+              <input
+                id={`${idPrefix}-check-companion`}
+                name="companion"
+                value={checkCompanion}
+                onChange={(event) => setCheckCompanion(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-response`}>
+                {t("triadResponsePath")}
+              </label>
+              <input
+                id={`${idPrefix}-check-response`}
+                name="response"
+                value={checkResponsePath}
+                onChange={(event) => setCheckResponsePath(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-tracked`}>
+                {t("triadTrackChangeFinal")}
+              </label>
+              <input
+                id={`${idPrefix}-check-tracked`}
+                name="tracked"
+                value={checkTrackedPath}
+                onChange={(event) => setCheckTrackedPath(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-bib`}>
+                {t("checkBibPath")}
+              </label>
+              <input
+                id={`${idPrefix}-check-bib`}
+                name="bib"
+                value={checkBibPath}
+                onChange={(event) => setCheckBibPath(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-highlights`}>
+                {t("checkHighlightsPath")}
+              </label>
+              <input
+                id={`${idPrefix}-check-highlights`}
+                name="highlights"
+                value={checkHighlightsPath}
+                onChange={(event) => setCheckHighlightsPath(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-check-abstract`}>
+                {t("checkAbstractPath")}
+              </label>
+              <input
+                id={`${idPrefix}-check-abstract`}
+                name="abstract"
+                value={checkAbstractPath}
+                onChange={(event) => setCheckAbstractPath(event.target.value)}
+              />
+            </div>
+          </MutationForm>
+          {checkResult && (
+            <WritingToolReportView
+              ok={checkResult.ok}
+              passedText={t("checkPassed")}
+              findingsText={t("checkFindings")}
+              ariaLabel={t("checkTitle")}
+              report={checkResult.report}
+              exitCode={checkResult.exit_code}
+              adapterSha256={checkResult.adapter_sha256}
+              checkedFiles={checkResult.checked_files}
+              t={t}
+            />
+          )}
+        </div>
+      )}
+
+      {activeTab === "figure-style" && (
+        <div
+          id={`${idPrefix}-panel-figure-style`}
+          role="tabpanel"
+          aria-labelledby={`${idPrefix}-tab-figure-style`}
+        >
+          <MutationForm
+            t={t}
+            submit={t("figureStyleSubmit")}
+            note={t("figureStyleNote")}
+            reset={false}
+            successMessage={false}
+            disabled={busy || writingUnavailable}
+            fields={[]}
+            onSubmit={async () => {
+              const targetPaths = splitCsvList(figurePaths);
+              const parsedMinWidth = Number.parseInt(figureMinWidth, 10);
+              const result = await runFigureStyleAudit(detail.project.id, {
+                ...(targetPaths.length > 0 ? { paths: targetPaths } : {}),
+                ...(Number.isFinite(parsedMinWidth) && parsedMinWidth > 0
+                  ? { min_width: parsedMinWidth }
+                  : {}),
+              });
+              setFigureStyleResult(result);
+              await onSaved(t("figureStyleUpdated"));
+            }}
+          >
+            <div className="field">
+              <label htmlFor={`${idPrefix}-fig-paths`}>
+                {t("figureStylePaths")}
+              </label>
+              <input
+                id={`${idPrefix}-fig-paths`}
+                name="paths"
+                value={figurePaths}
+                onChange={(event) => setFigurePaths(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-fig-min-width`}>
+                {t("figureStyleMinWidth")}
+              </label>
+              <input
+                id={`${idPrefix}-fig-min-width`}
+                name="min_width"
+                type="number"
+                min={1}
+                value={figureMinWidth}
+                onChange={(event) => setFigureMinWidth(event.target.value)}
+              />
+            </div>
+          </MutationForm>
+          {figureStyleResult && (
+            <WritingToolReportView
+              ok={figureStyleResult.ok}
+              passedText={t("figureStylePassed")}
+              findingsText={t("figureStyleFindings")}
+              ariaLabel={t("figureStyleTitle")}
+              report={figureStyleResult.report}
+              exitCode={figureStyleResult.exit_code}
+              adapterSha256={figureStyleResult.adapter_sha256}
+              checkedFiles={figureStyleResult.checked_files}
               t={t}
             />
           )}

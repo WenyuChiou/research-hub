@@ -238,6 +238,12 @@ class WorkspaceService:
                 return WritingAdapter().audit_revision_triad(self.workspace, project_id, **values)
             if operation == "scoped-pass":
                 return WritingAdapter().scoped_pass(self.workspace, project_id, **values)
+            if operation == "check":
+                return WritingAdapter().manuscript_check(self.workspace, project_id, **values)
+            if operation == "apply-pass":
+                return WritingAdapter().apply_verified_pass(self.workspace, project_id, **values)
+            if operation == "figure-style":
+                return WritingAdapter().audit_figure_style(self.workspace, project_id, **values)
             if operation == "state":
                 return {"ok": True, "state": self.workspace.snapshot(project_id)["manuscript"]}
             if operation == "impact":

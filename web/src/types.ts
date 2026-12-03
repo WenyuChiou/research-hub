@@ -389,6 +389,74 @@ export interface ScopedPassResponse {
   semantic_acceptance: "not_performed";
 }
 
+export type ManuscriptCheckStage = "draft" | "revision" | "submission";
+
+export interface ManuscriptCheckRequest {
+  manuscript?: string;
+  stage?: ManuscriptCheckStage;
+  companion?: string[];
+  response?: string;
+  tracked?: string;
+  bib?: string;
+  highlights?: string;
+  abstract?: string;
+}
+
+export interface ManuscriptCheckResponse {
+  ok: boolean;
+  exit_code: number;
+  stage: ManuscriptCheckStage;
+  status?: string | null;
+  report: unknown;
+  adapter_sha256: string;
+  checked_files: Record<string, string>;
+  semantic_acceptance: "not_performed";
+}
+
+export type ApplyPassDocxMode = "track-changes" | "clean-replace";
+
+export interface ApplyVerifiedPassRequest {
+  pass_dir: string;
+  manuscript?: string;
+  output?: string;
+  in_place?: boolean;
+  force?: boolean;
+  docx_mode?: ApplyPassDocxMode;
+  author?: string;
+  allow_flatten?: boolean;
+  dry_run?: boolean;
+}
+
+export interface ApplyVerifiedPassResponse {
+  ok: boolean;
+  exit_code: number;
+  dry_run: boolean;
+  in_place: boolean;
+  pass_dir: string;
+  output?: string | null;
+  before_sha256: string;
+  after_sha256: string;
+  report: unknown;
+  adapter_sha256: string;
+  checked_files: Record<string, string>;
+  semantic_acceptance: "not_performed";
+}
+
+export interface FigureStyleRequest {
+  paths?: string[];
+  min_width?: number;
+}
+
+export interface FigureStyleResponse {
+  ok: boolean;
+  exit_code: number;
+  min_width: number;
+  report: unknown;
+  adapter_sha256: string;
+  checked_files: Record<string, string>;
+  semantic_acceptance: "not_performed";
+}
+
 export type ReadinessVerdict = "ready" | "ready_with_waivers" | "not_ready";
 export type ReadinessCheckStatus = "pass" | "warn" | "block" | "waived";
 export type ReadinessCategory =
