@@ -105,7 +105,13 @@ def _load_waivers_raw(waivers_path: Path) -> tuple[list[dict[str, Any]], str | N
 
 def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
     """Assess Tier B opt-in submission readiness across 5 pillars (strictly read-only)."""
-    from research_hub.paper_memory import _load_yaml_doc, validate_claims_file, validate_figures_file
+    from research_hub.paper_memory import (
+        EMBEDDED_SENTINELS,
+        _extract_display_items,
+        _load_yaml_doc,
+        validate_claims_file,
+        validate_figures_file,
+    )
     from research_hub.run_provenance import _load_run_receipts_with_digests, verify_run_receipts
 
     project = workspace.project(project_id)
@@ -625,6 +631,83 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
         except (WorkspaceError, OSError):
             return "missing_or_unreadable"
 
+    def _observed_file_hash(rel: str) -> str:
+        try:
+            resolved = safe_path(workspace.root, rel, exists=True)
+            if not resolved.is_file():
+                return "missing_or_unreadable"
+            return file_hash(resolved)
+        except (WorkspaceError, OSError):
+            return "missing_or_unreadable"
+
+    def _observed_task_candidate_hashes(task: dict) -> list[tuple[str, str]]:
+        paths: set[str] = set()
+        result = task.get("result")
+        if isinstance(result, dict):
+            for item in result.get("artifacts") or []:
+                if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"].strip():
+                    paths.add(item["path"].strip())
+        freshness = task.get("freshness")
+        if isinstance(freshness, dict):
+            for ref in freshness.get("output_references") or []:
+                if (
+                    isinstance(ref, dict)
+                    and ref.get("kind") == "candidate-artifact"
+                    and isinstance(ref.get("ref"), str)
+                    and ref["ref"].strip()
+                ):
+                    paths.add(ref["ref"].strip())
+        return [(rel, _observed_file_hash(rel)) for rel in sorted(paths)]
+
+    def _observed_paper_memory_ref_hashes() -> list[tuple[str, str]]:
+        rel_paper_dir = authority.get("relative_path")
+        if authority.get("status") != "active" or not isinstance(rel_paper_dir, str) or not rel_paper_dir:
+            return []
+        ref_paths: set[str] = set()
+        try:
+            fig_file = safe_path(workspace.root, f"{rel_paper_dir}/figures.yml")
+            if fig_file.is_file():
+                fig_doc, _ = _load_yaml_doc(fig_file)
+                if isinstance(fig_doc, dict):
+                    for _sec, _idx, entry in _extract_display_items(fig_doc):
+                        raw_file = entry.get("file")
+                        if isinstance(raw_file, str) and raw_file.strip() and raw_file not in EMBEDDED_SENTINELS:
+                            ref_paths.add(raw_file.strip())
+                        doc_path = entry.get("document_path")
+                        if isinstance(doc_path, str) and doc_path.strip():
+                            ref_paths.add(doc_path.strip())
+                        src_data = entry.get("source_data")
+                        if isinstance(src_data, list):
+                            for item in src_data:
+                                p = item if isinstance(item, str) else (item.get("path") if isinstance(item, dict) else None)
+                                if isinstance(p, str) and p.strip():
+                                    ref_paths.add(p.strip())
+                        gen_script = entry.get("generating_script")
+                        if gen_script is not None:
+                            g_path = (
+                                gen_script
+                                if isinstance(gen_script, str)
+                                else (gen_script.get("path") if isinstance(gen_script, dict) else None)
+                            )
+                            if isinstance(g_path, str) and g_path.strip():
+                                ref_paths.add(g_path.strip())
+        except (WorkspaceError, OSError):
+            pass
+        try:
+            clm_file = safe_path(workspace.root, f"{rel_paper_dir}/claims.yml")
+            if clm_file.is_file():
+                clm_doc, _ = _load_yaml_doc(clm_file)
+                if isinstance(clm_doc, dict):
+                    for claim in clm_doc.get("claims") or []:
+                        if not isinstance(claim, dict):
+                            continue
+                        for ev in claim.get("evidence_artifacts") or []:
+                            if isinstance(ev, str) and ev.strip():
+                                ref_paths.add(ev.strip())
+        except (WorkspaceError, OSError):
+            pass
+        return [(rel, _observed_file_hash(rel)) for rel in sorted(ref_paths)]
+
     fingerprint_payload = {
         "project": {
             "id": project.get("id"),
@@ -652,6 +735,8 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
                 (t.get("result") or {}).get("semantic_acceptance") if isinstance(t.get("result"), dict) else None,
                 (t.get("freshness") or {}).get("status") if isinstance(t.get("freshness"), dict) else None,
                 digest((t.get("result") or {}).get("artifacts") or []) if isinstance(t.get("result"), dict) else None,
+                digest((t.get("freshness") or {}).get("output_references") or []) if isinstance(t.get("freshness"), dict) else None,
+                _observed_task_candidate_hashes(t),
             )
             for t in tasks
         ),
@@ -660,6 +745,7 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
             "status": authority.get("status"),
             "scope": authority.get("scope"),
             "files": authority.get("files") or {},
+            "referenced_files": _observed_paper_memory_ref_hashes(),
         },
         "bib_files": bib_hashes,
         "run_receipts": {

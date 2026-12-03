@@ -476,3 +476,75 @@ def test_cli_submission_waiver_interactive_pins_snapshot_and_removes_cleanly(tmp
     rem_out = json.loads(capsys.readouterr().out)
     assert rem_out["ok"] is True
     assert rem_out["action"] == "removed"
+
+
+def test_waiver_invalidates_on_unregistered_stale_task_candidate_redrift(tmp_path, monkeypatch):
+    ws, _ = _setup_ready_project(tmp_path, monkeypatch)
+    cand = ws.root / "candidate.md"
+    cand.write_text("# 1 Introduction\n\nFirst stale candidate edit.\n", encoding="utf-8")
+
+    stale_first = assess_submission_readiness(ws, "p1")
+    fp_first = stale_first["snapshot_fingerprint"]
+    by_id_first = {c["id"]: c for c in stale_first["checks"]}
+    assert by_id_first["delivery.candidates"]["status"] == "block"
+
+    record_submission_waiver(
+        ws,
+        "p1",
+        check_id="delivery.candidates",
+        actor="Wenyu",
+        rationale="Reviewed first stale candidate edit",
+        snapshot_fingerprint=fp_first,
+        proof=_LOCAL_HUMAN,
+    )
+    waived = assess_submission_readiness(ws, "p1")
+    assert {c["id"]: c["status"] for c in waived["checks"]}["delivery.candidates"] == "waived"
+
+    # Mutate the unregistered task candidate file again while freshness stays 'stale'.
+    cand.write_text("# 1 Introduction\n\nSecond unreviewed stale candidate edit.\n", encoding="utf-8")
+    stale_second = assess_submission_readiness(ws, "p1")
+    assert stale_second["snapshot_fingerprint"] != fp_first
+    assert {c["id"]: c["status"] for c in stale_second["checks"]}["delivery.candidates"] == "block"
+    assert any(w["status"] == "stale" and w["check_id"] == "delivery.candidates" for w in stale_second["waivers"])
+    assert any(c["id"] == "waiver.stale.delivery.candidates" and c["status"] == "warn" for c in stale_second["checks"])
+
+
+def test_waiver_invalidates_on_unregistered_figure_file_redrift(tmp_path, monkeypatch):
+    ws, _ = _setup_ready_project(tmp_path, monkeypatch)
+    fig_path = ws.root / "figs" / "f1.png"
+    fig_path.parent.mkdir(parents=True, exist_ok=True)
+    fig_path.write_bytes(b"png-bytes-v1")
+
+    paper_dir = ws.project_dir("p1") / ".paper"
+    (paper_dir / "figures.yml").write_text(
+        "figures:\n"
+        "  - id: F1\n"
+        "    caption: Fig 1\n"
+        "    file: figs/f1.png\n"
+        f"    figure_sha256: {'0' * 64}\n"
+        "    supports_claims: [C1]\n"
+        "tables: []\n",
+        encoding="utf-8",
+    )
+
+    first = assess_submission_readiness(ws, "p1")
+    fp_first = first["snapshot_fingerprint"]
+    assert {c["id"]: c["status"] for c in first["checks"]}["paper_memory.validation"] == "block"
+
+    record_submission_waiver(
+        ws,
+        "p1",
+        check_id="paper_memory.validation",
+        actor="Wenyu",
+        rationale="Reviewed figure mismatch temporarily",
+        snapshot_fingerprint=fp_first,
+        proof=_LOCAL_HUMAN,
+    )
+
+    # Mutate unregistered figure bytes without modifying figures.yml.
+    fig_path.write_bytes(b"png-bytes-v2-unreviewed")
+    second = assess_submission_readiness(ws, "p1")
+    assert second["snapshot_fingerprint"] != fp_first
+    assert {c["id"]: c["status"] for c in second["checks"]}["paper_memory.validation"] == "block"
+    assert any(w["status"] == "stale" and w["check_id"] == "paper_memory.validation" for w in second["waivers"])
+    assert any(c["id"] == "waiver.stale.paper_memory.validation" and c["status"] == "warn" for c in second["checks"])
