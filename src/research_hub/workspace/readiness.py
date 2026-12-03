@@ -644,19 +644,23 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
         paths: set[str] = set()
         result = task.get("result")
         if isinstance(result, dict):
-            for item in result.get("artifacts") or []:
-                if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"].strip():
-                    paths.add(item["path"].strip())
+            raw_artifacts = result.get("artifacts")
+            if isinstance(raw_artifacts, list):
+                for item in raw_artifacts:
+                    if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"].strip():
+                        paths.add(item["path"].strip())
         freshness = task.get("freshness")
         if isinstance(freshness, dict):
-            for ref in freshness.get("output_references") or []:
-                if (
-                    isinstance(ref, dict)
-                    and ref.get("kind") == "candidate-artifact"
-                    and isinstance(ref.get("ref"), str)
-                    and ref["ref"].strip()
-                ):
-                    paths.add(ref["ref"].strip())
+            raw_refs = freshness.get("output_references")
+            if isinstance(raw_refs, list):
+                for ref in raw_refs:
+                    if (
+                        isinstance(ref, dict)
+                        and ref.get("kind") == "candidate-artifact"
+                        and isinstance(ref.get("ref"), str)
+                        and ref["ref"].strip()
+                    ):
+                        paths.add(ref["ref"].strip())
         return [(rel, _observed_file_hash(rel)) for rel in sorted(paths)]
 
     def _observed_paper_memory_ref_hashes() -> list[tuple[str, str]]:
@@ -670,6 +674,8 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
                 fig_doc, _ = _load_yaml_doc(fig_file)
                 if isinstance(fig_doc, dict):
                     for _sec, _idx, entry in _extract_display_items(fig_doc):
+                        if not isinstance(entry, dict):
+                            continue
                         raw_file = entry.get("file")
                         if isinstance(raw_file, str) and raw_file.strip() and raw_file not in EMBEDDED_SENTINELS:
                             ref_paths.add(raw_file.strip())
@@ -698,12 +704,16 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
             if clm_file.is_file():
                 clm_doc, _ = _load_yaml_doc(clm_file)
                 if isinstance(clm_doc, dict):
-                    for claim in clm_doc.get("claims") or []:
-                        if not isinstance(claim, dict):
-                            continue
-                        for ev in claim.get("evidence_artifacts") or []:
-                            if isinstance(ev, str) and ev.strip():
-                                ref_paths.add(ev.strip())
+                    raw_claims = clm_doc.get("claims")
+                    if isinstance(raw_claims, list):
+                        for claim in raw_claims:
+                            if not isinstance(claim, dict):
+                                continue
+                            raw_evs = claim.get("evidence_artifacts")
+                            if isinstance(raw_evs, list):
+                                for ev in raw_evs:
+                                    if isinstance(ev, str) and ev.strip():
+                                        ref_paths.add(ev.strip())
         except (WorkspaceError, OSError):
             pass
         return [(rel, _observed_file_hash(rel)) for rel in sorted(ref_paths)]

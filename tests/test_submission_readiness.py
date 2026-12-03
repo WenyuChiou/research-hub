@@ -548,3 +548,25 @@ def test_waiver_invalidates_on_unregistered_figure_file_redrift(tmp_path, monkey
     assert {c["id"]: c["status"] for c in second["checks"]}["paper_memory.validation"] == "block"
     assert any(w["status"] == "stale" and w["check_id"] == "paper_memory.validation" for w in second["waivers"])
     assert any(c["id"] == "waiver.stale.paper_memory.validation" and c["status"] == "warn" for c in second["checks"])
+
+
+def test_readiness_handles_malformed_claims_yaml_without_typeerror(tmp_path, monkeypatch):
+    ws, _ = _setup_ready_project(tmp_path, monkeypatch)
+    claims_path = ws.project_dir("p1") / ".paper" / "claims.yml"
+
+    claims_path.write_text("claims: 1\n", encoding="utf-8")
+    report_top = assess_submission_readiness(ws, "p1")
+    assert report_top["verdict"] == "not_ready"
+    assert {c["id"]: c["status"] for c in report_top["checks"]}["paper_memory.validation"] == "block"
+
+    claims_path.write_text(
+        "claims:\n"
+        "  - id: C1\n"
+        "    text: Bad ev\n"
+        "    status: supported\n"
+        "    evidence_artifacts: 1\n",
+        encoding="utf-8",
+    )
+    report_nested = assess_submission_readiness(ws, "p1")
+    assert report_nested["verdict"] == "not_ready"
+    assert {c["id"]: c["status"] for c in report_nested["checks"]}["paper_memory.validation"] == "block"
