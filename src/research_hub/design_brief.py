@@ -1593,23 +1593,31 @@ def _research_plan_validator() -> Draft202012Validator:
 
 
 def _has_cycle(dependencies: dict[str, list[str]]) -> bool:
-    visiting: set[str] = set()
-    visited: set[str] = set()
-
-    def visit(node: str) -> bool:
-        if node in visiting:
-            return True
-        if node in visited:
-            return False
-        visiting.add(node)
-        for dep in dependencies.get(node, ()):
-            if dep in dependencies and visit(dep):
+    """Detect dependency cycles iteratively so deep milestone chains cannot hit RecursionError."""
+    state: dict[str, int] = {}  # 0/absent = unvisited, 1 = visiting, 2 = visited
+    for start in dependencies:
+        if state.get(start, 0) != 0:
+            continue
+        stack: list[tuple[str, int]] = [(start, 0)]
+        state[start] = 1
+        while stack:
+            node, idx = stack[-1]
+            neighbors = dependencies.get(node, ())
+            while idx < len(neighbors) and neighbors[idx] not in dependencies:
+                idx += 1
+            if idx >= len(neighbors):
+                state[node] = 2
+                stack.pop()
+                continue
+            stack[-1] = (node, idx + 1)
+            nxt = neighbors[idx]
+            nxt_state = state.get(nxt, 0)
+            if nxt_state == 1:
                 return True
-        visiting.remove(node)
-        visited.add(node)
-        return False
-
-    return any(visit(node) for node in dependencies)
+            if nxt_state == 0:
+                state[nxt] = 1
+                stack.append((nxt, 0))
+    return False
 
 
 def validate_structured_research_plan(plan: object) -> dict[str, Any]:
@@ -1627,6 +1635,7 @@ def validate_structured_research_plan(plan: object) -> dict[str, Any]:
             "blocking_reasons": ["research plan must be a JSON object"],
             "blocking_unknowns": [],
             "blocked_conditions": [],
+            "question_blockers": [],
             "counts": {},
             "execution_authorized": False,
         }
@@ -1639,6 +1648,7 @@ def validate_structured_research_plan(plan: object) -> dict[str, Any]:
 
     blocking_unknowns: list[dict[str, Any]] = []
     blocked_conditions: list[dict[str, Any]] = []
+    question_blockers: list[dict[str, Any]] = []
 
     if not schema_errors:
         candidate_keys: set[tuple[str, int]] = set()
@@ -1697,6 +1707,8 @@ def validate_structured_research_plan(plan: object) -> dict[str, Any]:
             for ruse in qp["resource_uses"]:
                 if ruse["resource_id"] not in resource_ids:
                     blocking_reasons.append(f"question_plan {qref} references unknown resource_id: {ruse['resource_id']}")
+            for blocker in qp.get("blockers") or []:
+                question_blockers.append({"question_ref": qref, "blocker": blocker})
 
         missing_plans = sorted(question_refs - qp_refs)
         if missing_plans:
@@ -1774,7 +1786,12 @@ def validate_structured_research_plan(plan: object) -> dict[str, Any]:
                 )
 
     valid = not blocking_reasons
-    ready_for_execution_gate = valid and (not blocking_unknowns) and (not blocked_conditions)
+    ready_for_execution_gate = (
+        valid
+        and (not blocking_unknowns)
+        and (not blocked_conditions)
+        and (not question_blockers)
+    )
     return {
         "exists": True,
         "path": None,
@@ -1787,6 +1804,7 @@ def validate_structured_research_plan(plan: object) -> dict[str, Any]:
         "blocking_reasons": blocking_reasons,
         "blocking_unknowns": blocking_unknowns,
         "blocked_conditions": blocked_conditions,
+        "question_blockers": question_blockers,
         "counts": {
             "questions": len(plan.get("questions") or []) if isinstance(plan.get("questions"), list) else 0,
             "designs": len(plan.get("designs") or []) if isinstance(plan.get("designs"), list) else 0,
@@ -1816,6 +1834,7 @@ def check_structured_research_plan(plan_path: str | Path) -> dict[str, Any]:
             "blocking_reasons": [f"research plan not found: {path}"],
             "blocking_unknowns": [],
             "blocked_conditions": [],
+            "question_blockers": [],
             "counts": {},
             "execution_authorized": False,
         }
@@ -1837,6 +1856,7 @@ def check_structured_research_plan(plan_path: str | Path) -> dict[str, Any]:
             "blocking_reasons": [f"research plan unreadable ({type(exc).__name__})"],
             "blocking_unknowns": [],
             "blocked_conditions": [],
+            "question_blockers": [],
             "counts": {},
             "execution_authorized": False,
         }
@@ -1853,6 +1873,7 @@ def check_structured_research_plan(plan_path: str | Path) -> dict[str, Any]:
             "blocking_reasons": ["research plan exceeds 4 MiB byte limit"],
             "blocking_unknowns": [],
             "blocked_conditions": [],
+            "question_blockers": [],
             "counts": {},
             "execution_authorized": False,
         }
@@ -1872,6 +1893,7 @@ def check_structured_research_plan(plan_path: str | Path) -> dict[str, Any]:
             "blocking_reasons": [f"invalid JSON research plan: {type(exc).__name__}"],
             "blocking_unknowns": [],
             "blocked_conditions": [],
+            "question_blockers": [],
             "counts": {},
             "execution_authorized": False,
         }

@@ -148,6 +148,23 @@ def test_claim_grounding_enforces_source_receipt_ceiling(tmp_path: Path):
         kind="claim",
         data={"text": "Depends on omitted PDF page", "source_ids": [src_incomplete_ft], "claim_level": "full-text"},
     )["id"]
+    # 3b. Unassessed full-text source CANNOT cancel out an incomplete body receipt
+    src_unassessed_ft = ws.add_record(
+        "p1",
+        kind="source",
+        data={"title": "Unassessed FT", "locator": "https://example.org/unassessed", "reading_scope": "full-text"},
+    )["id"]
+    c_mixed = ws.add_record(
+        "p1",
+        kind="claim",
+        data={"text": "Mixed incomplete+unassessed FT", "source_ids": [src_incomplete_ft, src_unassessed_ft], "claim_level": "full-text"},
+    )["id"]
+    # 3c. Full-text claim with only unassessed body emits advisory warning
+    c_unconf = ws.add_record(
+        "p1",
+        kind="claim",
+        data={"text": "Unconfirmed FT", "source_ids": [src_unassessed_ft], "claim_level": "full-text"},
+    )["id"]
     # 4. Properly bounded abstract claim -> clean
     ws.add_record(
         "p1",
@@ -161,6 +178,9 @@ def test_claim_grounding_enforces_source_receipt_ceiling(tmp_path: Path):
     assert (c_exceeds, "claim_exceeds_source_receipt") in by_code
     assert (c_rel, "claim_needs_text_evidence") in by_code
     assert (c_inc, "claim_body_incomplete") in by_code
+    assert (c_mixed, "claim_body_incomplete") in by_code
+    adv_codes = {(a["claim_id"], a["code"]) for a in report["advisory"]}
+    assert (c_unconf, "claim_body_unconfirmed") in adv_codes
 
 
 def test_stage1_coverage_stopping_criteria(tmp_path: Path):
@@ -187,12 +207,72 @@ def test_stage1_coverage_stopping_criteria(tmp_path: Path):
     assert "screening-or-evidence-review-incomplete" in cov1["blockers"]
     assert "closest-work-unverified" in cov1["blockers"]
 
+    def _discovery_doc(*, complete: bool, capture_bytes: bytes) -> dict:
+        cap_file = root / "captures" / "cap.txt"
+        cap_file.parent.mkdir(parents=True, exist_ok=True)
+        cap_file.write_bytes(capture_bytes)
+        cap_sha = _sha_bytes(capture_bytes)
+        return {
+            "format": "research-discovery-observations/1.0",
+            "run_id": "run-1",
+            "project_id": "p1",
+            "brief": "Hydrology closest work search",
+            "capabilities": [
+                {"name": "host search", "kind": "search", "availability": "available", "observation": "ok"}
+            ],
+            "needs": [
+                {
+                    "id": "need-2",
+                    "text": "Locate closest basin baseline",
+                    "families": ["closest"],
+                    "status": "covered" if complete else "unresolved",
+                }
+            ],
+            "attempts": [
+                {
+                    "id": "att-1",
+                    "need_ids": ["need-2"],
+                    "kind": "search",
+                    "tool": "host search",
+                    "input": "basin runoff closest",
+                    "status": "observed",
+                    "outcome": "success",
+                    "result_count": 1,
+                    "receipt": {
+                        "reference": "cap-ref-1",
+                        "material": {"path": "captures/cap.txt", "sha256": cap_sha},
+                    },
+                }
+            ],
+            "sources": [
+                {
+                    "id": "src-1",
+                    "work_id": "w-1",
+                    "title": "Closest Verified Work",
+                    "locator": "https://example.org/s1",
+                    "access": "public",
+                    "need_ids": ["need-2"],
+                    "relevance": "Closest fit",
+                    "version": "v1",
+                    "reading_level": "full-text",
+                    "reading_ref": "att-1",
+                    "material": {"path": "captures/cap.txt", "sha256": cap_sha},
+                    "attempt_ids": ["att-1"],
+                }
+            ],
+            "completion": (
+                {"status": "bounded-complete", "reason": "Covered need-2", "residual_need_ids": []}
+                if complete
+                else {"status": "partial", "reason": "Need-2 open", "residual_need_ids": ["need-2"]}
+            ),
+        }
+
     # Residual discovery profile triggers discovery-needs-residual
     disc_dir = root / "hub-discovery"
     disc_dir.mkdir(parents=True, exist_ok=True)
     disc_file = disc_dir / "obs.json"
     disc_file.write_text(
-        json.dumps({"completion": {"status": "incomplete", "residual_need_ids": ["need-2"]}}),
+        json.dumps(_discovery_doc(complete=False, capture_bytes=b"capture v1")),
         encoding="utf-8",
     )
     ws.register_artifact("p1", path="hub-discovery/obs.json", role="evidence")
@@ -207,7 +287,7 @@ def test_stage1_coverage_stopping_criteria(tmp_path: Path):
         db.execute("UPDATE records SET body=? WHERE id=?", (json.dumps(body), s1))
     ws.add_record("p1", kind="screening", data={"source_id": s1, "decision": "include", "rationale": "Core fit"})
     disc_file.write_text(
-        json.dumps({"completion": {"status": "bounded-complete", "residual_need_ids": []}}),
+        json.dumps(_discovery_doc(complete=True, capture_bytes=b"capture v1")),
         encoding="utf-8",
     )
     # Re-register updated discovery file so current hash matches
@@ -223,11 +303,50 @@ def test_stage1_coverage_stopping_criteria(tmp_path: Path):
     assert cov3["status"] == "ready"
     assert cov3["blockers"] == []
 
-    # Mutating discovery profile on disk must flag unreadable/stale instead of vanishing
+    # Source curation overlays apply to cluster & closest classification
+    s2 = ws.add_record(
+        "p1",
+        kind="source",
+        data={"title": "Curated Closest Work", "locator": "https://example.org/s2", "reading_scope": "abstract"},
+    )["id"]
+    ws.add_record("p1", kind="screening", data={"source_id": s2, "decision": "include", "rationale": "Promoted via curation"})
+    ws.add_record("p1", kind="source_curation", data={"source_id": s2, "tags": ["closest"], "category": "c2"})
+    policy_curated = {
+        "clusters": [{"cluster_id": "c2", "min_included_works": 1}],
+        "closest_min_verified": 1,
+    }
+    cov_cur = assess_stage1_coverage(ws, "p1", policy=policy_curated)
+    assert "cluster-incomplete:c2" not in cov_cur["blockers"]
+    assert "closest-work-unverified" in cov_cur["blockers"]
+
+    # Mutating referenced discovery capture on disk invalidates bounded-complete binding
+    (root / "captures" / "cap.txt").write_bytes(b"capture modified")
+    cov_stale_cap = assess_stage1_coverage(ws, "p1", policy=policy)
+    assert cov_stale_cap["status"] == "incomplete"
+    assert "discovery-profile-unreadable" in cov_stale_cap["blockers"]
+
+    # Mutating discovery profile JSON on disk must flag unreadable/stale instead of vanishing
     disc_file.write_text('{"completion":{"status":"bounded-complete"}}', encoding="utf-8")
     cov4 = assess_stage1_coverage(ws, "p1", policy=policy)
     assert cov4["status"] == "incomplete"
     assert "discovery-profile-unreadable" in cov4["blockers"]
+
+
+def test_invalid_direction_review_preserves_distinct_hash_for_waiver_invalidation(tmp_path: Path):
+    from research_hub.workspace.stage_gates import assess_project_gates
+
+    root = tmp_path / "ws"
+    ws = Workspace(root)
+    ws.create_project(id="p1", title="Invalid Review Hash")
+    dr_path = ws.project_dir("p1") / "direction_review.json"
+    dr_path.write_text("{invalid json v1", encoding="utf-8")
+    g1 = assess_project_gates(ws, "p1")
+    h1 = g1["direction_review"]["review_sha256"]
+    assert isinstance(h1, str) and len(h1) == 64
+    dr_path.write_text("{invalid json v2", encoding="utf-8")
+    g2 = assess_project_gates(ws, "p1")
+    h2 = g2["direction_review"]["review_sha256"]
+    assert isinstance(h2, str) and len(h2) == 64 and h2 != h1
 
 
 def test_structured_research_plan_handles_unreadable_directory(tmp_path: Path):

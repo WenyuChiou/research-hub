@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -170,29 +171,48 @@ def assess_claim_grounding(workspace: Workspace, project_id: str) -> dict[str, A
 
         if claim_rank == 4 and linked:
             fulltext_sources = [item for item in linked if item["rank"] == 4]
+            confirmed_sources = [
+                item
+                for item in fulltext_sources
+                if isinstance(item["body_completeness"], dict)
+                and item["body_completeness"].get("status") == "confirmed"
+            ]
             incomplete_sources = [
-                item for item in fulltext_sources
+                item
+                for item in fulltext_sources
                 if isinstance(item["body_completeness"], dict)
                 and item["body_completeness"].get("status") == "incomplete"
             ]
-            if fulltext_sources and len(incomplete_sources) == len(fulltext_sources):
-                reasons = [
-                    r
-                    for item in incomplete_sources
-                    for r in (item["body_completeness"].get("reasons") or [])
-                ]
-                violations.append(
-                    {
-                        "code": "claim_body_incomplete",
-                        "claim_id": claim_id,
-                        "source_ids": [item["source_id"] for item in incomplete_sources],
-                        "reasons": list(dict.fromkeys(reasons)),
-                        "message": (
-                            f"Full-text claim {claim_id} depends on source(s) with incomplete body receipts: "
-                            f"{', '.join(dict.fromkeys(reasons))}."
-                        ),
-                    }
-                )
+            if fulltext_sources and not confirmed_sources:
+                if incomplete_sources:
+                    reasons = [
+                        r
+                        for item in incomplete_sources
+                        for r in (item["body_completeness"].get("reasons") or [])
+                    ]
+                    violations.append(
+                        {
+                            "code": "claim_body_incomplete",
+                            "claim_id": claim_id,
+                            "source_ids": [item["source_id"] for item in incomplete_sources],
+                            "reasons": list(dict.fromkeys(reasons)),
+                            "message": (
+                                f"Full-text claim {claim_id} depends on source(s) with incomplete body receipts: "
+                                f"{', '.join(dict.fromkeys(reasons))}."
+                            ),
+                        }
+                    )
+                else:
+                    advisory.append(
+                        {
+                            "code": "claim_body_unconfirmed",
+                            "claim_id": claim_id,
+                            "source_ids": [item["source_id"] for item in fulltext_sources],
+                            "message": (
+                                f"Full-text claim {claim_id} has no source with a confirmed body-completeness receipt."
+                            ),
+                        }
+                    )
 
         if claim_rank is None and linked and max_rank <= 1:
             advisory.append(
@@ -230,8 +250,38 @@ def _latest_screening_decisions(records: list[dict]) -> dict[str, str]:
     return decisions
 
 
+def _apply_source_curations(records: list[dict]) -> list[dict]:
+    """Overlay the latest source_curation fields onto each source record without mutating DB rows."""
+    overlays: dict[str, dict[str, Any]] = {}
+    for rec in records:
+        if rec.get("kind") != "source_curation":
+            continue
+        data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
+        sid = data.get("source_id")
+        if not isinstance(sid, str) or not sid:
+            continue
+        merged = overlays.setdefault(sid, {})
+        for key, value in data.items():
+            if key != "source_id":
+                merged[key] = value
+
+    curated: list[dict] = []
+    for rec in records:
+        if rec.get("kind") != "source":
+            continue
+        sid = str(rec.get("id") or "")
+        overlay = overlays.get(sid)
+        if not overlay:
+            curated.append(rec)
+            continue
+        raw_data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
+        curated.append({**rec, "data": {**raw_data, **overlay}})
+    return curated
+
+
 def _latest_discovery_profile(workspace: Workspace, project_id: str) -> dict | None:
-    from .core import WorkspaceError, safe_path
+    from . import discovery as discovery_mod
+    from .core import WorkspaceError, file_hash, safe_path
 
     artifacts = workspace.artifacts(project_id)
     candidates = [
@@ -246,11 +296,45 @@ def _latest_discovery_profile(workspace: Workspace, project_id: str) -> dict | N
     latest = max(candidates, key=lambda item: str(item.get("registered_at") or ""))
     if not latest.get("current"):
         return {"_corrupt": True, "path": latest.get("path"), "reason": "stale-bytes"}
+
+    if latest.get("id"):
+        try:
+            replayed = discovery_mod.replay_profile(workspace, project_id, str(latest["id"]))
+            if not replayed.get("ok"):
+                return {"_corrupt": True, "path": latest.get("path"), "reason": "material-binding-stale"}
+            report = replayed.get("report")
+            return report if isinstance(report, dict) else {"_corrupt": True, "path": latest.get("path")}
+        except WorkspaceError as exc:
+            if getattr(exc, "code", None) != "unsupported_capability":
+                return {"_corrupt": True, "path": latest.get("path"), "reason": str(exc)}
+
     try:
         target = safe_path(workspace.root, latest["path"], exists=True)
         raw = target.read_text(encoding="utf-8")
         payload = json.loads(raw)
-        return payload if isinstance(payload, dict) else {"_corrupt": True, "path": latest.get("path")}
+        if not isinstance(payload, dict):
+            return {"_corrupt": True, "path": latest.get("path")}
+        if next(discovery_mod._validator().iter_errors(payload), None) is not None:
+            return {"_corrupt": True, "path": latest.get("path"), "reason": "invalid-discovery-profile"}
+        if payload.get("project_id") != project_id:
+            return {"_corrupt": True, "path": latest.get("path"), "reason": "project-mismatch"}
+        materials: list[dict] = []
+        for att in payload.get("attempts") or ():
+            receipt = att.get("receipt") if isinstance(att, dict) else None
+            if isinstance(receipt, dict) and isinstance(receipt.get("material"), dict):
+                materials.append(receipt["material"])
+        for src in payload.get("sources") or ():
+            if isinstance(src, dict) and isinstance(src.get("material"), dict):
+                materials.append(src["material"])
+        for mat in materials:
+            mat_path = mat.get("path")
+            mat_sha = mat.get("sha256")
+            if not isinstance(mat_path, str) or not isinstance(mat_sha, str):
+                return {"_corrupt": True, "path": latest.get("path"), "reason": "invalid-material"}
+            mat_file = safe_path(workspace.root, mat_path, exists=True)
+            if not mat_file.is_file() or file_hash(mat_file) != mat_sha:
+                return {"_corrupt": True, "path": latest.get("path"), "reason": "material-binding-stale"}
+        return payload
     except (WorkspaceError, OSError, UnicodeError, ValueError):
         return {"_corrupt": True, "path": latest.get("path")}
 
@@ -263,7 +347,7 @@ def assess_stage1_coverage(
 ) -> dict[str, Any]:
     """Evaluate operational Stage 1 coverage & stopping readiness for a project."""
     records = workspace.records(project_id)
-    sources = [rec for rec in records if rec.get("kind") == "source"]
+    sources = _apply_source_curations(records)
     screenings = _latest_screening_decisions(records)
 
     included_ids = [
@@ -401,7 +485,11 @@ def assess_project_gates(
     policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run all deterministic Stage 1–3 gates for a project without side effects."""
-    from research_hub.design_brief import check_design_brief_readiness, check_structured_research_plan
+    from research_hub.design_brief import (
+        MAX_RESEARCH_PLAN_BYTES,
+        check_design_brief_readiness,
+        check_structured_research_plan,
+    )
     from research_hub.direction_review import DirectionReviewError, check_five_axis_review
     from .core import safe_path
 
@@ -431,12 +519,19 @@ def assess_project_gates(
         try:
             direction_review = {"exists": True, **check_five_axis_review(dir_review_path)}
         except DirectionReviewError as exc:
+            invalid_sha: str | None = None
+            try:
+                if dir_review_path.is_file():
+                    with dir_review_path.open("rb") as handle:
+                        invalid_sha = hashlib.sha256(handle.read(MAX_RESEARCH_PLAN_BYTES)).hexdigest()
+            except OSError:
+                invalid_sha = None
             direction_review = {
                 "exists": True,
                 "valid": False,
                 "eligible_for_design": False,
                 "error": exc.code,
-                "review_sha256": None,
+                "review_sha256": invalid_sha,
             }
     else:
         direction_review = {
@@ -463,6 +558,8 @@ def assess_project_gates(
             blockers.append("research_plan:blocking_unknowns")
         if research_plan.get("blocked_conditions"):
             blockers.append("research_plan:blocked_conditions")
+        if research_plan.get("question_blockers"):
+            blockers.append("research_plan:question_blockers")
 
     return {
         "project_id": project_id,

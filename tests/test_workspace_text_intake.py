@@ -124,7 +124,7 @@ def test_local_copy_preserves_original_and_has_no_task_or_request_journal(intake
         assert db.execute("SELECT count(*) FROM tasks").fetchone()[0] == 0
         assert db.execute("SELECT count(*) FROM prepare_requests").fetchone()[0] == 0
         assert {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} == {
-            "projects", "artifacts", "records", "tasks", "decisions", "actions", "workspace_metadata", "prepare_requests"}
+            "projects", "artifacts", "records", "tasks", "decisions", "actions", "workspace_metadata", "prepare_requests", "artifact_dependencies"}
 
 
 @requires_publication

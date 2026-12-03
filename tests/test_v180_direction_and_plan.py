@@ -261,3 +261,19 @@ def test_structured_research_plan_v1_1_validation(tmp_path: Path):
     assert checked["exists"] is True
     assert checked["ready_for_execution_gate"] is True
     assert len(checked["sha256"]) == 64
+
+    # Declared question_plans[].blockers must block execution readiness
+    qblocked = _valid_research_plan()
+    qblocked["question_plans"][0]["blockers"] = ["Awaiting sensor access approval"]
+    res_qblocked = validate_structured_research_plan(qblocked)
+    assert res_qblocked["valid"] is True
+    assert res_qblocked["ready_for_execution_gate"] is False
+    assert len(res_qblocked["question_blockers"]) == 1
+
+    # Deep milestone chain (1100+ nodes) must not hit RecursionError
+    from research_hub.design_brief import _has_cycle
+
+    chain = {f"m{i}": ([f"m{i - 1}"] if i > 0 else []) for i in range(1100)}
+    assert _has_cycle(chain) is False
+    chain["m0"] = ["m1099"]
+    assert _has_cycle(chain) is True

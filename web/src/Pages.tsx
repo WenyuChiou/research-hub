@@ -192,8 +192,14 @@ export function ProjectPages({
           setDependencies(res.dependencies);
         }
       })
-      .catch(() => {
-        /* Mocked or offline project endpoints may omit /dependencies in legacy tests. */
+      .catch((err) => {
+        if (!active || ctrl.signal.aborted) return;
+        const msg = err instanceof Error ? err.message : String(err ?? "");
+        const status = typeof err === "object" && err !== null && "status" in err ? (err as { status?: number }).status : undefined;
+        /* Legacy/mocked project test endpoints that return 404 for /dependencies stay quiet; real errors surface. */
+        if (status !== 404 && !msg.includes("(404)")) {
+          setDepError(msg || "Failed to load dependencies");
+        }
       })
       .finally(() => {
         if (active) setDepLoading(false);

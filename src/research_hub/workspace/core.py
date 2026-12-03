@@ -972,11 +972,17 @@ class Workspace:
                 return current_hash(self, art) if art.get("current") else art.get("sha256")
             if kind == "manuscript" and node_id in {"main_manuscript", "manuscript_state"}:
                 state_path = safe_path(self.root, self.project_dir(project_id) / "manuscript_state.json")
-                if state_path.exists():
-                    return file_hash(state_path)
-                if any(a.get("role") == "main_manuscript" for a in artifacts_by_id.values()):
-                    art = next(a for a in artifacts_by_id.values() if a.get("role") == "main_manuscript")
-                    return current_hash(self, art) if art.get("current") else art.get("sha256")
+                ms_art = next((a for a in artifacts_by_id.values() if a.get("role") == "main_manuscript"), None)
+                if node_id == "manuscript_state":
+                    if state_path.exists():
+                        return file_hash(state_path)
+                    if ms_art is not None:
+                        return current_hash(self, ms_art) if ms_art.get("current") else ms_art.get("sha256")
+                else:
+                    if ms_art is not None:
+                        return current_hash(self, ms_art) if ms_art.get("current") else ms_art.get("sha256")
+                    if state_path.exists():
+                        return file_hash(state_path)
             return None
         if kind == "run":
             if run_ids and node_id not in run_ids:
@@ -1048,36 +1054,40 @@ class Workspace:
             run_ids=run_ids,
         )
 
-        existing = self.list_dependencies(project_id)
-        adj: dict[tuple[str, str], list[tuple[str, str]]] = {}
-        for edge in existing:
-            if (
-                edge["upstream_kind"],
-                edge["upstream_id"],
-                edge["downstream_kind"],
-                edge["downstream_id"],
-                edge["relation"],
-            ) == (ukind, uid, dkind, did, rel):
-                raise WorkspaceError("Dependency edge already exists", "conflict")
-            adj.setdefault((edge["upstream_kind"], edge["upstream_id"]), []).append(
-                (edge["downstream_kind"], edge["downstream_id"])
-            )
-
-        # Reject cycles: verify (dkind, did) cannot reach (ukind, uid).
-        stack = [(dkind, did)]
-        seen: set[tuple[str, str]] = set()
-        while stack:
-            node = stack.pop()
-            if node == (ukind, uid):
-                raise WorkspaceError("Dependency cycle detected", "conflict")
-            if node in seen:
-                continue
-            seen.add(node)
-            stack.extend(adj.get(node, ()))
-
         dep_id = uuid.uuid4().hex
         created_at = now()
         with self.db(write=True) as db:
+            rows = db.execute(
+                "SELECT id, project, upstream_kind, upstream_id, upstream_sha256, downstream_kind, downstream_id, relation, note, created_at "
+                "FROM artifact_dependencies WHERE project=? ORDER BY created_at ASC, id ASC",
+                (project_id,),
+            ).fetchall()
+            adj: dict[tuple[str, str], list[tuple[str, str]]] = {}
+            for row in rows:
+                if (
+                    row["upstream_kind"],
+                    row["upstream_id"],
+                    row["downstream_kind"],
+                    row["downstream_id"],
+                    row["relation"],
+                ) == (ukind, uid, dkind, did, rel):
+                    raise WorkspaceError("Dependency edge already exists", "conflict")
+                adj.setdefault((row["upstream_kind"], row["upstream_id"]), []).append(
+                    (row["downstream_kind"], row["downstream_id"])
+                )
+
+            # Reject cycles under the BEGIN IMMEDIATE write lock so concurrent inserts stay acyclic.
+            stack = [(dkind, did)]
+            seen: set[tuple[str, str]] = set()
+            while stack:
+                node = stack.pop()
+                if node == (ukind, uid):
+                    raise WorkspaceError("Dependency cycle detected", "conflict")
+                if node in seen:
+                    continue
+                seen.add(node)
+                stack.extend(adj.get(node, ()))
+
             db.execute(
                 "INSERT INTO artifact_dependencies VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (dep_id, project_id, ukind, uid, upstream_sha, dkind, did, rel, clean_note, created_at),
@@ -1189,9 +1199,14 @@ class Workspace:
             role = a.get("role")
             if role in {"figure", "table", "main_manuscript"}:
                 down_kind = "manuscript" if role == "main_manuscript" else str(role)
-                _link(("artifact", aid), (down_kind, aid), f"artifact_role:{role}")
+                alias_reason = f"artifact_role:{role}"
+                _link(("artifact", aid), (down_kind, aid), alias_reason)
+                _link((down_kind, aid), ("artifact", aid), alias_reason)
                 if role == "main_manuscript":
-                    _link(("artifact", aid), ("manuscript", "main_manuscript"), "artifact_role:main_manuscript")
+                    _link(("artifact", aid), ("manuscript", "main_manuscript"), alias_reason)
+                    _link(("manuscript", "main_manuscript"), ("artifact", aid), alias_reason)
+                    _link((down_kind, aid), ("manuscript", "main_manuscript"), alias_reason)
+                    _link(("manuscript", "main_manuscript"), (down_kind, aid), alias_reason)
             if not a.get("current"):
                 _seed(("artifact", aid), "artifact_modified_or_missing")
             if a.get("superseded_by"):
@@ -1258,12 +1273,17 @@ class Workspace:
                 live_sha = None
                 try:
                     ms_state_path = safe_path(self.root, self.project_dir(project_id) / "manuscript_state.json")
-                    if up[1] == "manuscript_state" and ms_state_path.exists():
-                        live_sha = file_hash(ms_state_path)
+                    ms_art = next((a for a in arts if a.get("role") == "main_manuscript"), None)
+                    if up[1] == "manuscript_state":
+                        if ms_state_path.exists():
+                            live_sha = file_hash(ms_state_path)
+                        elif ms_art is not None:
+                            live_sha = _safe_current_hash(ms_art)
                     else:
-                        ms_art = next((a for a in arts if a.get("role") == "main_manuscript"), None)
                         if ms_art is not None:
                             live_sha = _safe_current_hash(ms_art)
+                        elif ms_state_path.exists():
+                            live_sha = file_hash(ms_state_path)
                 except (WorkspaceError, OSError):
                     live_sha = None
                 if live_sha is None or live_sha != recorded_sha:

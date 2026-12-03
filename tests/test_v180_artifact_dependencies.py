@@ -268,3 +268,23 @@ def test_corrupt_manuscript_superseded_and_source_evidence_staleness(tmp_path: P
     assert a1 in stale_after["stale_artifact_ids"]
     assert fig in stale_after["stale_figure_ids"]
     assert clm in stale_after["stale_claim_ids"]
+
+    # Bidirectional alias propagation: (figure, fig2) <-> (artifact, fig2) -> manuscript
+    (root / "src_data.csv").write_text("v1", encoding="utf-8")
+    (root / "fig2.png").write_bytes(b"PNG2")
+    (root / "paper.tex").write_text("\\section{Intro}", encoding="utf-8")
+    d_art = ws.register_artifact("p1", path="src_data.csv", role="analysis")["id"]
+    f2_art = ws.register_artifact("p1", path="fig2.png", role="figure")["id"]
+    ms_art = ws.register_artifact("p1", path="paper.tex", role="main_manuscript")["id"]
+    ws.add_dependency("p1", upstream_kind="artifact", upstream_id=d_art, downstream_kind="figure", downstream_id=f2_art)
+    ws.add_dependency("p1", upstream_kind="artifact", upstream_id=f2_art, downstream_kind="manuscript", downstream_id=ms_art)
+    # Unchanged main_manuscript -> downstream edge stays fresh even when manuscript_state.json exists
+    (root / "note.md").write_text("unchanged", encoding="utf-8")
+    note_art = ws.register_artifact("p1", path="note.md", role="evidence")["id"]
+    ws.add_dependency("p1", upstream_kind="manuscript", upstream_id="main_manuscript", downstream_kind="artifact", downstream_id=note_art)
+    assert note_art not in ws.compute_stale_impact("p1")["stale_artifact_ids"]
+
+    # Mutating src_data must propagate through figure:f2 <-> artifact:f2 -> manuscript:ms_art
+    (root / "src_data.csv").write_text("v2", encoding="utf-8")
+    alias_impact = ws.compute_stale_impact("p1")
+    assert ms_art in alias_impact["stale_manuscript_ids"]
