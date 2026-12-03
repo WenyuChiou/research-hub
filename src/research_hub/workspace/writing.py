@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import stat
+import uuid
 
 from research_hub.locks import file_lock
 from .core import WorkspaceError, atomic_json, file_hash, resolve_project_paper_authority, safe_path
@@ -21,6 +23,11 @@ SCRIPTS = {
     "prose": "audit_prose_patterns.py", "candidate": "audit_candidate_text.py",
     "docx": "audit_docx_structure.py", "regression": "run_regression_tests.py",
 }
+DOCX_MODES = frozenset({"default", "clean-submission", "clean-labeled", "track-changes"})
+LEDGER_ACTIONS = frozenset({"init", "sync", "record-rule"})
+TRIAD_STAGES = frozenset({"working-draft", "final"})
+PASS_MODES = frozenset({"plan", "draft", "revise", "proofread", "review"})
+VERIFICATION_MODES = frozenset({"auto", "strict_preservation", "curated_salience"})
 
 
 def check_alignment(workspace, project_id: str, state: dict) -> None:
@@ -383,9 +390,25 @@ class WritingAdapter:
             },
         }
 
-    def audit(self, workspace, project_id: str, operation: str = "state", candidate: str | None = None) -> dict:
+    def audit(
+        self,
+        workspace,
+        project_id: str,
+        operation: str = "state",
+        candidate: str | None = None,
+        *,
+        before: str | None = None,
+        prose_diff: bool = False,
+        docx_mode: str | None = None,
+    ) -> dict:
         if operation not in SCRIPTS:
             raise WorkspaceError("Unsupported writing check")
+        if not isinstance(prose_diff, bool):
+            raise WorkspaceError("prose_diff must be a boolean")
+        if docx_mode is not None and (not isinstance(docx_mode, str) or docx_mode not in DOCX_MODES):
+            raise WorkspaceError("Unsupported docx_mode; choose default, clean-submission, clean-labeled, or track-changes")
+        if before is not None and (not isinstance(before, str) or not before.strip()):
+            raise WorkspaceError("before must be a non-empty relative path")
         # Recheck bytes immediately before execution. Trust comes from explicit
         # operator configuration, not self-asserted hashes in an arbitrary URL.
         verified = WritingAdapter(self.root)
@@ -398,6 +421,11 @@ class WritingAdapter:
         state_hash = file_hash(state)
         if candidate:
             checked[candidate] = file_hash(safe_path(workspace.root, candidate, exists=True))
+        before_checked: str | None = None
+        if operation == "candidate" and before is not None:
+            before_path = safe_path(workspace.root, before, exists=True)
+            checked[before] = file_hash(before_path)
+            before_checked = before
         for artifact in document.get("artifacts", []):
             safe_path(workspace.root, artifact["path"])
         script = safe_path(self.root, PREFIX + "scripts/" + SCRIPTS[operation], exists=True)
@@ -410,12 +438,20 @@ class WritingAdapter:
         elif operation == "candidate":
             if not candidate:
                 raise WorkspaceError("Candidate check requires an exact file")
-            args += [str(state), str(safe_path(workspace.root, candidate, exists=True)), "--json"]
+            args += [str(state), str(safe_path(workspace.root, candidate, exists=True))]
+            if before_checked is not None:
+                args += ["--before", str(safe_path(workspace.root, before_checked, exists=True))]
+            if prose_diff:
+                args.append("--prose-diff")
+            args.append("--json")
         elif operation == "docx":
             paths = [str(safe_path(workspace.root, a["path"], exists=True)) for a in workspace.artifacts(project_id) if a.get("path", "").lower().endswith(".docx")]
             if not paths:
                 raise WorkspaceError("No registered DOCX artifact")
-            args += [*paths, "--json"]
+            args += [*paths]
+            if docx_mode is not None:
+                args += ["--mode", docx_mode]
+            args.append("--json")
         try:
             result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=90, cwd=workspace.root, shell=False)
         except subprocess.TimeoutExpired as exc:
@@ -427,7 +463,8 @@ class WritingAdapter:
         if not isinstance(report, (dict, list)):
             raise WorkspaceError("Writing check returned an invalid report", "invalid_output")
         if (file_hash(state) != state_hash or any(current_hash(workspace, a) != a["sha256"] for a in inputs)
-                or (candidate and file_hash(safe_path(workspace.root, candidate, exists=True)) != checked[candidate])):
+                or (candidate and file_hash(safe_path(workspace.root, candidate, exists=True)) != checked[candidate])
+                or (before_checked and file_hash(safe_path(workspace.root, before_checked, exists=True)) != checked[before_checked])):
             raise WorkspaceError("Input changed during manuscript check; report is stale", "stale_input")
         outcome = {"ok": result.returncode == 0, "operation": operation, "report": report,
                 "exit_code": result.returncode, "adapter_sha256": verified.sha256,
@@ -437,6 +474,16 @@ class WritingAdapter:
         if coverage:
             outcome["source_coverage"] = coverage
         return outcome
+
+    def _resolve_manuscript(self, workspace, project_id: str, manuscript: str | None) -> Path:
+        if manuscript is not None:
+            if not isinstance(manuscript, str) or not manuscript.strip():
+                raise WorkspaceError("manuscript path must be a non-empty relative path")
+            return safe_path(workspace.root, manuscript, exists=True)
+        main_arts = [a for a in workspace.artifacts(project_id) if a["role"] == "main_manuscript"]
+        if not main_arts:
+            raise WorkspaceError("No registered main_manuscript artifact", "missing_file")
+        return safe_path(workspace.root, main_arts[0]["path"], exists=True)
 
     def _run_verified_script(self, verified: WritingAdapter, workspace, script_name: str, script_args: list[str], *, label: str) -> tuple[int, dict | list]:
         rel_script = PREFIX + "scripts/" + script_name
@@ -453,8 +500,9 @@ class WritingAdapter:
         if not raw_out and result.stderr.strip():
             try:
                 err_obj = json.loads(result.stderr)
-                if isinstance(err_obj, dict) and err_obj.get("error"):
-                    raise WorkspaceError(f"{label} failed: {err_obj['error']}", "invalid_request")
+                if isinstance(err_obj, dict) and (err_obj.get("error") or err_obj.get("status")):
+                    detail = err_obj.get("error") or str(err_obj.get("status"))
+                    raise WorkspaceError(f"{label} failed: {detail}", "invalid_request")
             except json.JSONDecodeError:
                 pass
         try:
@@ -492,15 +540,7 @@ class WritingAdapter:
         if authority["status"] == "ambiguous":
             raise WorkspaceError(authority["warning"], "ambiguous_paper_authority")
         state = self.bind(workspace, project_id)
-        if manuscript is not None:
-            if not isinstance(manuscript, str) or not manuscript.strip():
-                raise WorkspaceError("manuscript path must be a non-empty relative path")
-            manuscript_path = safe_path(workspace.root, manuscript, exists=True)
-        else:
-            main_arts = [a for a in workspace.artifacts(project_id) if a["role"] == "main_manuscript"]
-            if not main_arts:
-                raise WorkspaceError("No registered main_manuscript artifact", "missing_file")
-            manuscript_path = safe_path(workspace.root, main_arts[0]["path"], exists=True)
+        manuscript_path = self._resolve_manuscript(workspace, project_id, manuscript)
 
         checked_files: dict[str, str] = {
             manuscript_path.relative_to(workspace.root).as_posix(): file_hash(manuscript_path),
@@ -624,6 +664,333 @@ class WritingAdapter:
             "mode": mode,
             "report": report,
             "adapter_sha256": verified.sha256,
+            "checked_files": checked_files,
+            "semantic_acceptance": "not_performed",
+        }
+
+    def init_ledger(
+        self,
+        workspace,
+        project_id: str,
+        *,
+        manuscript: str | None = None,
+        action: str = "init",
+        record_rule: str | None = None,
+        rule_id: str | None = None,
+        rule_kind: str | None = None,
+        rule_severity: str | None = None,
+        scope_roles: list[str] | str | None = None,
+        supersedes: str | None = None,
+        extended_outline: bool = False,
+        force: bool = False,
+    ) -> dict:
+        if action not in LEDGER_ACTIONS:
+            raise WorkspaceError("Unsupported ledger action; choose init, sync, or record-rule")
+        if not isinstance(extended_outline, bool) or not isinstance(force, bool):
+            raise WorkspaceError("extended_outline and force must be booleans")
+        if action == "record-rule":
+            if not isinstance(record_rule, str) or not record_rule.strip():
+                raise WorkspaceError("record-rule requires non-empty rule text")
+        elif record_rule is not None:
+            raise WorkspaceError("record_rule is only valid when action is 'record-rule'")
+        for label_name, val in (
+            ("rule_id", rule_id),
+            ("rule_kind", rule_kind),
+            ("rule_severity", rule_severity),
+            ("supersedes", supersedes),
+        ):
+            if val is not None and (not isinstance(val, str) or not val.strip()):
+                raise WorkspaceError(f"{label_name} must be a non-empty string")
+
+        roles_arg: str | None = None
+        if scope_roles is not None:
+            if isinstance(scope_roles, list):
+                if any(not isinstance(r, str) or not r.strip() for r in scope_roles):
+                    raise WorkspaceError("scope_roles must contain non-empty strings")
+                cleaned = [r.strip() for r in scope_roles]
+                roles_arg = ",".join(cleaned) if cleaned else None
+            elif isinstance(scope_roles, str):
+                if not scope_roles.strip():
+                    raise WorkspaceError("scope_roles must be non-empty")
+                roles_arg = scope_roles.strip()
+            else:
+                raise WorkspaceError("scope_roles must be a list of strings or comma-separated string")
+
+        verified = WritingAdapter(self.root)
+        project_dir = workspace.project_dir(project_id)
+        state = self.bind(workspace, project_id)
+        manuscript_path = self._resolve_manuscript(workspace, project_id, manuscript)
+        manuscript_rel = manuscript_path.relative_to(workspace.root).as_posix()
+        checked_files = {manuscript_rel: file_hash(manuscript_path)}
+        state_hash = file_hash(state)
+
+        script_args = [
+            str(manuscript_path),
+            "--workdir", str(project_dir),
+            "--state", str(state),
+            "--json",
+        ]
+        if action == "init":
+            script_args.append("--init-ledger")
+        elif action == "sync":
+            script_args.append("--sync")
+        else:
+            script_args += ["--record-rule", record_rule.strip()]
+        if rule_id is not None:
+            script_args += ["--rule-id", rule_id.strip()]
+        if rule_kind is not None:
+            script_args += ["--rule-kind", rule_kind.strip()]
+        if rule_severity is not None:
+            script_args += ["--rule-severity", rule_severity.strip()]
+        if roles_arg is not None:
+            script_args += ["--scope-roles", roles_arg]
+        if supersedes is not None:
+            script_args += ["--supersedes", supersedes.strip()]
+        if extended_outline:
+            script_args.append("--extended-outline")
+        if force:
+            script_args.append("--force")
+
+        returncode, report = self._run_verified_script(
+            verified, workspace, "init_writing_ledger.py", script_args, label="Writing ledger"
+        )
+        if (
+            file_hash(state) != state_hash
+            or file_hash(safe_path(workspace.root, manuscript_rel, exists=True)) != checked_files[manuscript_rel]
+        ):
+            raise WorkspaceError("Input changed during ledger operation; output is stale", "stale_input")
+        return {
+            "ok": returncode == 0,
+            "exit_code": returncode,
+            "action": action,
+            "report": report,
+            "adapter_sha256": verified.sha256,
+            "manuscript_state_sha256": state_hash,
+            "checked_files": checked_files,
+            "semantic_acceptance": "not_performed",
+        }
+
+    def audit_revision_triad(
+        self,
+        workspace,
+        project_id: str,
+        *,
+        clean_revision: str | None = None,
+        track_change_final: str | None = None,
+        response: str | None = None,
+        stage: str = "working-draft",
+    ) -> dict:
+        if stage not in TRIAD_STAGES:
+            raise WorkspaceError("Unsupported triad stage; choose working-draft or final")
+        verified = WritingAdapter(self.root)
+        workspace.project(project_id)
+        active_artifacts = workspace.artifacts(project_id)
+
+        def _resolve_opt(path_val: str | None, name: str) -> Path | None:
+            if path_val is None:
+                return None
+            if not isinstance(path_val, str) or not path_val.strip():
+                raise WorkspaceError(f"{name} must be a non-empty relative path")
+            return safe_path(workspace.root, path_val, exists=True)
+
+        clean_path = _resolve_opt(clean_revision, "clean_revision")
+        if clean_path is None:
+            main_docx = [
+                a for a in active_artifacts
+                if a["role"] == "main_manuscript" and a.get("path", "").lower().endswith(".docx")
+            ]
+            if main_docx:
+                clean_path = safe_path(workspace.root, main_docx[0]["path"], exists=True)
+
+        tracked_path = _resolve_opt(track_change_final, "track_change_final")
+        response_path = _resolve_opt(response, "response")
+        if response_path is None:
+            resp_arts = [a for a in active_artifacts if a["role"] == "reviewer_response"]
+            if resp_arts:
+                response_path = safe_path(workspace.root, resp_arts[0]["path"], exists=True)
+
+        if clean_path is None and tracked_path is None and response_path is None:
+            raise WorkspaceError(
+                "Revision triad requires at least one registered DOCX main_manuscript/reviewer_response artifact or explicit triad file path",
+                "missing_file",
+            )
+
+        checked_files: dict[str, str] = {}
+        script_args = ["--stage", stage, "--json"]
+        for flag, path_obj in (
+            ("--clean-revision", clean_path),
+            ("--track-change-final", tracked_path),
+            ("--response", response_path),
+        ):
+            if path_obj is not None:
+                checked_files[path_obj.relative_to(workspace.root).as_posix()] = file_hash(path_obj)
+                script_args += [flag, str(path_obj)]
+
+        returncode, report = self._run_verified_script(
+            verified, workspace, "audit_revision_triad.py", script_args, label="Revision triad audit"
+        )
+        if any(
+            file_hash(safe_path(workspace.root, rel, exists=True)) != expected
+            for rel, expected in checked_files.items()
+        ):
+            raise WorkspaceError("Input changed during revision triad audit; report is stale", "stale_input")
+        return {
+            "ok": returncode == 0,
+            "exit_code": returncode,
+            "stage": stage,
+            "report": report,
+            "adapter_sha256": verified.sha256,
+            "checked_files": checked_files,
+            "semantic_acceptance": "not_performed",
+        }
+
+    def scoped_pass(
+        self,
+        workspace,
+        project_id: str,
+        *,
+        manuscript: str | None = None,
+        target: str | None = None,
+        target_blocks: list[str] | str | None = None,
+        frozen_blocks: list[str] | str | None = None,
+        mode: str = "revise",
+        verification_mode: str = "auto",
+        task: str | None = None,
+        companion: list[str] | None = None,
+        ledger: str | None = None,
+        max_tokens: int = 4500,
+        outbound_guard: bool = False,
+        verify_reply: str | None = None,
+        pass_dir: str | None = None,
+    ) -> dict:
+        if mode not in PASS_MODES:
+            raise WorkspaceError("Unsupported scoped-pass mode; choose plan, draft, revise, proofread, or review")
+        if verification_mode not in VERIFICATION_MODES:
+            raise WorkspaceError("Unsupported verification_mode; choose auto, strict_preservation, or curated_salience")
+        if type(max_tokens) is not int or max_tokens <= 0:
+            raise WorkspaceError("max_tokens must be a positive integer")
+        if not isinstance(outbound_guard, bool):
+            raise WorkspaceError("outbound_guard must be a boolean")
+
+        def _normalize_blocks(raw_val: list[str] | str | None, name: str) -> str | None:
+            if raw_val is None:
+                return None
+            if isinstance(raw_val, list):
+                if any(not isinstance(item, str) or not item.strip() for item in raw_val):
+                    raise WorkspaceError(f"{name} must contain non-empty strings")
+                joined = ",".join(item.strip() for item in raw_val)
+                return joined or None
+            if isinstance(raw_val, str):
+                cleaned = ",".join(part.strip() for part in raw_val.split(",") if part.strip())
+                if not cleaned:
+                    raise WorkspaceError(f"{name} must be a non-empty block selector")
+                return cleaned
+            raise WorkspaceError(f"{name} must be a string or list of strings")
+
+        if target is not None and (not isinstance(target, str) or not target.strip()):
+            raise WorkspaceError("target must be a non-empty string")
+        target_blocks_arg = _normalize_blocks(target_blocks, "target_blocks")
+        frozen_blocks_arg = _normalize_blocks(frozen_blocks, "frozen_blocks")
+        if target is None and target_blocks_arg is None:
+            raise WorkspaceError("Either target or target_blocks is required")
+        if task is not None and (not isinstance(task, str) or not task.strip()):
+            raise WorkspaceError("task must be a non-empty string")
+
+        verified = WritingAdapter(self.root)
+        project = workspace.project(project_id)
+        project_dir = workspace.project_dir(project_id)
+        authority = resolve_project_paper_authority(
+            workspace.root,
+            project_id,
+            project_meta=project,
+            multi_project=len(workspace.list_projects()) > 1,
+        )
+        if authority["status"] == "ambiguous":
+            raise WorkspaceError(authority["warning"], "ambiguous_paper_authority")
+        state = self.bind(workspace, project_id)
+        manuscript_path = self._resolve_manuscript(workspace, project_id, manuscript)
+
+        if pass_dir is not None:
+            if not isinstance(pass_dir, str) or not pass_dir.strip():
+                raise WorkspaceError("pass_dir must be a non-empty relative path inside the project directory")
+            workdir = safe_path(workspace.root, pass_dir)
+            if not workdir.is_relative_to(project_dir) or workdir == project_dir:
+                raise WorkspaceError("pass_dir must stay inside the project directory", "unsafe_path")
+            if workdir.exists() and not workdir.is_dir():
+                raise WorkspaceError("pass_dir must be a directory, not a file", "unsafe_path")
+        else:
+            raw_slug = re.sub(r"[^a-z0-9-]+", "-", (target or target_blocks_arg or "pass").lower()).strip("-")[:24]
+            slug = f"{raw_slug or 'pass'}-{uuid.uuid4().hex[:8]}"
+            workdir = safe_path(workspace.root, project_dir / "writing_passes" / slug)
+
+        checked_files: dict[str, str] = {
+            manuscript_path.relative_to(workspace.root).as_posix(): file_hash(manuscript_path),
+        }
+        state_hash = file_hash(state)
+
+        # Strictly offline envelope-only mode; never invoke external CLIs or --cmd-template.
+        script_args = [
+            "--manuscript", str(manuscript_path),
+            "--backend", "envelope-only",
+            "--mode", mode,
+            "--verification-mode", verification_mode,
+            "--workdir", str(workdir),
+            "--state", str(state),
+            "--max-tokens", str(max_tokens),
+            "--json",
+        ]
+        if authority["status"] == "active" and authority.get("relative_path"):
+            paper_dir = safe_path(workspace.root, authority["relative_path"])
+            script_args += ["--paper-dir", str(paper_dir)]
+        if target is not None:
+            script_args += ["--target", target]
+        if target_blocks_arg is not None:
+            script_args += ["--target-blocks", target_blocks_arg]
+        if frozen_blocks_arg is not None:
+            script_args += ["--frozen-blocks", frozen_blocks_arg]
+        if task is not None:
+            script_args += ["--task", task]
+        if companion is not None:
+            if not isinstance(companion, list) or any(not isinstance(c, str) or not c.strip() for c in companion):
+                raise WorkspaceError("companion must be a list of relative file paths")
+            if companion:
+                script_args.append("--companion")
+                for rel_c in companion:
+                    resolved_c = safe_path(workspace.root, rel_c, exists=True)
+                    checked_files[resolved_c.relative_to(workspace.root).as_posix()] = file_hash(resolved_c)
+                    script_args.append(str(resolved_c))
+        if ledger is not None:
+            if not isinstance(ledger, str) or not ledger.strip():
+                raise WorkspaceError("ledger must be a non-empty relative path")
+            ledger_path = safe_path(workspace.root, ledger, exists=True)
+            checked_files[ledger_path.relative_to(workspace.root).as_posix()] = file_hash(ledger_path)
+            script_args += ["--ledger", str(ledger_path)]
+        if outbound_guard:
+            script_args.append("--outbound-guard")
+        if verify_reply is not None:
+            if not isinstance(verify_reply, str) or not verify_reply.strip():
+                raise WorkspaceError("verify_reply must be a non-empty relative path")
+            reply_path = safe_path(workspace.root, verify_reply, exists=True)
+            checked_files[reply_path.relative_to(workspace.root).as_posix()] = file_hash(reply_path)
+            script_args += ["--verify-reply", str(reply_path)]
+
+        returncode, report = self._run_verified_script(
+            verified, workspace, "run_scoped_manuscript_pass.py", script_args, label="Scoped manuscript pass"
+        )
+        if file_hash(state) != state_hash or any(
+            file_hash(safe_path(workspace.root, rel, exists=True)) != expected
+            for rel, expected in checked_files.items()
+        ):
+            raise WorkspaceError("Input changed during scoped manuscript pass; output is stale", "stale_input")
+        return {
+            "ok": returncode == 0,
+            "exit_code": returncode,
+            "phase": "verify" if verify_reply is not None else "prepare",
+            "pass_dir": workdir.relative_to(workspace.root).as_posix(),
+            "report": report,
+            "adapter_sha256": verified.sha256,
+            "paper_authority": authority,
+            "manuscript_state_sha256": state_hash,
             "checked_files": checked_files,
             "semantic_acceptance": "not_performed",
         }

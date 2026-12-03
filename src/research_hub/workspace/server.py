@@ -154,6 +154,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     {"project_id": segments[3], "source_record_id": query["source_record_id"][0]}))
 
             if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "submission-readiness"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Submission readiness accepts no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "submission-readiness", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
                     and segments[4] == "working-summary"):
                 from urllib.parse import parse_qs
                 query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
@@ -201,6 +206,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def _result(self, result):
         self._reply(200 if result.get("ok") else (403 if result.get("code") == "human_required" else 400), result)
+
+    def _require_human(self):
+        if self.server.human and hmac.compare_digest(self.headers.get("X-Human-Token", ""), self.server.human):
+            return _LOCAL_HUMAN
+        raise WorkspaceError("Local human confirmation token is required", "human_required")
 
     def _discard_rejected_body(self):
         """Best-effort bounded drain after denial; never parse or authorize data.
@@ -374,15 +384,22 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         "artifacts": "register", "records": "record", "search": "search", "tasks": "create",
                         "bind": "bind", "rebind": "rebind", "audit": "audit", "impact": "impact",
                         "envelope": "envelope", "verify-numbers": "verify-numbers",
+                        "ledger": "ledger", "triad": "triad", "scoped-pass": "scoped-pass",
                         "paper-authority": "paper-authority", "delivery": "prepare",
+                        "submission-readiness": "submission-readiness", "submission-waiver": "submission-waiver",
                         "source-text": "source_text", "working-summary": "working-summary-save",
                     }.get(parts[4])
                     resource = (
                         "task" if parts[4] == "tasks"
                         else "action" if parts[4] == "delivery"
-                        else "manuscript" if parts[4] in {"bind", "rebind", "audit", "impact", "envelope", "verify-numbers"}
+                        else "manuscript" if parts[4] in {
+                            "bind", "rebind", "audit", "impact", "envelope", "verify-numbers",
+                            "ledger", "triad", "scoped-pass",
+                        }
                         else "project"
                     )
+                    if operation == "submission-waiver":
+                        proof = self._require_human()
                 elif parts[2] == "tasks":
                     resource = "task"
                     data["task_id"] = parts[3]
@@ -398,6 +415,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if not operation:
                 raise WorkspaceError("Unknown workspace route", "not_found")
             self._result(self.server._call(resource, operation, data, proof=proof, background=True))
+        except WorkspaceError as exc:
+            status = 403 if exc.code == "human_required" else 400
+            self._reply(status, {"ok": False, "error": str(exc), "code": exc.code})
         except (ValueError, OSError) as exc:
             self._reply(400, {"ok": False, "error": str(exc), "code": "invalid_request"})
 

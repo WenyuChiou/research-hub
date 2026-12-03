@@ -8,7 +8,7 @@
 
 本指南涵蓋升級版六頁視覺化研究工作台（`research-hub open --demo`），包含淺色／深色／跟隨系統主題、四分頁分類設定中心與同步中樞、支援結構化 `#` 標籤的文獻增刪修、**閱讀／總表／矩陣**三視圖、一鍵引文匯出（`.bib`、`.ris`、`CSL-JSON`、`APA 7th`）、**證據風險與研究盲點雷達**，以及 `Ctrl+K`（`⌘K`）命令面板。原始碼修訂版、已發布 wheel 與實機主機能力仍是三項獨立證據；請確認安裝後的指令說明，並參考[能力與設定基線](capability-baseline.md)。
 
-選用的寫作介接器已透過 [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) 合併，並更新至 v1.7.1。請使用介接器 `main` 上固定不變的 commit `e13880e9b0c8b03f50e53be9e71b1a3e4aada440`。它需要明確設定，不會成為 research-hub 的永久安裝相依項目；介接器可取得不代表安裝或實機主機已就緒。
+選用的寫作介接器已透過 [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) 合併，並更新至 v1.8.0。請使用介接器 `main` 上固定不變的 commit `e8bebcef31dcb646a1115b04e1148ef4e90c3469`。它需要明確設定，不會成為 research-hub 的永久安裝相依項目；介接器可取得不代表安裝或實機主機已就緒。
 
 ## 先從免帳號示範開始
 
@@ -148,12 +148,12 @@ research-hub project search --root ./my-study --project study --query "research 
 
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/academic-writing-skills.git ../academic-writing-adapter
-git -C ../academic-writing-adapter checkout --detach e13880e9b0c8b03f50e53be9e71b1a3e4aada440
+git -C ../academic-writing-adapter checkout --detach e8bebcef31dcb646a1115b04e1148ef4e90c3469
 python ../academic-writing-adapter/scripts/build_adapter_bundle.py --help
 python ../academic-writing-adapter/scripts/build_adapter_bundle.py --root ../academic-writing-adapter --check
 ```
 
-此介接器固定版本的預期清單 SHA256 為 `77ac2ec65f8da0ba26086c136ff6e31e6085c1b002cd9f551cf36275063e30f5`；可重現套件 ZIP 的 SHA256 為 `8eb010039b48b34621693280f0c8102f5337e6b231d74322b414b61e1c097e7a`。這些完整性數值識別固定的原始碼與套件，不代表新的即時模型測試或科學判斷驗收結果。
+此介接器固定版本的預期清單 SHA256 為 `2308adfbd6349087c891e3dd73a07ff1acbd75b63cd7aafb66db663b9447d780`；可重現套件 ZIP 的 SHA256 為 `8241ec705729388568d0d08f44babe2f0e39b99f5215f58e7bb727f3036d9728`。這些完整性數值識別固定的原始碼與套件，不代表新的即時模型測試或科學判斷驗收結果。
 
 僅在結束碼為 `0` 且輸出 `"status": "PASS"` 後繼續。此指令檢查公開檔案集合、路徑、介面契約與雜湊值，不執行稽核程式。若需可攜式 ZIP，以 `--output ./academic-writing-adapter.zip` 取代 `--check`；目的檔案不得已存在。使用端應指向已檢查的目錄，或另行驗證過的解壓目錄，而不是 ZIP 檔。
 
@@ -176,13 +176,18 @@ research-hub manuscript bind --root ./my-study --project study --json
 research-hub manuscript rebind --root ./my-study --project study --json
 research-hub manuscript state --root ./my-study --project study --json
 research-hub manuscript audit --root ./my-study --project study --check state --json
+research-hub manuscript audit --root ./my-study --project study --check candidate --candidate candidates/draft.md --before manuscript.md --prose-diff --json
+research-hub manuscript audit --root ./my-study --project study --check docx --docx-mode clean-submission --json
 research-hub manuscript envelope --root ./my-study --project study --target "Results" --mode revise --json
 research-hub manuscript verify-numbers --root ./my-study --project study --mode curated_salience --after candidates/draft.md --source analysis.csv --json
+research-hub manuscript ledger --root ./my-study --project study --action init --json
+research-hub manuscript triad --root ./my-study --project study --stage working-draft --clean-revision clean.docx --track-change-final tracked.docx --response response.md --json
+research-hub manuscript scoped-pass --root ./my-study --project study --target "Results" --mode revise --verification-mode curated_salience --json
 ```
 
 綁定會使用已驗證的公開範本，初始化 `.research/projects/study/manuscript_state.json`，不代表接受稿件。尚未完成的專案可能合理地產生稽核問題。既有狀態會保留；問題或檔案變動時，`bind` 不會默默更新其權威資料。登錄新版稿件或研究問題而出現 `stale_alignment` 時，請檢視既有 `manuscript_state.json` 並明確執行 `research-hub manuscript rebind`，以更新現行／已取代的成品清單、附加新研究問題、記錄現行 `.paper/` 雜湊，並將變動的 `authority_sources` 重設為 `UNVERIFIED`，同時保留人工撰寫的 `contract`、`alignment`、`sections` 與 `review_rounds`。若需解決歧義的 `.paper/` 目錄，請執行 `research-hub project paper-authority --root ./my-study --project study --scope project|root|none --json`。
 
-可用稽核包括 `state`、`consistency`、`prose`、`candidate`、`docx` 與 `regression`。`candidate` 須指定 `--candidate candidates/proposed-text.md`，使用工作區內含有確切候選文字的 UTF-8 檔案。`docx` 檢查已登錄 DOCX 的結構。`envelope` 會依單一解析後的 `.paper/` 權威目錄呼叫 `build_context_envelope.py` 建立受限語境封包；`verify-numbers` 則執行 `verify_delegate_numbers.py`。稽核與數字驗證成功是機械檢查證據，不代表科學判斷通過或人工接受。
+可用稽核包括 `state`、`consistency`、`prose`、`candidate`、`docx` 與 `regression`。`candidate` 須指定 `--candidate candidates/proposed-text.md`，使用工作區內含有確切候選文字的 UTF-8 檔案，並可選用 `--before` 與 `--prose-diff` 對照基準檔檢查文字差異。`docx` 檢查已登錄 DOCX 的結構，並支援 `--docx-mode default|clean-submission|clean-labeled|track-changes`。`envelope` 會依單一解析後的 `.paper/` 權威目錄呼叫 `build_context_envelope.py` 建立受限語境封包；`verify-numbers` 則執行 `verify_delegate_numbers.py`。搭配 `1.8.0` 介接器時，`ledger`（`--action init|sync|record-rule`）可管理寫作規則（`--record-rule`、`--rule-id`、`--rule-kind`、`--rule-severity`、`--scope-roles`、`--supersedes`、`--extended-outline`、`--force`）；`triad` 稽核淨稿／追蹤修訂／審查回覆一致性（`--stage working-draft|final`）；`scoped-pass` 準備嚴格離線 `envelope-only` 分區段落作業（`--target`／`--target-blocks`、`--frozen-blocks`、`--companion`、`--ledger`、`--outbound-guard`、`--verify-reply`、`--pass-dir`；REST 端點為 `POST /api/v1/projects/{id}/ledger`、`/triad`、`/scoped-pass`、`/audit`）。稽核與數字驗證成功是機械檢查證據，不代表科學判斷通過或人工接受。
 
 ## 準備可攜式任務
 
@@ -264,6 +269,15 @@ research-hub action execute ACTION_ID --root ./my-study --json
 ```
 
 將 `ACTION_ID` 換成準備好的動作 ID。交付核准同樣需要在互動終端輸入畫面顯示的確切雜湊。動作會在 `.research/deliveries/` 建立新的 ZIP，並記錄已驗證的收據。至少需要一個候選檔；只有文字的結果無法形成交付壓縮檔。這是**已接受提案的交接**，不等於稿件發布授權、期刊投稿或雲端上傳。
+
+若要執行涵蓋五大支柱（`manuscript_binding`、`delivery_candidates`、`paper_memory`、`bibliography`、`run_receipts`）的選用投稿整備檢核，請執行：
+
+```sh
+research-hub project submission-readiness --root ./my-study --project study --json
+research-hub project submission-waiver --root ./my-study --project study --check-id paper_memory.unresolved_gaps --action record --actor researcher --rationale "Documented in limitations" --json
+```
+
+`submission-readiness`（`GET /api/v1/projects/{id}/submission-readiness`）嚴格唯讀（`publication_authorized: false`），絕不改動 Tier A `action prepare` 流程。明確的人工豁免（HTTP 端點 `POST /api/v1/projects/{id}/submission-waiver` 須附帶 `X-Human-Token`，CLI 則須在互動終端輸入確認）會綁定當前的 `snapshot_fingerprint`，只要專案輸入變動便會自動失效為過時狀態。
 
 <a id="boundaries-and-recovery"></a>
 

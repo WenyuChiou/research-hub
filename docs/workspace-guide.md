@@ -8,7 +8,7 @@ The workspace connects a research question to literature, evidence, files, and m
 
 This guide covers the upgraded six-page visual workstation (`research-hub open --demo`), including Light/Dark/System themes, the 4-tab categorized Settings Center & Sync Hub, Literature CRUD with scoped `#` labels, **Reader / Master table / Matrix** views, Quick Cite exports (`.bib`, `.ris`, `CSL-JSON`, `APA 7th`), the **Evidence Blind-Spot Radar**, and the `Ctrl+K` (`⌘K`) Command Palette. Source revision, published wheel builds, and native AI-host capabilities remain separate evidence; verify your installed CLI help and see [capability and setup baseline](capability-baseline.md).
 
-The optional writing adapter was merged in [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) and updated for v1.7.1. Use the immutable producer `main` commit `e13880e9b0c8b03f50e53be9e71b1a3e4aada440`. It is configured explicitly, not installed as a permanent research-hub dependency; producer availability does not establish installation or native-host readiness.
+The optional writing adapter was merged in [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) and updated for v1.8.0. Use the immutable producer `main` commit `e8bebcef31dcb646a1115b04e1148ef4e90c3469`. It is configured explicitly, not installed as a permanent research-hub dependency; producer availability does not establish installation or native-host readiness.
 
 ## Start with the account-free demo
 
@@ -154,12 +154,12 @@ From the `research-hub` checkout, obtain the pinned, merged producer in a new si
 
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/academic-writing-skills.git ../academic-writing-adapter
-git -C ../academic-writing-adapter checkout --detach e13880e9b0c8b03f50e53be9e71b1a3e4aada440
+git -C ../academic-writing-adapter checkout --detach e8bebcef31dcb646a1115b04e1148ef4e90c3469
 python ../academic-writing-adapter/scripts/build_adapter_bundle.py --help
 python ../academic-writing-adapter/scripts/build_adapter_bundle.py --root ../academic-writing-adapter --check
 ```
 
-The expected manifest SHA256 for this producer pin is `77ac2ec65f8da0ba26086c136ff6e31e6085c1b002cd9f551cf36275063e30f5`; its reproducible bundle ZIP SHA256 is `8eb010039b48b34621693280f0c8102f5337e6b231d74322b414b61e1c097e7a`. These integrity values identify the pinned source and bundle, not a new live-model or scientific acceptance result.
+The expected manifest SHA256 for this producer pin is `2308adfbd6349087c891e3dd73a07ff1acbd75b63cd7aafb66db663b9447d780`; its reproducible bundle ZIP SHA256 is `8241ec705729388568d0d08f44babe2f0e39b99f5215f58e7bb727f3036d9728`. These integrity values identify the pinned source and bundle, not a new live-model or scientific acceptance result.
 
 Continue only after exit code `0` and `"status": "PASS"`. The command verifies the public file closure, paths, contracts, and hashes without running audits. For an optional portable ZIP, use `--output ./academic-writing-adapter.zip` instead of `--check`; its destination must not already exist. Point the consumer at the checked directory or an independently verified extracted bundle, not a ZIP file.
 
@@ -182,13 +182,18 @@ research-hub manuscript bind --root ./my-study --project study --json
 research-hub manuscript rebind --root ./my-study --project study --json
 research-hub manuscript state --root ./my-study --project study --json
 research-hub manuscript audit --root ./my-study --project study --check state --json
+research-hub manuscript audit --root ./my-study --project study --check candidate --candidate candidates/draft.md --before manuscript.md --prose-diff --json
+research-hub manuscript audit --root ./my-study --project study --check docx --docx-mode clean-submission --json
 research-hub manuscript envelope --root ./my-study --project study --target "Results" --mode revise --json
 research-hub manuscript verify-numbers --root ./my-study --project study --mode curated_salience --after candidates/draft.md --source analysis.csv --json
+research-hub manuscript ledger --root ./my-study --project study --action init --json
+research-hub manuscript triad --root ./my-study --project study --stage working-draft --clean-revision clean.docx --track-change-final tracked.docx --response response.md --json
+research-hub manuscript scoped-pass --root ./my-study --project study --target "Results" --mode revise --verification-mode curated_salience --json
 ```
 
 Binding initializes `.research/projects/study/manuscript_state.json` from the verified public template. It does not accept the manuscript. An incomplete project can correctly produce audit findings. Existing state is preserved; `bind` does not silently refresh its authority when questions or files change. When `stale_alignment` is reported after registering a new manuscript revision or question, inspect existing `manuscript_state.json` and explicitly run `research-hub manuscript rebind` to update active/superseded artifacts, append new questions, record active `.paper/` hashes, and reset changed `authority_sources` to `UNVERIFIED` while preserving human-authored `contract`, `alignment`, `sections`, and `review_rounds`. Use `research-hub project paper-authority --root ./my-study --project study --scope project|root|none --json` when resolving an ambiguous `.paper/` directory.
 
-Available audit checks are `state`, `consistency`, `prose`, `candidate`, `docx`, and `regression`. For `candidate`, supply `--candidate candidates/proposed-text.md`, an exact UTF-8 text file inside the workspace. The `docx` check inspects registered DOCX structure. `envelope` builds a bounded context envelope via `build_context_envelope.py` against the single resolved `.paper/` authority, and `verify-numbers` runs `verify_delegate_numbers.py`. Audit and verifier success is mechanical evidence, not scientific or human acceptance.
+Available audit checks are `state`, `consistency`, `prose`, `candidate`, `docx`, and `regression`. For `candidate`, supply `--candidate candidates/proposed-text.md`, an exact UTF-8 text file inside the workspace, and optionally `--before` + `--prose-diff` to audit prose deltas against a baseline. The `docx` check inspects registered DOCX structure and supports `--docx-mode default|clean-submission|clean-labeled|track-changes`. `envelope` builds a bounded context envelope via `build_context_envelope.py` against the single resolved `.paper/` authority, and `verify-numbers` runs `verify_delegate_numbers.py`. With the `1.8.0` adapter, `ledger` (`--action init|sync|record-rule`) manages writing rules (`--record-rule`, `--rule-id`, `--rule-kind`, `--rule-severity`, `--scope-roles`, `--supersedes`, `--extended-outline`, `--force`), `triad` audits clean/tracked/response alignment (`--stage working-draft|final`), and `scoped-pass` prepares strictly offline `envelope-only` multi-block passes (`--target` / `--target-blocks`, `--frozen-blocks`, `--companion`, `--ledger`, `--outbound-guard`, `--verify-reply`, `--pass-dir`; REST: `POST /api/v1/projects/{id}/ledger`, `/triad`, `/scoped-pass`, `/audit`). Audit and verifier success is mechanical evidence, not scientific or human acceptance.
 
 ## Prepare a portable task
 
@@ -270,6 +275,15 @@ research-hub action execute ACTION_ID --root ./my-study --json
 ```
 
 Replace `ACTION_ID` with the prepared action's ID. Delivery approval also requires typing the exact displayed hash in an interactive terminal. The action creates a new ZIP under `.research/deliveries/` and records a verified receipt. At least one candidate file is required; prose-only results cannot form a delivery archive. This is an **accepted-proposal handoff**, not manuscript publication authorization, journal submission, or a cloud upload.
+
+For an opt-in pre-submission checklist across five pillars (`manuscript_binding`, `delivery_candidates`, `paper_memory`, `bibliography`, and `run_receipts`), run:
+
+```sh
+research-hub project submission-readiness --root ./my-study --project study --json
+research-hub project submission-waiver --root ./my-study --project study --check-id paper_memory.unresolved_gaps --action record --actor researcher --rationale "Documented in limitations" --json
+```
+
+`submission-readiness` (`GET /api/v1/projects/{id}/submission-readiness`) is strictly read-only (`publication_authorized: false`) and never alters Tier A `action prepare`. Explicit human waivers (`POST /api/v1/projects/{id}/submission-waiver` with `X-Human-Token`, or interactive terminal confirmation on CLI) bind to the current `snapshot_fingerprint` and become stale automatically whenever project inputs change.
 
 <a id="boundaries-and-recovery"></a>
 

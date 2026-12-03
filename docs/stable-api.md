@@ -61,6 +61,16 @@ text, internal flag defaults, and the per-command `report` payload
 shape are NOT yet frozen (per-Report `schema_version` is tracked for
 v0.92, G2 #8). Until then, branch on the envelope's `command` field.
 
+In `v1.6.0`–`v1.7.0`, the workspace `project` and `manuscript` surfaces
+include `manuscript rebind`, `manuscript envelope`, `manuscript verify-numbers`,
+`manuscript ledger`, `manuscript triad`, `manuscript scoped-pass`,
+`manuscript audit --before/--prose-diff/--docx-mode`,
+`project submission-readiness`, and `project submission-waiver` (paired with
+loopback workspace REST endpoints `GET /api/v1/projects/{id}/submission-readiness`,
+`POST /api/v1/projects/{id}/submission-waiver`, and `POST /api/v1/projects/{id}/ledger|triad|scoped-pass|audit`).
+`submission-readiness` is strictly read-only (`publication_authorized: false`)
+and `submission-waiver` enforces local human confirmation (`X-Human-Token` or interactive terminal).
+
 ## 3. MCP tools
 
 The FastMCP server's tool **names** + input schemas are stable. The

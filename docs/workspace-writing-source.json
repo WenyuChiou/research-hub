@@ -1,9 +1,9 @@
 {
   "repository": "WenyuChiou/academic-writing-skills",
-  "commit": "e13880e9b0c8b03f50e53be9e71b1a3e4aada440",
+  "commit": "e8bebcef31dcb646a1115b04e1148ef4e90c3469",
   "source_status": "merged-main",
-  "adapter_manifest_sha256": "77ac2ec65f8da0ba26086c136ff6e31e6085c1b002cd9f551cf36275063e30f5",
-  "bundle_sha256": "8eb010039b48b34621693280f0c8102f5337e6b231d74322b414b61e1c097e7a",
+  "adapter_manifest_sha256": "2308adfbd6349087c891e3dd73a07ff1acbd75b63cd7aafb66db663b9447d780",
+  "bundle_sha256": "8241ec705729388568d0d08f44babe2f0e39b99f5215f58e7bb727f3036d9728",
   "hub_preview_commit": "6381dfa7d474dd27cd4adb33f0f59ea8ec395150",
   "runtime_dependency": false
 }

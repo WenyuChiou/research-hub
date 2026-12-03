@@ -24,6 +24,8 @@
     "showcase-dark-matrix.en.png": {"kind":"actual-chromium-capture", "sha256":"80f4dcb2dae11f519fded06d39a64e2a2ac7ffc382203f887b1cef71cef03fed"},
     "showcase-dark-matrix.zh-TW.png": {"kind":"actual-chromium-capture", "sha256":"a682f181814ecced0dd4f2c9ab70b8b845e365653631cefa72851f84f26b6c7c"},
     "showcase-settings-sync.en.png": {"kind":"actual-chromium-capture", "sha256":"8c1c90495dee449d7afd332d57a9eb4cf1708032e6c312ab332feba271432c5b"},
-    "showcase-settings-sync.zh-TW.png": {"kind":"actual-chromium-capture", "sha256":"7304449e3de07734af4ee6edb9988538a4cbe8ee861658d5efa4c291c0ed5ea0"}
+    "showcase-settings-sync.zh-TW.png": {"kind":"actual-chromium-capture", "sha256":"7304449e3de07734af4ee6edb9988538a4cbe8ee861658d5efa4c291c0ed5ea0"},
+    "showcase-v170-writing-tools.en.png": {"kind":"actual-chromium-capture", "sha256":"7b69db13cb2615d63544c3816b1ae04b598a2856bb8a27c5750f284a03a3992c"},
+    "showcase-v170-submission-readiness.en.png": {"kind":"actual-chromium-capture", "sha256":"42e9496cc71e55a95f4721a5de5a91e2a621c379e87faded1f7a21cd149c2f54"}
   }
 }

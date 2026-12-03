@@ -1,3 +1,16 @@
+import type {
+  AuditProjectRequest,
+  LedgerRequest,
+  LedgerResponse,
+  ScopedPassRequest,
+  ScopedPassResponse,
+  SubmissionReadinessResponse,
+  SubmissionWaiverMutationRequest,
+  SubmissionWaiverMutationResponse,
+  TriadRequest,
+  TriadResponse,
+} from "./types";
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -110,19 +123,83 @@ export interface AuditReport {
   report: unknown;
   exit_code: number;
   adapter_sha256: string;
+  checked_files?: Record<string, string>;
+  checked_artifacts?: Record<string, string>;
   semantic_acceptance: "not_performed";
 }
 
 /** Only the audit endpoint treats an explicit report with ok:false as findings. */
 export async function auditProject(
   projectId: string,
-  body: unknown,
+  body: AuditProjectRequest | Record<string, unknown>,
 ): Promise<AuditReport> {
   return request<AuditReport>(
     `/projects/${segment(projectId)}/audit`,
     body,
     undefined,
     true,
+  );
+}
+
+export async function runManuscriptLedger(
+  projectId: string,
+  body: LedgerRequest,
+  signal?: AbortSignal,
+): Promise<LedgerResponse> {
+  return request<LedgerResponse>(
+    `/projects/${segment(projectId)}/ledger`,
+    body,
+    signal,
+    true,
+  );
+}
+
+export async function runRevisionTriad(
+  projectId: string,
+  body: TriadRequest,
+  signal?: AbortSignal,
+): Promise<TriadResponse> {
+  return request<TriadResponse>(
+    `/projects/${segment(projectId)}/triad`,
+    body,
+    signal,
+    true,
+  );
+}
+
+export async function runScopedPass(
+  projectId: string,
+  body: ScopedPassRequest,
+  signal?: AbortSignal,
+): Promise<ScopedPassResponse> {
+  return request<ScopedPassResponse>(
+    `/projects/${segment(projectId)}/scoped-pass`,
+    body,
+    signal,
+    true,
+  );
+}
+
+export function fetchSubmissionReadiness(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<SubmissionReadinessResponse> {
+  return api<SubmissionReadinessResponse>(
+    `/projects/${segment(projectId)}/submission-readiness`,
+    undefined,
+    signal,
+  );
+}
+
+export function mutateSubmissionWaiver(
+  projectId: string,
+  body: SubmissionWaiverMutationRequest,
+  signal?: AbortSignal,
+): Promise<SubmissionWaiverMutationResponse> {
+  return api<SubmissionWaiverMutationResponse>(
+    `/projects/${segment(projectId)}/submission-waiver`,
+    body,
+    signal,
   );
 }
 
@@ -148,7 +225,10 @@ async function request<T>(
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
     headers["X-CSRF-Token"] = metaToken("research-hub-csrf-token");
-    if (/^\/(tasks|actions)\/[^/]+\/decision$/.test(path)) {
+    if (
+      /^\/(tasks|actions)\/[^/]+\/decision$/.test(path) ||
+      /^\/projects\/[^/]+\/submission-waiver$/.test(path)
+    ) {
       const token = metaToken("research-hub-human-token");
       if (token) headers["X-Human-Token"] = token;
     }
@@ -167,6 +247,10 @@ async function request<T>(
     code?: string;
     report?: unknown;
     operation?: string;
+    action?: string;
+    stage?: string;
+    pass_dir?: string;
+    checked_files?: unknown;
     exit_code?: number;
     adapter_sha256?: string;
     semantic_acceptance?: string;
@@ -193,9 +277,15 @@ async function request<T>(
     value.ok === false &&
     Object.hasOwn(value, "report") &&
     typeof value.exit_code === "number" &&
-    typeof value.operation === "string" &&
     typeof value.adapter_sha256 === "string" &&
-    value.semantic_acceptance === "not_performed";
+    value.semantic_acceptance === "not_performed" &&
+    (typeof value.operation === "string" ||
+      typeof value.action === "string" ||
+      typeof value.stage === "string" ||
+      typeof value.pass_dir === "string" ||
+      (typeof value.checked_files === "object" &&
+        value.checked_files !== null &&
+        !Array.isArray(value.checked_files)));
   const syncReceipt =
     allowSyncReceipt &&
     response.status === 200 &&

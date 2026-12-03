@@ -479,3 +479,33 @@ run no model and do not mark human acceptance. See
 [native source summaries](native-source-summary.md) for schema, scope, Unicode
 coordinates, history limits, platform-specific safe-read limits, and revision
 semantics.
+
+## Workspace manuscript & readiness (`v1.6.0`–`v1.7.0`)
+
+### `manuscript`
+Operate on a project's bound `manuscript_state.json` and configured `RESEARCH_HUB_WRITING_ADAPTER` (`academic-writing-skills 1.8.0`):
+
+```bash
+research-hub manuscript bind --root ROOT --project PROJECT --json
+research-hub manuscript rebind --root ROOT --project PROJECT --json
+research-hub manuscript state --root ROOT --project PROJECT --json
+research-hub manuscript impact --root ROOT --project PROJECT --json
+research-hub manuscript audit --root ROOT --project PROJECT --check state|consistency|prose|candidate|docx|regression [--candidate PATH] [--before PATH] [--prose-diff] [--docx-mode default|clean-submission|clean-labeled|track-changes] --json
+research-hub manuscript envelope --root ROOT --project PROJECT [--manuscript PATH] [--target SECTION] [--mode plan|draft|revise|proofread|review] [--task TEXT] [--companion PATH ...] [--max-tokens 4500] --json
+research-hub manuscript verify-numbers --root ROOT --project PROJECT --mode strict_preservation|curated_salience [--before PATH] [--after PATH] [--reply-json PATH] [--source PATH ...] [--spine PATH] --json
+research-hub manuscript ledger --root ROOT --project PROJECT --action init|sync|record-rule [--manuscript PATH] [--record-rule TEXT] [--rule-id ID] [--rule-kind KIND] [--rule-severity SEV] [--scope-roles ROLE ...] [--supersedes ID] [--extended-outline] [--force] --json
+research-hub manuscript triad --root ROOT --project PROJECT [--clean-revision PATH] [--track-change-final PATH] [--response PATH] [--stage working-draft|final] --json
+research-hub manuscript scoped-pass --root ROOT --project PROJECT [--manuscript PATH] [--target SECTION] [--target-blocks B ...] [--frozen-blocks B ...] [--mode plan|draft|revise|proofread|review] [--verification-mode auto|strict_preservation|curated_salience] [--task TEXT] [--companion PATH ...] [--ledger PATH] [--max-tokens 4500] [--outbound-guard] [--verify-reply PATH] [--pass-dir DIR] --json
+```
+
+`manuscript scoped-pass` always invokes `run_scoped_manuscript_pass.py` in strictly offline `--backend envelope-only` mode (never calling external CLIs or `--cmd-template`) and checks `.paper/` authority before running.
+
+### `project submission-readiness` & `project submission-waiver`
+Assess Tier B opt-in readiness across five pillars (`manuscript_binding`, `delivery_candidates`, `paper_memory`, `bibliography`, `run_receipts`) and manage explicit human waivers:
+
+```bash
+research-hub project submission-readiness --root ROOT --project PROJECT --json
+research-hub project submission-waiver --root ROOT --project PROJECT --check-id CHECK_ID --action record|remove [--actor NAME] [--rationale TEXT] [--snapshot-fingerprint SHA256] --json
+```
+
+`submission-readiness` is strictly read-only (`publication_authorized: false`) and never modifies Tier A delivery preparation. `submission-waiver` requires an interactive terminal (or `X-Human-Token` over local HTTP) and binds waivers to the current `snapshot_fingerprint`. See [Workspace guide](workspace-guide.md) for REST endpoints.

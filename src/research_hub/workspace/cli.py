@@ -13,8 +13,17 @@ from .tasks import _LOCAL_HUMAN
 
 def add_workspace_parsers(subparsers):
     for resource, operations in {
-        "project": ("create", "demo", "list", "show", "paper-authority", "decision-preview", "register", "record", "search", "discovery-check", "discovery-save", "discovery-replay", "native-summary-context", "native-summary-compose", "native-summary-import", "native-summary-read", "native-summary-export"),
-        "manuscript": ("bind", "rebind", "state", "audit", "impact", "envelope", "verify-numbers"),
+        "project": (
+            "create", "demo", "list", "show", "paper-authority", "decision-preview",
+            "submission-readiness", "submission-waiver",
+            "register", "record", "search", "discovery-check", "discovery-save", "discovery-replay",
+            "native-summary-context", "native-summary-compose", "native-summary-import",
+            "native-summary-read", "native-summary-export",
+        ),
+        "manuscript": (
+            "bind", "rebind", "state", "audit", "impact", "envelope", "verify-numbers",
+            "ledger", "triad", "scoped-pass",
+        ),
         "task": ("audit-batch", "create", "list", "show", "preview", "run", "handoff", "import", "decide", "cancel", "recover"),
         "action": ("prepare", "show", "decide", "execute", "reconcile", "recover"),
     }.items():
@@ -44,6 +53,12 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("--goal", default="")
             if resource == "project" and operation == "paper-authority":
                 parser.add_argument("--scope", choices=["project", "root", "none"], required=True)
+            if resource == "project" and operation == "submission-waiver":
+                parser.add_argument("--check-id", required=True)
+                parser.add_argument("--action", choices=["record", "remove"], default="record")
+                parser.add_argument("--actor")
+                parser.add_argument("--rationale")
+                parser.add_argument("--snapshot-fingerprint")
             if resource == "project" and operation in {"discovery-check", "discovery-save"}:
                 parser.add_argument("--path", required=True, help="Explicit native observations JSON inside root")
             if resource == "project" and operation == "discovery-replay":
@@ -99,6 +114,9 @@ def add_workspace_parsers(subparsers):
             if resource == "manuscript" and operation == "audit":
                 parser.add_argument("--check", choices=["state", "consistency", "prose", "candidate", "docx", "regression"], default="state")
                 parser.add_argument("--candidate")
+                parser.add_argument("--before")
+                parser.add_argument("--prose-diff", action="store_true")
+                parser.add_argument("--docx-mode", choices=["default", "clean-submission", "clean-labeled", "track-changes"])
             if resource == "manuscript" and operation == "envelope":
                 parser.add_argument("--manuscript")
                 parser.add_argument("--target")
@@ -113,6 +131,36 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("--reply-json")
                 parser.add_argument("--source", nargs="*")
                 parser.add_argument("--spine")
+            if resource == "manuscript" and operation == "ledger":
+                parser.add_argument("--manuscript")
+                parser.add_argument("--action", choices=["init", "sync", "record-rule"], default="init")
+                parser.add_argument("--record-rule")
+                parser.add_argument("--rule-id")
+                parser.add_argument("--rule-kind")
+                parser.add_argument("--rule-severity")
+                parser.add_argument("--scope-roles", nargs="*")
+                parser.add_argument("--supersedes")
+                parser.add_argument("--extended-outline", action="store_true")
+                parser.add_argument("--force", action="store_true")
+            if resource == "manuscript" and operation == "triad":
+                parser.add_argument("--clean-revision")
+                parser.add_argument("--track-change-final")
+                parser.add_argument("--response")
+                parser.add_argument("--stage", choices=["working-draft", "final"], default="working-draft")
+            if resource == "manuscript" and operation == "scoped-pass":
+                parser.add_argument("--manuscript")
+                parser.add_argument("--target")
+                parser.add_argument("--target-blocks", nargs="*")
+                parser.add_argument("--frozen-blocks", nargs="*")
+                parser.add_argument("--mode", choices=["plan", "draft", "revise", "proofread", "review"], default="revise")
+                parser.add_argument("--verification-mode", choices=["auto", "strict_preservation", "curated_salience"], default="auto")
+                parser.add_argument("--task")
+                parser.add_argument("--companion", nargs="*")
+                parser.add_argument("--ledger")
+                parser.add_argument("--max-tokens", type=int, default=4500)
+                parser.add_argument("--outbound-guard", action="store_true")
+                parser.add_argument("--verify-reply")
+                parser.add_argument("--pass-dir")
 
 
 def dispatch_workspace(args) -> int:
@@ -180,6 +228,58 @@ def dispatch_workspace(args) -> int:
             values.update(imported)
         if resource == "manuscript" and operation == "audit":
             values["operation"] = args.check
+            if getattr(args, "before", None) is not None:
+                values["before"] = args.before
+            if getattr(args, "prose_diff", False):
+                values["prose_diff"] = True
+            if getattr(args, "docx_mode", None) is not None:
+                values["docx_mode"] = args.docx_mode
+        if resource == "manuscript" and operation == "ledger":
+            values["action"] = args.action
+            for key in ("record_rule", "rule_id", "rule_kind", "rule_severity", "scope_roles", "supersedes"):
+                val = getattr(args, key, None)
+                if val is not None:
+                    values[key] = val
+            if getattr(args, "extended_outline", False):
+                values["extended_outline"] = True
+            if getattr(args, "force", False):
+                values["force"] = True
+        if resource == "manuscript" and operation == "triad":
+            values["stage"] = args.stage
+            for key in ("clean_revision", "track_change_final", "response"):
+                val = getattr(args, key, None)
+                if val is not None:
+                    values[key] = val
+        if resource == "manuscript" and operation == "scoped-pass":
+            values["verification_mode"] = args.verification_mode
+            for key in ("target_blocks", "frozen_blocks", "ledger", "verify_reply", "pass_dir"):
+                val = getattr(args, key, None)
+                if val is not None:
+                    values[key] = val
+            if getattr(args, "outbound_guard", False):
+                values["outbound_guard"] = True
+        if resource == "project" and operation == "submission-waiver":
+            if not sys.stdin.isatty() or not sys.stderr.isatty():
+                raise WorkspaceError("Submission waivers require an interactive terminal; no --yes or agent proof is accepted", "human_required")
+            from .readiness import assess_submission_readiness
+            readiness = assess_submission_readiness(WorkspaceService(args.root).workspace, args.project)
+            print(
+                f"Confirm submission waiver action={args.action} check={args.check_id} snapshot={readiness['snapshot_fingerprint']}",
+                file=sys.stderr,
+            )
+            print("Type the complete check ID to confirm:", file=sys.stderr)
+            if input().strip() != args.check_id:
+                raise WorkspaceError("Submission waiver not confirmed", "human_required")
+            proof = _LOCAL_HUMAN
+            values["action"] = args.action
+            values["check_id"] = args.check_id
+            for key in ("actor", "rationale"):
+                val = getattr(args, key, None)
+                if val is not None:
+                    values[key] = val
+            if args.action == "record":
+                fp = getattr(args, "snapshot_fingerprint", None)
+                values["snapshot_fingerprint"] = fp if fp is not None else readiness["snapshot_fingerprint"]
         if operation == "decide":
             if not sys.stdin.isatty() or not sys.stderr.isatty():
                 raise WorkspaceError("Human decisions require an interactive terminal; no --yes or agent proof is accepted", "human_required")

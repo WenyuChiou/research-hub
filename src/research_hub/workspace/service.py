@@ -131,6 +131,17 @@ class WorkspaceService:
             if operation == "decision-preview":
                 from .core import build_decision_preview
                 return {"ok": True, "preview": build_decision_preview(self.workspace, project_id)}
+            if operation == "submission-readiness":
+                from .readiness import assess_submission_readiness
+                return assess_submission_readiness(self.workspace, project_id, **values)
+            if operation == "submission-waiver":
+                from .readiness import record_submission_waiver, remove_submission_waiver
+                action = values.pop("action", "record")
+                if action == "remove":
+                    return remove_submission_waiver(self.workspace, project_id, proof=proof, **values)
+                if action == "record":
+                    return record_submission_waiver(self.workspace, project_id, proof=proof, **values)
+                raise WorkspaceError("Unsupported submission-waiver action; choose record or remove")
             if operation == "run-receipt-save":
                 from research_hub.run_provenance import record_run_receipt
                 project = self.workspace.project(project_id)
@@ -221,6 +232,12 @@ class WorkspaceService:
                 return WritingAdapter().build_envelope(self.workspace, project_id, **values)
             if operation == "verify-numbers":
                 return WritingAdapter().verify_numbers(self.workspace, project_id, **values)
+            if operation == "ledger":
+                return WritingAdapter().init_ledger(self.workspace, project_id, **values)
+            if operation == "triad":
+                return WritingAdapter().audit_revision_triad(self.workspace, project_id, **values)
+            if operation == "scoped-pass":
+                return WritingAdapter().scoped_pass(self.workspace, project_id, **values)
             if operation == "state":
                 return {"ok": True, "state": self.workspace.snapshot(project_id)["manuscript"]}
             if operation == "impact":
