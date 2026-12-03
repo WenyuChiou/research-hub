@@ -15,6 +15,7 @@ def add_workspace_parsers(subparsers):
     for resource, operations in {
         "project": (
             "create", "demo", "list", "show", "paper-authority", "decision-preview",
+            "gates", "dependencies", "direction-review", "research-plan",
             "submission-readiness", "submission-waiver",
             "register", "record", "search", "discovery-check", "discovery-save", "discovery-replay",
             "native-summary-context", "native-summary-compose", "native-summary-import",
@@ -61,6 +62,17 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("--snapshot-fingerprint")
             if resource == "project" and operation in {"discovery-check", "discovery-save"}:
                 parser.add_argument("--path", required=True, help="Explicit native observations JSON inside root")
+            if resource == "project" and operation in {"direction-review", "research-plan"}:
+                parser.add_argument("--path", help="Optional JSON path inside root (defaults to project artifact)")
+            if resource == "project" and operation == "dependencies":
+                parser.add_argument("--action", choices=["list", "add", "remove"], default="list")
+                parser.add_argument("--upstream-kind")
+                parser.add_argument("--upstream-id")
+                parser.add_argument("--downstream-kind")
+                parser.add_argument("--downstream-id")
+                parser.add_argument("--relation", default="derived_from")
+                parser.add_argument("--note", default="")
+                parser.add_argument("--dependency-id")
             if resource == "project" and operation == "discovery-replay":
                 parser.add_argument("--artifact-id", required=True)
             if resource == "project" and operation in {"native-summary-context", "native-summary-compose", "native-summary-read", "native-summary-export"}:
@@ -350,9 +362,27 @@ def dispatch_workspace(args) -> int:
                 result = preview_source_handoff(values.pop("project_id"), **values)
         elif source_apply:
             result = call_workspace(args.root, "project", "record-batch", values, proof=proof)
+        elif resource == "project" and operation == "dependencies":
+            dep_action = getattr(args, "action", "list")
+            if dep_action == "list":
+                result = call_workspace(args.root, "project", "dependencies-list", values, proof=proof)
+            elif dep_action == "remove":
+                if getattr(args, "dependency_id", None):
+                    values["dependency_id"] = args.dependency_id
+                result = call_workspace(args.root, "project", "dependencies-remove", values, proof=proof)
+            else:
+                for key in ("upstream_kind", "upstream_id", "downstream_kind", "downstream_id", "relation", "note"):
+                    val = getattr(args, key, None)
+                    if val is not None:
+                        values[key] = val
+                result = call_workspace(args.root, "project", "dependencies-add", values, proof=proof)
+        elif resource == "project" and operation == "direction-review":
+            result = call_workspace(args.root, "project", "direction-review-check", values, proof=proof)
+        elif resource == "project" and operation == "research-plan":
+            result = call_workspace(args.root, "project", "research-plan-check", values, proof=proof)
         else:
             result = call_workspace(args.root, resource, operation, values, proof=proof)
-    except (ValueError, OSError, EOFError) as exc:
+    except (ValueError, OSError, EOFError, KeyError, TypeError) as exc:
         result = {"ok": False, "error": str(exc), "code": getattr(exc, "code", "invalid_request")}
     if operation == "native-summary-compose" and result.get("ok") and not args.json:
         # Compact import-ready JSON: pretty printing could exceed the import

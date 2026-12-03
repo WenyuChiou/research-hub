@@ -159,6 +159,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     raise WorkspaceError("Submission readiness accepts no query parameters", "invalid_request")
                 return self._result(self.server._call("project", "submission-readiness", {"project_id": segments[3]}))
             if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "decision-preview"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Decision preview accepts no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "decision-preview", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "gates"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Project gates accept no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "gates", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "dependencies"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Project dependencies accept no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "dependencies-list", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
                     and segments[4] == "working-summary"):
                 from urllib.parse import parse_qs
                 query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
@@ -388,8 +403,16 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         "check": "check", "apply-pass": "apply-pass", "figure-style": "figure-style",
                         "paper-authority": "paper-authority", "delivery": "prepare",
                         "submission-readiness": "submission-readiness", "submission-waiver": "submission-waiver",
+                        "dependencies": "dependencies-add", "direction-review": "direction-review-check",
+                        "research-plan": "research-plan-check",
                         "source-text": "source_text", "working-summary": "working-summary-save",
                     }.get(parts[4])
+                    if parts[4] == "dependencies":
+                        dep_action = data.pop("action", "add")
+                        if dep_action == "remove":
+                            operation = "dependencies-remove"
+                        elif dep_action != "add":
+                            raise WorkspaceError("Unsupported dependencies action; choose add or remove", "invalid_request")
                     resource = (
                         "task" if parts[4] == "tasks"
                         else "action" if parts[4] == "delivery"

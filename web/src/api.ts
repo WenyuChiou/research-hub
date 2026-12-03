@@ -236,6 +236,59 @@ export function fetchSubmissionReadiness(
   );
 }
 
+export function getProjectGates(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<import("./types").ProjectGatesResponse> {
+  return api<import("./types").ProjectGatesResponse>(
+    `/projects/${segment(projectId)}/gates`,
+    undefined,
+    signal,
+  );
+}
+
+export function getProjectDependencies(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<import("./types").ProjectDependenciesResponse> {
+  return api<import("./types").ProjectDependenciesResponse>(
+    `/projects/${segment(projectId)}/dependencies`,
+    undefined,
+    signal,
+  );
+}
+
+export function addProjectDependency(
+  projectId: string,
+  body: {
+    upstream_kind: string;
+    upstream_id: string;
+    downstream_kind: string;
+    downstream_id: string;
+    relation?: string;
+    note?: string;
+  },
+  signal?: AbortSignal,
+): Promise<import("./types").ProjectDependenciesResponse> {
+  return api<import("./types").ProjectDependenciesResponse>(
+    `/projects/${segment(projectId)}/dependencies`,
+    { action: "add", ...body },
+    signal,
+  );
+}
+
+export function removeProjectDependency(
+  projectId: string,
+  dependencyId: string,
+  signal?: AbortSignal,
+): Promise<import("./types").ProjectDependenciesResponse> {
+  return api<import("./types").ProjectDependenciesResponse>(
+    `/projects/${segment(projectId)}/dependencies`,
+    { action: "remove", dependency_id: dependencyId },
+    signal,
+  );
+}
+
 export function mutateSubmissionWaiver(
   projectId: string,
   body: SubmissionWaiverMutationRequest,

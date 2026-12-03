@@ -5,7 +5,16 @@ import {
   screeningDecisionFor,
   type ScopeTone,
 } from "./LiteratureLibrary";
-import type { Artifact, DeliveryAction, Locale, Page, ResearchRecord, Task } from "./types";
+import type {
+  Artifact,
+  DeliveryAction,
+  Locale,
+  Page,
+  ResearchRecord,
+  StageGatesSummary,
+  StaleImpactSummary,
+  Task,
+} from "./types";
 import { workingSummary } from "./WorkingSummaryEditor";
 
 export type StageLedState = "ok" | "active" | "idle";
@@ -282,6 +291,8 @@ export interface ResearchStageStepperProps {
   warnings?: string[];
   actions?: DeliveryAction[];
   tasks?: Task[];
+  staleImpact?: StaleImpactSummary | null;
+  stageGates?: StageGatesSummary | null;
   currentPage?: Page;
   locale?: Locale;
   onNavigate: (page: Page) => void;
@@ -300,6 +311,8 @@ export function ResearchStageStepper({
   warnings = [],
   actions = [],
   tasks = [],
+  staleImpact = null,
+  stageGates = null,
   currentPage,
   locale = "en",
   onNavigate,
@@ -439,11 +452,16 @@ export function ResearchStageStepper({
     }
     return true;
   });
+  const hasStaleDependency = Boolean(staleImpact?.has_stale);
+  const hasClaimGateOrStale =
+    Boolean(staleImpact?.stale_claim_ids?.length) ||
+    stageGates?.claim_grounding?.status === "block";
   const manuscriptNeedsAttention =
     authorityStale ||
     manuscriptArtifactStale ||
     hasUnsupersededStaleWritingTask ||
-    allCompletedDeliveriesOutdated;
+    allCompletedDeliveriesOutdated ||
+    hasStaleDependency;
   const stage4NeedsAttention = authorityStale || manuscriptNeedsAttention;
 
   const stage1Led: StageLedState =
@@ -465,11 +483,13 @@ export function ResearchStageStepper({
     screenableTotal === 0 ? 0 : Math.min(100, Math.round((decidedCount / screenableTotal) * 100));
 
   const stage3Led: StageLedState =
-    totalClaims > 0 && groundedClaims === totalClaims
-      ? "ok"
-      : totalClaims > 0 || includedCount > 0
-        ? "active"
-        : "idle";
+    hasClaimGateOrStale
+      ? "active"
+      : totalClaims > 0 && groundedClaims === totalClaims
+        ? "ok"
+        : totalClaims > 0 || includedCount > 0
+          ? "active"
+          : "idle";
   const stage3Progress =
     totalClaims === 0 ? 0 : Math.min(100, Math.round((groundedClaims / totalClaims) * 100));
 

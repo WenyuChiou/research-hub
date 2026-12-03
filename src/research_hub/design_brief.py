@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import hashlib
 import html
+import json
 import re
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator, FormatChecker
 import yaml
 
 
@@ -1579,3 +1582,300 @@ def check_design_brief_readiness(
         "confirmatory_blocking_reasons": confirmatory_blocking,
         "advisory_warnings": warnings,
     }
+
+
+@lru_cache(maxsize=1)
+def _research_plan_validator() -> Draft202012Validator:
+    schema_path = Path(__file__).resolve().parent / "schemas" / "stage3-research-plan.v1_1.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema, format_checker=FormatChecker())
+
+
+def _has_cycle(dependencies: dict[str, list[str]]) -> bool:
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(node: str) -> bool:
+        if node in visiting:
+            return True
+        if node in visited:
+            return False
+        visiting.add(node)
+        for dep in dependencies.get(node, ()):
+            if dep in dependencies and visit(dep):
+                return True
+        visiting.remove(node)
+        visited.add(node)
+        return False
+
+    return any(visit(node) for node in dependencies)
+
+
+def validate_structured_research_plan(plan: object) -> dict[str, Any]:
+    """Validate a Stage 3 structured research plan against v1.1 schema and referential contracts."""
+    if not isinstance(plan, dict):
+        return {
+            "exists": True,
+            "path": None,
+            "sha256": None,
+            "valid": False,
+            "schema_version": None,
+            "plan_id": None,
+            "version": None,
+            "ready_for_execution_gate": False,
+            "blocking_reasons": ["research plan must be a JSON object"],
+            "blocking_unknowns": [],
+            "blocked_conditions": [],
+            "counts": {},
+            "execution_authorized": False,
+        }
+
+    schema_errors = list(_research_plan_validator().iter_errors(plan))
+    blocking_reasons: list[str] = []
+    for err in schema_errors[:10]:
+        loc = "/".join(str(p) for p in err.absolute_path) or "<root>"
+        blocking_reasons.append(f"schema:{loc}: {err.message}")
+
+    blocking_unknowns: list[dict[str, Any]] = []
+    blocked_conditions: list[dict[str, Any]] = []
+
+    if not schema_errors:
+        candidate_keys: set[tuple[str, int]] = set()
+        for item in plan["selected_candidates"]:
+            key = (item["candidate_id"], item["candidate_version"])
+            if key in candidate_keys:
+                blocking_reasons.append(f"duplicate selected_candidate: {key[0]}@{key[1]}")
+            candidate_keys.add(key)
+
+        question_refs: set[str] = set()
+        for q in plan["questions"]:
+            qref = q["question_ref"]
+            if qref in question_refs:
+                blocking_reasons.append(f"duplicate question_ref: {qref}")
+            question_refs.add(qref)
+            if (q["candidate_id"], q["candidate_version"]) not in candidate_keys:
+                blocking_reasons.append(
+                    f"question {qref} references unselected candidate {q['candidate_id']}@{q['candidate_version']}"
+                )
+
+        design_ids = {item["design_id"] for item in plan["designs"]}
+        analysis_ids = {item["analysis_id"] for item in plan["analyses"]}
+        result_ids = {item["result_id"] for item in plan["results"]}
+        resource_ids = {item["resource_id"] for item in plan["resources"]}
+        milestone_ids = {item["milestone_id"] for item in plan["milestones"]}
+        unknown_ids = {item["unknown_id"] for item in plan["unknowns"]}
+
+        for label, seq, key_name in (
+            ("design_id", plan["designs"], "design_id"),
+            ("analysis_id", plan["analyses"], "analysis_id"),
+            ("result_id", plan["results"], "result_id"),
+            ("resource_id", plan["resources"], "resource_id"),
+            ("milestone_id", plan["milestones"], "milestone_id"),
+            ("unknown_id", plan["unknowns"], "unknown_id"),
+        ):
+            if len({item[key_name] for item in seq}) != len(seq):
+                blocking_reasons.append(f"duplicate {label} entries")
+
+        qp_refs: set[str] = set()
+        for qp in plan["question_plans"]:
+            qref = qp["question_ref"]
+            if qref in qp_refs:
+                blocking_reasons.append(f"duplicate question_plan for {qref}")
+            qp_refs.add(qref)
+            if qref not in question_refs:
+                blocking_reasons.append(f"question_plan references unknown question_ref: {qref}")
+            for did in qp["design_ids"]:
+                if did not in design_ids:
+                    blocking_reasons.append(f"question_plan {qref} references unknown design_id: {did}")
+            for aid in qp["analysis_ids"]:
+                if aid not in analysis_ids:
+                    blocking_reasons.append(f"question_plan {qref} references unknown analysis_id: {aid}")
+            for rid in qp["result_ids"]:
+                if rid not in result_ids:
+                    blocking_reasons.append(f"question_plan {qref} references unknown result_id: {rid}")
+            for ruse in qp["resource_uses"]:
+                if ruse["resource_id"] not in resource_ids:
+                    blocking_reasons.append(f"question_plan {qref} references unknown resource_id: {ruse['resource_id']}")
+
+        missing_plans = sorted(question_refs - qp_refs)
+        if missing_plans:
+            blocking_reasons.append(f"questions missing question_plan: {', '.join(missing_plans)}")
+
+        for d in plan["designs"]:
+            for qref in d["question_refs"]:
+                if qref not in question_refs:
+                    blocking_reasons.append(f"design {d['design_id']} references unknown question_ref: {qref}")
+
+        for a in plan["analyses"]:
+            for qref in a["question_refs"]:
+                if qref not in question_refs:
+                    blocking_reasons.append(f"analysis {a['analysis_id']} references unknown question_ref: {qref}")
+            for did in a["design_ids"]:
+                if did not in design_ids:
+                    blocking_reasons.append(f"analysis {a['analysis_id']} references unknown design_id: {did}")
+
+        for r in plan["results"]:
+            for qref in r["question_refs"]:
+                if qref not in question_refs:
+                    blocking_reasons.append(f"result {r['result_id']} references unknown question_ref: {qref}")
+            for aid in r["analysis_ids"]:
+                if aid not in analysis_ids:
+                    blocking_reasons.append(f"result {r['result_id']} references unknown analysis_id: {aid}")
+
+        milestone_deps: dict[str, list[str]] = {}
+        for m in plan["milestones"]:
+            mid = m["milestone_id"]
+            for dep in m["depends_on"]:
+                if dep == mid:
+                    blocking_reasons.append(f"milestone {mid} cannot depend on itself")
+                elif dep not in milestone_ids:
+                    blocking_reasons.append(f"milestone {mid} depends on unknown milestone: {dep}")
+            for did in m["design_ids"]:
+                if did not in design_ids:
+                    blocking_reasons.append(f"milestone {mid} references unknown design_id: {did}")
+            milestone_deps[mid] = list(m["depends_on"])
+        if _has_cycle(milestone_deps):
+            blocking_reasons.append("milestone dependency cycle detected")
+
+        for u in plan["unknowns"]:
+            uid = u["unknown_id"]
+            for qref in u["question_refs"]:
+                if qref not in question_refs:
+                    blocking_reasons.append(f"unknown {uid} references unknown question_ref: {qref}")
+            for rid in u["resource_ids"]:
+                if rid not in resource_ids:
+                    blocking_reasons.append(f"unknown {uid} references unknown resource_id: {rid}")
+            if u["blocking"] and u["disposition"] == "unresolved":
+                blocking_unknowns.append(
+                    {
+                        "unknown_id": uid,
+                        "kind": u["kind"],
+                        "resolve_before": u["resolve_before"],
+                        "description": u["description"],
+                    }
+                )
+
+        for cd in plan["condition_dispositions"]:
+            cref = cd["condition_ref"]
+            for qref in cd["question_refs"]:
+                if qref not in question_refs:
+                    blocking_reasons.append(f"condition_disposition {cref} references unknown question_ref: {qref}")
+            for uid in cd["unknown_ids"]:
+                if uid not in unknown_ids:
+                    blocking_reasons.append(f"condition_disposition {cref} references unknown unknown_id: {uid}")
+            if cd["disposition"] in {"blocked", "requires-scope-decision"}:
+                blocked_conditions.append(
+                    {
+                        "condition_ref": cref,
+                        "disposition": cd["disposition"],
+                        "response": cd["response"],
+                    }
+                )
+
+    valid = not blocking_reasons
+    ready_for_execution_gate = valid and (not blocking_unknowns) and (not blocked_conditions)
+    return {
+        "exists": True,
+        "path": None,
+        "sha256": None,
+        "valid": valid,
+        "schema_version": plan.get("schema_version"),
+        "plan_id": plan.get("plan_id"),
+        "version": plan.get("version"),
+        "ready_for_execution_gate": ready_for_execution_gate,
+        "blocking_reasons": blocking_reasons,
+        "blocking_unknowns": blocking_unknowns,
+        "blocked_conditions": blocked_conditions,
+        "counts": {
+            "questions": len(plan.get("questions") or []) if isinstance(plan.get("questions"), list) else 0,
+            "designs": len(plan.get("designs") or []) if isinstance(plan.get("designs"), list) else 0,
+            "analyses": len(plan.get("analyses") or []) if isinstance(plan.get("analyses"), list) else 0,
+            "unknowns": len(plan.get("unknowns") or []) if isinstance(plan.get("unknowns"), list) else 0,
+        },
+        "execution_authorized": False,
+    }
+
+
+MAX_RESEARCH_PLAN_BYTES = 4 * 1024 * 1024
+
+
+def check_structured_research_plan(plan_path: str | Path) -> dict[str, Any]:
+    """Read and validate a `.research/projects/<id>/research_plan.json` file."""
+    path = Path(plan_path)
+    if not path.exists():
+        return {
+            "exists": False,
+            "path": str(path),
+            "sha256": None,
+            "valid": False,
+            "schema_version": None,
+            "plan_id": None,
+            "version": None,
+            "ready_for_execution_gate": False,
+            "blocking_reasons": [f"research plan not found: {path}"],
+            "blocking_unknowns": [],
+            "blocked_conditions": [],
+            "counts": {},
+            "execution_authorized": False,
+        }
+    try:
+        if not path.is_file():
+            raise OSError("research plan is not a regular file")
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_RESEARCH_PLAN_BYTES + 1)
+    except OSError as exc:
+        return {
+            "exists": True,
+            "path": str(path),
+            "sha256": None,
+            "valid": False,
+            "schema_version": None,
+            "plan_id": None,
+            "version": None,
+            "ready_for_execution_gate": False,
+            "blocking_reasons": [f"research plan unreadable ({type(exc).__name__})"],
+            "blocking_unknowns": [],
+            "blocked_conditions": [],
+            "counts": {},
+            "execution_authorized": False,
+        }
+    if len(raw) > MAX_RESEARCH_PLAN_BYTES:
+        return {
+            "exists": True,
+            "path": str(path),
+            "sha256": hashlib.sha256(raw[:MAX_RESEARCH_PLAN_BYTES]).hexdigest(),
+            "valid": False,
+            "schema_version": None,
+            "plan_id": None,
+            "version": None,
+            "ready_for_execution_gate": False,
+            "blocking_reasons": ["research plan exceeds 4 MiB byte limit"],
+            "blocking_unknowns": [],
+            "blocked_conditions": [],
+            "counts": {},
+            "execution_authorized": False,
+        }
+    sha256 = hashlib.sha256(raw).hexdigest()
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        return {
+            "exists": True,
+            "path": str(path),
+            "sha256": sha256,
+            "valid": False,
+            "schema_version": None,
+            "plan_id": None,
+            "version": None,
+            "ready_for_execution_gate": False,
+            "blocking_reasons": [f"invalid JSON research plan: {type(exc).__name__}"],
+            "blocking_unknowns": [],
+            "blocked_conditions": [],
+            "counts": {},
+            "execution_authorized": False,
+        }
+    result = validate_structured_research_plan(payload)
+    result["path"] = str(path)
+    result["sha256"] = sha256
+    return result

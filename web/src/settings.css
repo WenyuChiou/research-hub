@@ -396,10 +396,12 @@
 
 /* Optional Quick Sync Collapsible Section */
 .settings-sync-drawer {
-  border: 1px solid var(--accent-border);
-  border-radius: 10px;
-  background: var(--surface-tint);
-  overflow: hidden;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding-bottom: 10px;
+  overflow: visible;
   flex-shrink: 0;
 }
 
@@ -409,11 +411,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 6px 2px;
   font-size: var(--text-control);
   font-weight: 600;
   color: var(--ink);
-  background: var(--accent-soft);
+  background: transparent;
 }
 
 .settings-sync-summary::-webkit-details-marker {
@@ -437,18 +439,18 @@
 }
 
 .settings-sync-body {
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
+  padding: 8px 0 4px;
+  border-top: 0;
 }
 
-/* Service Cards in Connections */
+/* Hairline Service Sections in Connections (Flattened Undermind style) */
 .settings-center .integration-tools {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
 }
 
 .settings-center .integration-tools > li + li {
@@ -456,10 +458,11 @@
 }
 
 .settings-center .integration-tool {
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 12px 14px;
-  background: var(--surface-tint);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 12px 2px;
+  background: transparent;
   display: flex;
   flex-direction: column;
   gap: 8px;

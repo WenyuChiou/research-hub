@@ -19,6 +19,9 @@ import yaml
 FORMAT = "research-direction-review/1.0"
 KINDS = frozenset({"data", "tool", "model", "license", "cost", "premise", "validation-path"})
 STATES = frozenset({"supported", "contradicted", "unknown", "not-applicable"})
+FIVE_AXES = ("opportunity", "value", "answerability", "materials", "execution")
+AXIS_STATUSES = frozenset({"assessed", "unknown", "not-applicable"})
+AXIS_DISPOSITIONS = frozenset({"recommend", "revise", "park", "reject"})
 MAX_INPUT_BYTES = 4 * 1024 * 1024
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
 MAX_DECIMAL_PLACES = 4096
@@ -461,4 +464,169 @@ def check_direction_review(dossier_path, review_path, source_root) -> dict:
         raise DirectionReviewError("input-malformed") from exc
     result["input_receipts"] = {"dossier_sha256": hashlib.sha256(dossier_raw).hexdigest(),
                                 "review_sha256": hashlib.sha256(review_raw).hexdigest()}
+    return result
+
+
+def _validate_evidence_id_list(ids: object, *, code: str, valid_evidence_ids: set[str] | None) -> list[str]:
+    _require(isinstance(ids, list), code)
+    assert isinstance(ids, list)
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for item in ids:
+        _require(_text(item), code)
+        assert isinstance(item, str)
+        _require(item not in seen, f"{code}-duplicate")
+        seen.add(item)
+        if valid_evidence_ids is not None:
+            _require(item in valid_evidence_ids, f"unknown-evidence-ref:{item}")
+        cleaned.append(item)
+    return cleaned
+
+
+def validate_five_axis_review(
+    assessment: object,
+    *,
+    valid_evidence_ids: set[str] | None = None,
+) -> dict:
+    """Validate a Stage 2 5-axis assessment deterministically against contracts from AutoResearchAgent stage2_check."""
+    _require(isinstance(assessment, dict), "five-axis-malformed")
+    assert isinstance(assessment, dict)
+    _json_value(assessment)
+
+    if "kind" in assessment:
+        _require(assessment["kind"] == "Stage2Check", "five-axis-kind-invalid")
+    if "schema_version" in assessment:
+        _require(assessment["schema_version"] == "1.0.0", "five-axis-schema-version-invalid")
+    if "packet_sha256" in assessment:
+        _require(_sha(assessment["packet_sha256"]), "five-axis-packet-sha-invalid")
+
+    candidate_id = assessment.get("candidate_id")
+    candidate_version = assessment.get("candidate_version")
+    _require(_text(candidate_id), "five-axis-candidate-id-required")
+    _require(type(candidate_version) is int and candidate_version >= 1, "five-axis-candidate-version-invalid")
+
+    checks = assessment.get("checks")
+    _require(isinstance(checks, dict) and set(checks) == set(FIVE_AXES), "five-axis-checks-incomplete")
+    assert isinstance(checks, dict)
+
+    axis_summary: dict[str, dict] = {}
+    blocking_axes: list[str] = []
+    unknown_axes: list[str] = []
+    for axis in FIVE_AXES:
+        finding = checks[axis]
+        _require(isinstance(finding, dict), f"five-axis-finding-malformed:{axis}")
+        assert isinstance(finding, dict)
+        status = finding.get("status")
+        _require(isinstance(status, str) and status in AXIS_STATUSES, f"five-axis-status-invalid:{axis}")
+        _require(_text(finding.get("rationale")), f"five-axis-rationale-required:{axis}")
+        _require(type(finding.get("blocking")) is bool, f"five-axis-blocking-invalid:{axis}")
+        ev_ids = _validate_evidence_id_list(
+            finding.get("evidence_ids"),
+            code=f"five-axis-evidence-invalid:{axis}",
+            valid_evidence_ids=valid_evidence_ids,
+        )
+        score = finding.get("score")
+        next_check = finding.get("next_check")
+        if next_check is not None:
+            _require(_text(next_check), f"five-axis-next-check-invalid:{axis}")
+
+        if status == "assessed":
+            _require(type(score) is int and score in {0, 1, 2}, f"five-axis-score-invalid:{axis}")
+            _require(bool(ev_ids), f"assessed-evidence-required:{axis}")
+        else:
+            _require(score is None, f"five-axis-nonassessed-score-must-be-null:{axis}")
+        if status == "unknown":
+            _require(_text(next_check), f"unknown-next-check-required:{axis}")
+            unknown_axes.append(axis)
+        if finding["blocking"]:
+            blocking_axes.append(axis)
+
+        axis_summary[axis] = {
+            "status": status,
+            "score": score,
+            "blocking": finding["blocking"],
+            "evidence_count": len(ev_ids),
+        }
+
+    scope_change = assessment.get("scope_change_requested")
+    _require(type(scope_change) is bool, "five-axis-scope-change-invalid")
+    next_step = assessment.get("next_step")
+    if next_step is not None:
+        _require(_text(next_step), "five-axis-next-step-invalid")
+    _require(_text(assessment.get("reason")), "five-axis-reason-required")
+    if scope_change:
+        _require(_text(next_step), "scope-change-next-step-required")
+
+    disposition = assessment.get("disposition")
+    _require(isinstance(disposition, str) and disposition in AXIS_DISPOSITIONS, "five-axis-disposition-invalid")
+
+    if disposition == "recommend":
+        _require(not scope_change, "recommendation-blocked:scope-change-requested")
+        _require(not blocking_axes, "recommendation-blocked:blocking-finding")
+        _require(not unknown_axes, "recommendation-blocked:unknown-finding")
+        applicable = [checks[axis] for axis in FIVE_AXES if checks[axis]["status"] != "not-applicable"]
+        _require(
+            bool(applicable) and all(f["status"] == "assessed" and f["score"] == 2 for f in applicable),
+            "recommendation-not-sufficient-for-design",
+        )
+    elif disposition in {"revise", "park"}:
+        _require(_text(next_step), f"{disposition}-next-step-required")
+    elif disposition == "reject":
+        _require(
+            any(
+                checks[axis]["status"] == "assessed" and checks[axis]["score"] == 0 and bool(checks[axis]["evidence_ids"])
+                for axis in FIVE_AXES
+            ),
+            "reject-assessed-negative-evidence-required",
+        )
+
+    revised = assessment.get("revised_candidate")
+    if revised is not None:
+        _require(disposition == "revise", "revision-requires-revise-disposition")
+        _require(isinstance(revised, dict), "revision-malformed")
+        assert isinstance(revised, dict)
+        _require(revised.get("candidate_id") == candidate_id, "revision-candidate-mismatch")
+        _require(revised.get("version") == candidate_version + 1, "revision-version-not-contiguous")
+        _require(revised.get("parent_version") == candidate_version, "revision-parent-mismatch")
+        _validate_evidence_id_list(
+            revised.get("evidence_ids"),
+            code="revision-evidence-invalid",
+            valid_evidence_ids=valid_evidence_ids,
+        )
+
+    return {
+        "format": "research-stage2-five-axis/1.0",
+        "valid": True,
+        "candidate_id": candidate_id,
+        "candidate_version": candidate_version,
+        "disposition": disposition,
+        "eligible_for_design": disposition == "recommend",
+        "blocking_axes": blocking_axes,
+        "unknown_axes": unknown_axes,
+        "scope_change_requested": scope_change,
+        "axes": axis_summary,
+        "semantic_assessment": "not-performed",
+        "execution_authorized": False,
+    }
+
+
+def _reject_nonfinite(token: str) -> None:
+    raise DirectionReviewError(f"nonfinite-json:{token}")
+
+
+def check_five_axis_review(
+    review_path: str | Path,
+    *,
+    valid_evidence_ids: set[str] | None = None,
+) -> dict:
+    """Read and validate a Stage 2 5-axis JSON review offline."""
+    raw, text = _read_input(review_path)
+    try:
+        payload = json.loads(text, object_pairs_hook=_json_pairs, parse_constant=_reject_nonfinite)
+    except DirectionReviewError:
+        raise
+    except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+        raise DirectionReviewError("input-malformed") from exc
+    result = validate_five_axis_review(payload, valid_evidence_ids=valid_evidence_ids)
+    result["review_sha256"] = hashlib.sha256(raw).hexdigest()
     return result

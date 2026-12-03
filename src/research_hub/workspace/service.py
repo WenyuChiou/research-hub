@@ -131,6 +131,88 @@ class WorkspaceService:
             if operation == "decision-preview":
                 from .core import build_decision_preview
                 return {"ok": True, "preview": build_decision_preview(self.workspace, project_id)}
+            if operation == "gates":
+                from .stage_gates import assess_project_gates
+                policy = values.get("policy")
+                gates = assess_project_gates(self.workspace, project_id, policy=policy)
+                return {"ok": True, **gates}
+            if operation == "dependencies-list":
+                return {
+                    "ok": True,
+                    "project_id": project_id,
+                    "dependencies": self.workspace.list_dependencies(project_id),
+                    "stale_impact": self.workspace.compute_stale_impact(project_id),
+                }
+            if operation == "dependencies-add":
+                allowed = {"upstream_kind", "upstream_id", "downstream_kind", "downstream_id", "relation", "note"}
+                unknown = set(values) - allowed
+                if unknown:
+                    raise WorkspaceError(f"Unsupported dependency field(s): {', '.join(sorted(unknown))}", "invalid_request")
+                required = ("upstream_kind", "upstream_id", "downstream_kind", "downstream_id")
+                if any(not isinstance(values.get(k), str) or not values[k].strip() for k in required):
+                    raise WorkspaceError(
+                        "upstream_kind, upstream_id, downstream_kind, and downstream_id are required strings",
+                        "invalid_request",
+                    )
+                dep = self.workspace.add_dependency(
+                    project_id,
+                    upstream_kind=values["upstream_kind"],
+                    upstream_id=values["upstream_id"],
+                    downstream_kind=values["downstream_kind"],
+                    downstream_id=values["downstream_id"],
+                    relation=values.get("relation", "derived_from"),
+                    note=values.get("note", ""),
+                )
+                return {
+                    "ok": True,
+                    "dependency": dep,
+                    "dependencies": self.workspace.list_dependencies(project_id),
+                    "stale_impact": self.workspace.compute_stale_impact(project_id),
+                }
+            if operation == "dependencies-remove":
+                dep_id = values.get("dependency_id")
+                if not isinstance(dep_id, str) or not dep_id.strip():
+                    raise WorkspaceError("dependency_id is required", "invalid_request")
+                res = self.workspace.remove_dependency(project_id, dep_id.strip())
+                return {
+                    **res,
+                    "dependencies": self.workspace.list_dependencies(project_id),
+                    "stale_impact": self.workspace.compute_stale_impact(project_id),
+                }
+            if operation == "stale-impact":
+                return {"ok": True, "project_id": project_id, **self.workspace.compute_stale_impact(project_id)}
+            if operation == "direction-review-check":
+                from research_hub.direction_review import DirectionReviewError, check_five_axis_review, validate_five_axis_review
+                from .core import safe_path
+                try:
+                    if "review" in values:
+                        valid_ids = {str(r["id"]) for r in self.workspace.records(project_id) if r.get("kind") == "source"}
+                        result = validate_five_axis_review(values["review"], valid_evidence_ids=valid_ids if values.get("bind_project_sources") else None)
+                    else:
+                        rel = values.get("path")
+                        if rel is not None and not isinstance(rel, str):
+                            raise WorkspaceError("path must be a relative string", "invalid_request")
+                        target = safe_path(self.workspace.root, rel, exists=True) if rel else safe_path(
+                            self.workspace.root, self.workspace.project_dir(project_id) / "direction_review.json", exists=True
+                        )
+                        result = check_five_axis_review(target)
+                except DirectionReviewError as exc:
+                    raise WorkspaceError(f"Direction review invalid: {exc.code}", "invalid_request") from exc
+                return {"ok": True, "project_id": project_id, "review": result}
+            if operation == "research-plan-check":
+                from research_hub.design_brief import check_structured_research_plan, validate_structured_research_plan
+                from .core import safe_path
+                if "plan" in values:
+                    plan_result = validate_structured_research_plan(values["plan"])
+                else:
+                    rel = values.get("path")
+                    if rel is not None and not isinstance(rel, str):
+                        raise WorkspaceError("path must be a relative string", "invalid_request")
+                    target = safe_path(self.workspace.root, rel) if rel else safe_path(
+                        self.workspace.root, self.workspace.project_dir(project_id) / "research_plan.json"
+                    )
+                    plan_result = check_structured_research_plan(target)
+                return {"ok": bool(plan_result.get("valid")), "project_id": project_id, "research_plan": plan_result}
             if operation == "submission-readiness":
                 from .readiness import assess_submission_readiness
                 return assess_submission_readiness(self.workspace, project_id, **values)
@@ -302,4 +384,10 @@ def manuscript_impact(workspace, project_id):
             TaskService(workspace).check_inputs(task)
         except (WorkspaceError, OSError) as exc:
             stale_tasks.append({"task_id": task["id"], "status": task["status"], "reason": str(exc), "acceptance_current": False})
-    return {"ok": True, "impacts": items, "stale_tasks": stale_tasks, "automatic_semantic_sync": False}
+    return {
+        "ok": True,
+        "impacts": items,
+        "stale_tasks": stale_tasks,
+        "stale_impact": workspace.compute_stale_impact(project_id),
+        "automatic_semantic_sync": False,
+    }
