@@ -440,3 +440,66 @@ def test_real_v200_adapter_end_to_end(tmp_path, monkeypatch):
     assert applied["output"] == "candidates/study.revised.docx"
     assert applied["report"]["status"] == "APPLIED"
     assert (ws.root / "candidates" / "study.revised.docx").is_file()
+
+
+def test_real_v200_apply_verified_pass_receipt_rejection(tmp_path, monkeypatch):
+    configured = os.environ.get("RESEARCH_HUB_TEST_WRITING_ADAPTER")
+    if not configured:
+        pytest.skip("Set RESEARCH_HUB_TEST_WRITING_ADAPTER to verified academic-writing-skills 2.0.0 checkout")
+    monkeypatch.setenv("RESEARCH_HUB_WRITING_ADAPTER", configured)
+    adapter = WritingAdapter(configured)
+    if adapter.manifest.get("skill_version", "").startswith("1."):
+        pytest.skip("Configured adapter is < 2.0.0")
+
+    ws = Workspace(tmp_path / "ws_receipt_reject")
+    ws.create_project(id="rej200", title="Receipt Reject V201")
+    ms_docx = ws.root / "study.docx"
+    _make_minimal_docx(ms_docx, "Group A reached 12.5% accuracy across 12 gauges.")
+    ws.register_artifact("rej200", path="study.docx", role="main_manuscript")
+
+    prep = adapter.scoped_pass(ws, "rej200", target="1. Results", mode="proofread")
+    assert prep["ok"] is True
+    pass_root = ws.root / prep["pass_dir"]
+    reply_file = ws.root / "reply.json"
+    reply_file.write_text(
+        json.dumps({
+            "revised_target_prose": "Across 12 gauges, Group A achieved 12.5% accuracy.",
+            "declared_omitted_to_display": [],
+            "cross_section_sync_alerts": [],
+            "unverified_context_locks": [],
+        }),
+        encoding="utf-8",
+    )
+    verified = adapter.scoped_pass(
+        ws, "rej200", target="1. Results", mode="proofread",
+        verify_reply="reply.json", pass_dir=prep["pass_dir"]
+    )
+    assert verified["ok"] is True
+
+    # Fail-closed against tampered reply.json / missing pass_receipt.json
+    source_before = file_hash(ms_docx)
+    tampered_reply = json.loads(reply_file.read_text(encoding="utf-8"))
+    tampered_reply["revised_target_prose"] = "Tampered unverified 99.9% claim."
+    reply_file.write_text(json.dumps(tampered_reply), encoding="utf-8")
+    with pytest.raises(WorkspaceError) as tamper_exc:
+        adapter.apply_verified_pass(
+            ws,
+            "rej200",
+            pass_dir=prep["pass_dir"],
+            output="candidates/tampered.revised.docx",
+        )
+    assert tamper_exc.value.code == "invalid_request"
+    assert file_hash(ms_docx) == source_before
+    assert not (ws.root / "candidates" / "tampered.revised.docx").exists()
+
+    (pass_root / "pass_receipt.json").unlink()
+    with pytest.raises(WorkspaceError) as missing_receipt_exc:
+        adapter.apply_verified_pass(
+            ws,
+            "rej200",
+            pass_dir=prep["pass_dir"],
+            output="candidates/missing_receipt.revised.docx",
+        )
+    assert missing_receipt_exc.value.code == "invalid_request"
+    assert file_hash(ms_docx) == source_before
+    assert not (ws.root / "candidates" / "missing_receipt.revised.docx").exists()

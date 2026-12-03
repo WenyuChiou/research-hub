@@ -228,5 +228,6 @@ describe("Writing 2.0.0 UI & API helpers", () => {
       dry_run: true,
       docx_mode: "track-changes",
     });
+    expect(screen.getByText(en.applyPassDryRunPassed)).toBeVisible();
   });
 });

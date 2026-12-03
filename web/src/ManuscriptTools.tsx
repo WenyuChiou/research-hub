@@ -1102,7 +1102,11 @@ export function ManuscriptTools({
               {applyPassResult && (
                 <WritingToolReportView
                   ok={applyPassResult.ok}
-                  passedText={t("applyPassPassed")}
+                  passedText={
+                    applyPassResult.dry_run
+                      ? t("applyPassDryRunPassed")
+                      : t("applyPassPassed")
+                  }
                   findingsText={t("applyPassFindings")}
                   ariaLabel={t("applyPassHeading")}
                   report={applyPassResult.report}
