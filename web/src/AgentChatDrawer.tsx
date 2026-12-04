@@ -54,6 +54,9 @@ export interface AgentChatSession {
   input: string;
   engine: string;
   error: string | null;
+  busy: boolean;
+  applying: boolean;
+  seq: number;
 }
 
 export function createEmptyAgentSession(): AgentChatSession {
@@ -63,16 +66,19 @@ export function createEmptyAgentSession(): AgentChatSession {
     input: "",
     engine: "auto",
     error: null,
+    busy: false,
+    applying: false,
+    seq: 0,
   };
 }
 
 const COPY = {
   "zh-TW": {
     title: "AI 研究助理",
-    subtitle: "就專案文獻、證據主張與同步流程直接提問或下達批次操作指令。",
-    emptyHeadline: "從哪裡開始研究？",
+    subtitle: "依文獻書目與整理詮釋資料（最多 60 筆、非全文與主張內容）整理標籤、篩選狀態與 Zotero / NotebookLM 同步。",
+    emptyHeadline: "需要協助整理哪些文獻？",
     engineLabel: "引擎",
-    placeholder: "詢問文獻證據，或下達整理標籤／Zotero／NotebookLM 指令…",
+    placeholder: "下達整理標籤、分類、篩選或 Zotero／NotebookLM 同步指令…",
     send: "傳送指令",
     sending: "處理中…",
     pendingPlanTitle: "待確認的變更提案",
@@ -84,14 +90,15 @@ const COPY = {
     close: "關閉 AI 助理",
     unavailableSuffix: "（未安裝）",
     sendHint: "Enter 傳送 · Shift+Enter 換行",
-    knowledgeBtn: "專案知識",
+    knowledgeBtn: "輸入範圍",
+    knowledgeNote: "模型實際輸入：最多 60 筆書目與整理詮釋資料（唯讀目錄；不會讀取 PDF 全文或主張內容）。",
     knowledgeSummary: (k: AgentKnowledgeSummary) =>
-      `${k.sources} 篇文獻 · ${k.fullText} 篇全文 · ${k.claims} 條主張`,
+      `工作區已存 ${k.sources} 篇文獻（模型見書目詮釋資料，最多 60 筆）`,
     knowledgeLabels: {
-      sources: "篇文獻",
-      fullText: "篇全文",
-      claims: "條主張",
-      artifacts: "份檔案",
+      sources: "工作區文獻",
+      fullText: "全文註記（未傳入）",
+      claims: "主張（未傳入）",
+      artifacts: "專案檔案（未傳入）",
     },
     swapLeft: "將 AI 助理移至左側",
     swapRight: "將 AI 助理移至右側",
@@ -104,10 +111,10 @@ const COPY = {
   },
   en: {
     title: "AI Assistant",
-    subtitle: "Ask across saved papers & claims, curate tags, or trigger Zotero / NotebookLM sync.",
+    subtitle: "Plan tag curations, screening updates, and Zotero / NotebookLM sync using bibliographic metadata (up to 60 sources; metadata-only).",
     emptyHeadline: "Where should we begin?",
     engineLabel: "Engine",
-    placeholder: "How can I help across your papers, claims, or sync tasks?",
+    placeholder: "Curate tags, categories, screening decisions, or preview Zotero / NotebookLM sync…",
     send: "Send",
     sending: "Planning…",
     pendingPlanTitle: "Proposed changes awaiting confirmation",
@@ -119,14 +126,15 @@ const COPY = {
     close: "Close AI Assistant",
     unavailableSuffix: " (not installed)",
     sendHint: "Enter to send · Shift+Enter for newline",
-    knowledgeBtn: "Chat knowledge",
+    knowledgeBtn: "Input scope",
+    knowledgeNote: "Model input: bibliographic & curation metadata for up to 60 sources (PDF full texts, claims, and local files are not sent).",
     knowledgeSummary: (k: AgentKnowledgeSummary) =>
-      `${k.sources} papers · ${k.fullText} full-text · ${k.claims} claims`,
+      `${k.sources} saved papers (assistant sees metadata only, max 60)`,
     knowledgeLabels: {
-      sources: "Papers",
-      fullText: "Full-text",
-      claims: "Claims",
-      artifacts: "Files",
+      sources: "Saved papers",
+      fullText: "Full-text (not sent)",
+      claims: "Claims (not sent)",
+      artifacts: "Files (not sent)",
     },
     swapLeft: "Move chat to left",
     swapRight: "Move chat to right",
@@ -174,9 +182,6 @@ export function AgentChatDrawer({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const wasOpenRef = useRef(false);
-  const msgSeqRef = useRef(0);
-  const nextMsgId = (prefix: string) => `${prefix}-${++msgSeqRef.current}`;
 
   const [engines, setEngines] = useState<AgentEngineInfo[]>([
     { id: "auto", label: "Auto (Fast + CLI)", available: true },
@@ -202,37 +207,36 @@ export function AgentChatDrawer({
     updateSession(projectId, updater);
   };
 
-  const [busy, setBusy] = useState(false);
-  const [applying, setApplying] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
-  const epochRef = useRef(0);
+  const busy = session.busy;
+  const applying = session.applying;
 
   useEffect(() => {
     if (!controlledSession) {
-      epochRef.current += 1;
       setLocalSession(createEmptyAgentSession());
     }
-    setBusy(false);
-    setApplying(false);
     setKnowledgeOpen(false);
   }, [projectId, Boolean(controlledSession)]);
 
   useLayoutEffect(() => {
-    if (open && !wasOpenRef.current) {
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      inputRef.current?.focus();
-    } else if (!open && wasOpenRef.current) {
+    if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    inputRef.current?.focus();
+    return () => {
       const target = previousFocusRef.current;
       previousFocusRef.current = null;
-      if (target && target.isConnected && !target.closest("[inert]")) {
-        target.focus();
+      if (target) {
+        queueMicrotask(() => {
+          if (target.isConnected && !target.closest("[inert]")) {
+            target.focus();
+          }
+        });
       }
-    }
-    wasOpenRef.current = open;
-  }, [open]);
+    };
+  }, [open, docked]);
 
   useEffect(() => {
     if (!open || !knowledgeOpen) return;
@@ -313,19 +317,18 @@ export function AgentChatDrawer({
     if (!trimmed || !projectId || busy || applying) return;
     const reqProject = projectId;
     const reqEngine = session.engine;
-    setBusy(true);
-    const userMsg: AgentMessage = {
-      id: nextMsgId("u"),
-      role: "user",
-      text: trimmed,
-    };
-    updateSession(reqProject, (prev) => ({
-      ...prev,
-      error: null,
-      pendingPlan: null,
-      input: "",
-      messages: [...prev.messages, userMsg],
-    }));
+    updateSession(reqProject, (prev) => {
+      const nextSeq = prev.seq + 1;
+      return {
+        ...prev,
+        busy: true,
+        error: null,
+        pendingPlan: null,
+        input: "",
+        seq: nextSeq,
+        messages: [...prev.messages, { id: `u-${nextSeq}`, role: "user", text: trimmed }],
+      };
+    });
 
     try {
       const res = await api<{
@@ -338,33 +341,37 @@ export function AgentChatDrawer({
         message: trimmed,
         engine: reqEngine,
       });
-      updateSession(reqProject, (prev) => ({
-        ...prev,
-        messages: [
-          ...prev.messages,
-          {
-            id: nextMsgId("a"),
-            role: "assistant",
-            text: res.reply,
-            engine: res.engine_used,
-          },
-        ],
-        pendingPlan:
-          Array.isArray(res.proposed_actions) && res.proposed_actions.length > 0
-            ? {
-                actions: res.proposed_actions,
-                planDigest: res.plan_digest,
-              }
-            : null,
-      }));
+      updateSession(reqProject, (prev) => {
+        const nextSeq = prev.seq + 1;
+        return {
+          ...prev,
+          busy: false,
+          seq: nextSeq,
+          messages: [
+            ...prev.messages,
+            {
+              id: `a-${nextSeq}`,
+              role: "assistant",
+              text: res.reply,
+              engine: res.engine_used,
+            },
+          ],
+          pendingPlan:
+            Array.isArray(res.proposed_actions) && res.proposed_actions.length > 0
+              ? {
+                  actions: res.proposed_actions,
+                  planDigest: res.plan_digest,
+                }
+              : null,
+        };
+      });
     } catch (err) {
       void recoverCsrfIfForbidden(err);
       updateSession(reqProject, (prev) => ({
         ...prev,
+        busy: false,
         error: err instanceof ApiError ? err.message : String(err),
       }));
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -372,8 +379,7 @@ export function AgentChatDrawer({
     const plan = session.pendingPlan;
     if (!plan || !projectId || applying) return;
     const reqProject = projectId;
-    setApplying(true);
-    updateSession(reqProject, (prev) => ({ ...prev, error: null }));
+    updateSession(reqProject, (prev) => ({ ...prev, applying: true, error: null }));
     try {
       const res = await api<{
         ok: true;
@@ -394,20 +400,24 @@ export function AgentChatDrawer({
         return sum;
       }, 0);
       const msg = failedTotal > 0 ? c.appliedPartial(failedTotal) : c.appliedDone(res.applied_count);
-      updateSession(reqProject, (prev) => ({
-        ...prev,
-        pendingPlan: null,
-        messages: [...prev.messages, { id: nextMsgId("sys"), role: "assistant", text: msg }],
-      }));
+      updateSession(reqProject, (prev) => {
+        const nextSeq = prev.seq + 1;
+        return {
+          ...prev,
+          applying: false,
+          seq: nextSeq,
+          pendingPlan: null,
+          messages: [...prev.messages, { id: `sys-${nextSeq}`, role: "assistant", text: msg }],
+        };
+      });
       await onApplied(msg);
     } catch (err) {
       void recoverCsrfIfForbidden(err);
       updateSession(reqProject, (prev) => ({
         ...prev,
+        applying: false,
         error: err instanceof ApiError ? err.message : String(err),
       }));
-    } finally {
-      setApplying(false);
     }
   }
 
@@ -467,6 +477,7 @@ export function AgentChatDrawer({
               aria-label={c.knowledgeBtn}
             >
               {projectTitle && <strong className="small">{projectTitle}</strong>}
+              <p className="small muted" style={{ margin: 0 }}>{c.knowledgeNote}</p>
               <div className="agent-knowledge-grid">
                 <div className="agent-knowledge-stat">
                   <strong>{resolvedKnowledge.sources}</strong>

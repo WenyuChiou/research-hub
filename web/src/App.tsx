@@ -181,15 +181,21 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentDockSide, setAgentDockSide] = useState<"left" | "right">("right");
-  const [agentSessions, setAgentSessions] = useState<Record<string, AgentChatSession>>({});
+  const [agentSessions, setAgentSessions] = useState<Record<string, AgentChatSession>>(() =>
+    Object.create(null) as Record<string, AgentChatSession>,
+  );
   const closeAgent = useCallback(() => setAgentOpen(false), []);
   const handleAgentSessionChange = useCallback(
     (targetProjectId: string, updater: (prev: AgentChatSession) => AgentChatSession) => {
       if (!targetProjectId) return;
-      setAgentSessions((prev) => ({
-        ...prev,
-        [targetProjectId]: updater(prev[targetProjectId] ?? createEmptyAgentSession()),
-      }));
+      setAgentSessions((prev) => {
+        const next = Object.assign(Object.create(null), prev) as Record<string, AgentChatSession>;
+        const current = Object.hasOwn(prev, targetProjectId)
+          ? prev[targetProjectId]
+          : createEmptyAgentSession();
+        next[targetProjectId] = updater(current);
+        return next;
+      });
     },
     [],
   );
@@ -976,7 +982,7 @@ export default function App() {
           dockSide={agentDockSide}
           onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
           knowledge={agentKnowledge}
-          session={agentSessions[projectId] ?? createEmptyAgentSession()}
+          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
           onSessionChange={handleAgentSessionChange}
           onClose={closeAgent}
           projectId={projectId}
@@ -1294,7 +1300,7 @@ export default function App() {
           dockSide={agentDockSide}
           onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
           knowledge={agentKnowledge}
-          session={agentSessions[projectId] ?? createEmptyAgentSession()}
+          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
           onSessionChange={handleAgentSessionChange}
           onClose={closeAgent}
           projectId={projectId}
@@ -1368,7 +1374,7 @@ export default function App() {
           dockSide={agentDockSide}
           onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
           knowledge={agentKnowledge}
-          session={agentSessions[projectId] ?? createEmptyAgentSession()}
+          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
           onSessionChange={handleAgentSessionChange}
           onClose={closeAgent}
           projectId={projectId}

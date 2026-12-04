@@ -359,7 +359,7 @@ describe("v1.8.0 P1 UI gates, lineage, and distilled library", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Where should we begin?")).toBeInTheDocument();
-    const knowledgeBtn = screen.getByRole("button", { name: /Chat knowledge/i });
+    const knowledgeBtn = screen.getByRole("button", { name: /Input scope/i });
     await userEvent.click(knowledgeBtn);
     expect(knowledgeBtn).toHaveAttribute("aria-expanded", "true");
     expect(knowledgeBtn).toHaveAttribute("aria-controls");
