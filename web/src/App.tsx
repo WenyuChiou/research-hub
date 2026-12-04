@@ -179,6 +179,7 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusedSourceId, setFocusedSourceId] = useState<string | null>(null);
   const [literatureSelectionNone, setLiteratureSelectionNone] = useState(false);
+  const quickScreenBusyRef = useRef(false);
   const [pinnedByProject, setPinnedByProject] = useState<Record<string, string[]>>(() =>
     Object.create(null) as Record<string, string[]>,
   );
@@ -733,22 +734,26 @@ export default function App() {
     };
   }, [connectionLost, browserOffline, reconnectAttempts]);
   const activeDetail = detail?.project.id === projectId ? detail : null;
-  const activeCuratedSources = useMemo<ResearchRecord[]>(
+  const allCuratedSources = useMemo<ResearchRecord[]>(
     () =>
       activeDetail
         ? applySourceCurations(
             activeDetail.records.filter((r) => r.kind === "source"),
             activeDetail.records.filter((r) => r.kind === "source_curation"),
-          ).filter((r) => r.data.archived !== true)
+          )
         : [],
     [activeDetail],
+  );
+  const activeCuratedSources = useMemo<ResearchRecord[]>(
+    () => allCuratedSources.filter((r) => r.data.archived !== true),
+    [allCuratedSources],
   );
   const inspectorDocked = inspectorOpen && Boolean(projectId) && !compact && isWideDesktop;
   const pinnedSourceIds =
     projectId && Object.hasOwn(pinnedByProject, projectId) ? pinnedByProject[projectId] : [];
   const effectiveFocusedSourceId = useMemo(() => {
-    if (focusedSourceId && activeCuratedSources.some((r) => r.id === focusedSourceId)) {
-      return focusedSourceId;
+    if (focusedSourceId !== null) {
+      return activeCuratedSources.some((r) => r.id === focusedSourceId) ? focusedSourceId : null;
     }
     if (page === "literature" && literatureSelectionNone) {
       return null;
@@ -806,7 +811,10 @@ export default function App() {
       opts?: { skipUndo?: boolean; projectId?: string },
     ) => {
       const targetProjectId = opts?.projectId ?? projectId;
-      if (!targetProjectId || !sourceId || targetProjectId !== projectId) return;
+      if (!targetProjectId || !sourceId || targetProjectId !== projectId || quickScreenBusyRef.current) {
+        return;
+      }
+      quickScreenBusyRef.current = true;
       const curDetail =
         detailRef.current?.project.id === targetProjectId ? detailRef.current : null;
       const prevRec = latestScreeningMap(curDetail?.records ?? []).get(sourceId);
@@ -850,6 +858,8 @@ export default function App() {
             ? failure.message
             : t("refreshError");
         setNotice({ message, error: true });
+      } finally {
+        quickScreenBusyRef.current = false;
       }
     },
     [projectId, activeCuratedSources, onSaved, t],
@@ -858,6 +868,7 @@ export default function App() {
     page,
     inspectorOpen,
     shortcutsOpen,
+    allCuratedSources,
     activeCuratedSources,
     effectiveFocusedSourceId,
     handleTogglePin,
@@ -867,6 +878,7 @@ export default function App() {
     page,
     inspectorOpen,
     shortcutsOpen,
+    allCuratedSources,
     activeCuratedSources,
     effectiveFocusedSourceId,
     handleTogglePin,
@@ -936,7 +948,7 @@ export default function App() {
       if (!source || source.kind !== "source") return;
       if (lower === "c") {
         event.preventDefault();
-        const keyMap = buildCiteKeyMap(ctx.activeCuratedSources);
+        const keyMap = buildCiteKeyMap(ctx.allCuratedSources);
         const key = keyMap.get(source.id) ?? makeCiteKey(source);
         const cite = formatPandocCite(source, 0, key);
         void navigator.clipboard?.writeText?.(cite)?.then(() => {

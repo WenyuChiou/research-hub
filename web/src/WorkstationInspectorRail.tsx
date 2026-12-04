@@ -106,12 +106,17 @@ export function WorkstationInspectorRail({
     pulse: null,
   });
 
-  const activeSources = useMemo<ResearchRecord[]>(() => {
+  const allCuratedSources = useMemo<ResearchRecord[]>(() => {
     if (!detail || detail.project.id !== projectId) return [];
     const raw = detail.records.filter((r) => r.kind === "source");
     const cur = detail.records.filter((r) => r.kind === "source_curation");
-    return applySourceCurations(raw, cur).filter((r) => r.data.archived !== true);
+    return applySourceCurations(raw, cur);
   }, [detail, projectId]);
+
+  const activeSources = useMemo<ResearchRecord[]>(
+    () => allCuratedSources.filter((r) => r.data.archived !== true),
+    [allCuratedSources],
+  );
 
   const screenings = useMemo(
     () => (detail?.records ?? []).filter((r) => r.kind === "screening"),
@@ -122,8 +127,8 @@ export function WorkstationInspectorRail({
     [detail],
   );
 
-  const citeKeyMap = useMemo(() => buildCiteKeyMap(activeSources), [activeSources]);
-  const shortKeyMap = useMemo(() => buildShortCiteKeyMap(activeSources), [activeSources]);
+  const citeKeyMap = useMemo(() => buildCiteKeyMap(allCuratedSources), [allCuratedSources]);
+  const shortKeyMap = useMemo(() => buildShortCiteKeyMap(allCuratedSources), [allCuratedSources]);
   const screeningMap = useMemo(() => latestScreeningMap(screenings), [screenings]);
   const sourceById = useMemo(
     () => new Map(activeSources.map((s) => [s.id, s])),
@@ -131,11 +136,9 @@ export function WorkstationInspectorRail({
   );
 
   const focusedSource = useMemo<ResearchRecord | null>(() => {
-    if (focusedSourceId && sourceById.has(focusedSourceId)) {
-      return sourceById.get(focusedSourceId) ?? null;
-    }
-    return activeSources[0] ?? null;
-  }, [focusedSourceId, sourceById, activeSources]);
+    if (focusedSourceId === null) return null;
+    return sourceById.get(focusedSourceId) ?? null;
+  }, [focusedSourceId, sourceById]);
 
   const pinnedRecords = useMemo(
     () =>
@@ -530,7 +533,10 @@ export function WorkstationInspectorRail({
                     <button
                       type="button"
                       className="button secondary small"
-                      onClick={() => onOpenInReader(focusedSource)}
+                      onClick={() => {
+                        if (!docked) onClose();
+                        onOpenInReader(focusedSource);
+                      }}
                     >
                       {t("inspectorOpenReader")} →
                     </button>
@@ -553,7 +559,10 @@ export function WorkstationInspectorRail({
                           <button
                             type="button"
                             className="inspector-link-btn"
-                            onClick={() => onNavigate("evidence", `record-${claim.id}`)}
+                            onClick={() => {
+                              if (!docked) onClose();
+                              onNavigate("evidence", `record-${claim.id}`);
+                            }}
                           >
                             <span className="inspector-link-text">
                               {asText(claim.data.text) || claim.id}
@@ -728,7 +737,10 @@ export function WorkstationInspectorRail({
                         <button
                           type="button"
                           className="inspector-link-btn"
-                          onClick={() => onNavigate("evidence", `record-${claim.id}`)}
+                          onClick={() => {
+                            if (!docked) onClose();
+                            onNavigate("evidence", `record-${claim.id}`);
+                          }}
                         >
                           <span className="inspector-link-text">
                             {asText(claim.data.text) || claim.id}
