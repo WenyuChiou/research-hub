@@ -70,7 +70,7 @@ Try your first 60-second walkthrough directly in the running demo:
 
 1. Choose `DEMO: floating-point reading and review outline` (`review-demo`) in **Projects**.
 2. Open **Literature** and click **What Every Computer Scientist Should Know About Floating-Point Arithmetic**.
-3. Verify the selected paper displays DOI `10.1145/103162.103163` alongside **Unverified**, **Coverage unknown**, and **No summary saved**—then try `#domain:*` / `#method:*` labels, **Master table**, **Matrix**, `Ctrl+K` (`⌘K`), or `Ctrl+J` (`✦ AI Assistant`). See [bring your own project](docs/workspace-guide.md#bring-your-own-project) when ready.
+3. Verify the selected paper displays DOI `10.1145/103162.103163` alongside **Unverified**, **Coverage unknown**, and **No summary saved**—then try `#domain:*` / `#method:*` labels, **Master table**, **Matrix**, `Ctrl+K` (`⌘K`), `]` (**Context Inspector**), or `?` (**Keyboard Shortcuts**). See [bring your own project](docs/workspace-guide.md#bring-your-own-project) when ready.
 
 ## Features & workstation tour
 
@@ -117,7 +117,7 @@ Try your first 60-second walkthrough directly in the running demo:
 | **Zotero** | Save `ZOTERO_LIBRARY_ID` + encrypted `ZOTERO_API_KEY` (overrides ambient env vars) | **Dry-run preview** → attach/create `[Research Hub] <Project>` collection |
 | **Obsidian (+ Bases)** | Pass `--obsidian-vault` or save Vault path in **Settings** (unified read-only validation + browsing) | Export `.md` notes + `.base` views under `.research/exports/` & open via `obsidian://` |
 | **NotebookLM** | Sign in via `notebooklm login --auto-detect` or import `state.json` | Build bounded source packs & click **`☁ Upload to NotebookLM`** (`upload_receipt.json`) |
-| **AI Assistant & MCP** | Press `Ctrl+J` (`⌘J`) or connect [MCP / REST](docs/ai-integrations.md) | Propose bounded curations, tags, syncs, or **APA / BibTeX / RIS / CSL** export |
+| **MCP & Export** | Connect [MCP / REST](docs/ai-integrations.md) or click **Export & Sync** | Propose bounded curations, tags, syncs, or **APA / BibTeX / RIS / CSL** export |
 
 - **Honest evidence boundaries:** Resolvable DOIs never prove claim support; unparsed PDFs and parallel translations never count as full-text reading.
 - **Reproducible Stage 4–6 provenance:** Isolate delegate edits (`context check-scope`), record immutable run receipts (`context record-run`), and verify `.paper/claims.yml` ↔ `.paper/figures.yml` reciprocity (`--strict`).

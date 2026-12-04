@@ -97,6 +97,8 @@ export interface PagesProps {
   onSaved: (message: string, recovered?: RecoveredWork) => Promise<void>;
   onOpenSetup?: () => void;
   navigate: (page: Page, focusId?: string) => void;
+  inspectorDockedOpen?: boolean;
+  onSelectedSourceChange?: (sourceId: string | null) => void;
 }
 const textValue = (value: unknown) => String(value ?? "");
 
@@ -117,6 +119,8 @@ export function ProjectPages({
   onSaved,
   onOpenSetup,
   navigate: parentNavigate,
+  inspectorDockedOpen,
+  onSelectedSourceChange,
 }: PagesProps) {
   const localEpoch = useRef(0);
   const navigationEpoch = providedEpoch ?? localEpoch;
@@ -782,6 +786,8 @@ export function ProjectPages({
           onNavigateReview={(taskId) => navigate("review", taskId ? `review-task-${taskId}` : undefined)}
           onOpenSetup={onOpenSetup}
           onOpenAddTools={openAddSourceTools}
+          inspectorDockedOpen={inspectorDockedOpen}
+          onSelectedSourceChange={onSelectedSourceChange}
           onPrepare={(record) => {
             setCatalogToolsOpen(true);
             setIntakeOpen(false);

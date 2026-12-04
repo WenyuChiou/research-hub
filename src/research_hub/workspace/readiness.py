@@ -498,6 +498,8 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
             dec = str(r["data"].get("decision") or "").strip()
             if isinstance(sid, str) and sid and dec in {"include", "exclude"}:
                 latest_screenings[sid] = dec
+            elif isinstance(sid, str) and sid and dec == "unscreened":
+                latest_screenings.pop(sid, None)
     excluded_source_ids = {sid for sid, dec in latest_screenings.items() if dec == "exclude"}
     active_sources = [
         r for r in records

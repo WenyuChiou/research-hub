@@ -1,11 +1,5 @@
-import {
-  AgentChatDrawer,
-  createEmptyAgentSession,
-  type AgentChatSession,
-  type AgentKnowledgeSummary,
-} from "./AgentChatDrawer";
 import { ResearchHubLogo } from "./BrandIcons";
-import { resolveReadingScope } from "./citations";
+import { buildCiteKeyMap, formatPandocCite, makeCiteKey } from "./citations";
 import { CommandPalette, useCommandPaletteShortcut } from "./CommandPalette";
 import { discoveryRoute } from "./Discovery";
 import { ComposerSessions } from "./composerSession";
@@ -13,6 +7,7 @@ import { IntegrationsSetup } from "./IntegrationsSetup";
 import { useCompactReadingLayout } from "./readingLayout";
 import { SyncHooksPanel } from "./SyncHooksBar";
 import { ThemeQuickButton } from "./ThemeToggle";
+import { KeyboardShortcutsModal, WorkstationInspectorRail } from "./WorkstationInspectorRail";
 import {
   applyThemeToDocument,
   persistAndApplyTheme,
@@ -23,9 +18,10 @@ import {
   type ThemeMode,
 } from "./theme";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError, refreshSessionTokens, segment } from "./api";
 import { ErrorMessage, MutationForm } from "./components";
-import { applySourceCurations } from "./LiteratureLibrary";
+import { applySourceCurations, latestScreeningMap } from "./LiteratureLibrary";
 import { ProjectPages, type RecoveredWork } from "./Pages";
 import { en, projectWarningLabel, translator, type MessageKey } from "./i18n";
 import type {
@@ -179,34 +175,35 @@ export default function App() {
     setResolvedTheme(resolved);
   }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [agentOpen, setAgentOpen] = useState(false);
-  const [agentDockSide, setAgentDockSide] = useState<"left" | "right">("right");
-  const [agentSessions, setAgentSessions] = useState<Record<string, AgentChatSession>>(() =>
-    Object.create(null) as Record<string, AgentChatSession>,
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusedSourceId, setFocusedSourceId] = useState<string | null>(null);
+  const [literatureSelectionNone, setLiteratureSelectionNone] = useState(false);
+  const quickScreenBusyRef = useRef(false);
+  const [pinnedByProject, setPinnedByProject] = useState<Record<string, string[]>>(() =>
+    Object.create(null) as Record<string, string[]>,
   );
-  const closeAgent = useCallback(() => setAgentOpen(false), []);
-  const handleAgentSessionChange = useCallback(
-    (targetProjectId: string, updater: (prev: AgentChatSession) => AgentChatSession) => {
-      if (!targetProjectId) return;
-      setAgentSessions((prev) => {
-        const next = Object.assign(Object.create(null), prev) as Record<string, AgentChatSession>;
-        const current = Object.hasOwn(prev, targetProjectId)
-          ? prev[targetProjectId]
-          : createEmptyAgentSession();
-        next[targetProjectId] = updater(current);
-        return next;
-      });
-    },
-    [],
-  );
+  const [undoExcludeToast, setUndoExcludeToast] = useState<{
+    projectId: string;
+    sourceId: string;
+    title: string;
+    prevDecision: "include" | "exclude" | "unscreened";
+    prevRationale: string;
+  } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+  }, []);
+  const closeInspector = useCallback(() => setInspectorOpen(false), []);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const [isWideDesktop, setIsWideDesktop] = useState<boolean>(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(min-width: 1380px)").matches
+      ? window.matchMedia("(min-width: 1320px)").matches
       : false,
   );
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mql = window.matchMedia("(min-width: 1380px)");
+    const mql = window.matchMedia("(min-width: 1320px)");
     const update = () => setIsWideDesktop(mql.matches);
     update();
     if (typeof mql.addEventListener === "function") {
@@ -216,16 +213,6 @@ export default function App() {
     return undefined;
   }, []);
   useCommandPaletteShortcut(() => setPaletteOpen((open) => !open));
-  useEffect(() => {
-    const onAgentShortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "j") {
-        event.preventDefault();
-        setAgentOpen((open) => (selectedRef.current ? !open : false));
-      }
-    };
-    window.addEventListener("keydown", onAgentShortcut);
-    return () => window.removeEventListener("keydown", onAgentShortcut);
-  }, []);
   const externalPaperNonceRef = useRef(0);
   const [externalPaperRequest, setExternalPaperRequest] = useState<{
     projectId: string;
@@ -747,28 +734,241 @@ export default function App() {
     };
   }, [connectionLost, browserOffline, reconnectAttempts]);
   const activeDetail = detail?.project.id === projectId ? detail : null;
-  const activeCuratedSources = useMemo<ResearchRecord[]>(
+  const allCuratedSources = useMemo<ResearchRecord[]>(
     () =>
       activeDetail
         ? applySourceCurations(
             activeDetail.records.filter((r) => r.kind === "source"),
             activeDetail.records.filter((r) => r.kind === "source_curation"),
-          ).filter((r) => r.data.archived !== true)
+          )
         : [],
     [activeDetail],
   );
-  const agentKnowledge = useMemo<AgentKnowledgeSummary>(
-    () => ({
-      sources: activeCuratedSources.filter((r) => r.kind === "source").length,
-      fullText: activeCuratedSources.filter(
-        (r) => r.kind === "source" && resolveReadingScope(r.data) === "full-text",
-      ).length,
-      claims: activeDetail?.records.filter((r) => r.kind === "claim").length ?? 0,
-      artifacts: activeDetail?.artifacts.length ?? 0,
-    }),
-    [activeCuratedSources, activeDetail],
+  const activeCuratedSources = useMemo<ResearchRecord[]>(
+    () => allCuratedSources.filter((r) => r.data.archived !== true),
+    [allCuratedSources],
   );
-  const agentDocked = agentOpen && Boolean(projectId) && !compact && isWideDesktop;
+  const inspectorDocked = inspectorOpen && Boolean(projectId) && !compact && isWideDesktop;
+  const pinnedSourceIds =
+    projectId && Object.hasOwn(pinnedByProject, projectId) ? pinnedByProject[projectId] : [];
+  const effectiveFocusedSourceId = useMemo(() => {
+    if (focusedSourceId !== null) {
+      return activeCuratedSources.some((r) => r.id === focusedSourceId) ? focusedSourceId : null;
+    }
+    if (page === "literature" && literatureSelectionNone) {
+      return null;
+    }
+    return activeCuratedSources[0]?.id ?? null;
+  }, [page, literatureSelectionNone, focusedSourceId, activeCuratedSources]);
+  const handleSelectedSourceChange = useCallback((sourceId: string | null) => {
+    setFocusedSourceId(sourceId);
+    setLiteratureSelectionNone(sourceId === null);
+  }, []);
+  const handleSelectInspectorSource = useCallback((sourceId: string) => {
+    setFocusedSourceId(sourceId);
+    setLiteratureSelectionNone(false);
+    window.dispatchEvent(new CustomEvent("research-hub:step-literature", { detail: { sourceId } }));
+  }, []);
+  const prevProjectIdRef = useRef(projectId);
+  useEffect(() => {
+    if (prevProjectIdRef.current === projectId) return;
+    prevProjectIdRef.current = projectId;
+    setFocusedSourceId(null);
+    setLiteratureSelectionNone(false);
+    setUndoExcludeToast(null);
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+  }, [projectId]);
+  const handleTogglePin = useCallback(
+    (sourceId: string) => {
+      if (!projectId || !sourceId) return;
+      setPinnedByProject((prev) => {
+        const next = Object.assign(Object.create(null), prev) as Record<string, string[]>;
+        const cur = Object.hasOwn(prev, projectId) ? prev[projectId] : [];
+        next[projectId] = cur.includes(sourceId)
+          ? cur.filter((id) => id !== sourceId)
+          : [...cur, sourceId];
+        return next;
+      });
+    },
+    [projectId],
+  );
+  const handleClearPins = useCallback(() => {
+    if (!projectId) return;
+    setPinnedByProject((prev) => {
+      const next = Object.assign(Object.create(null), prev) as Record<string, string[]>;
+      next[projectId] = [];
+      return next;
+    });
+  }, [projectId]);
+  const handleQuickScreen = useCallback(
+    async (
+      sourceId: string,
+      decision: "include" | "exclude" | "unscreened",
+      rationale: string,
+      opts?: { skipUndo?: boolean; projectId?: string },
+    ) => {
+      const targetProjectId = opts?.projectId ?? projectId;
+      if (!targetProjectId || !sourceId || targetProjectId !== projectId || quickScreenBusyRef.current) {
+        return;
+      }
+      quickScreenBusyRef.current = true;
+      const curDetail =
+        detailRef.current?.project.id === targetProjectId ? detailRef.current : null;
+      const prevRec = latestScreeningMap(curDetail?.records ?? []).get(sourceId);
+      const prevDecision: "include" | "exclude" | "unscreened" =
+        prevRec?.data.decision === "include" || prevRec?.data.decision === "exclude"
+          ? prevRec.data.decision
+          : "unscreened";
+      const prevRationale =
+        typeof prevRec?.data.rationale === "string" && prevRec.data.rationale.trim()
+          ? prevRec.data.rationale
+          : "Undo quick exclude";
+      const targetTitle = String(
+        activeCuratedSources.find((r) => r.id === sourceId)?.data.title ?? sourceId,
+      );
+      try {
+        await api(`/projects/${segment(targetProjectId)}/records`, {
+          kind: "screening",
+          data: { source_id: sourceId, decision, rationale },
+        });
+        const msg =
+          decision === "include"
+            ? t("triageIncludedToast")
+            : decision === "exclude"
+              ? t("triageExcludedToast")
+              : t("triageResetToast");
+        await onSaved(msg);
+        if (decision === "exclude" && !opts?.skipUndo && selectedRef.current === targetProjectId) {
+          if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+          setUndoExcludeToast({
+            projectId: targetProjectId,
+            sourceId,
+            title: targetTitle,
+            prevDecision,
+            prevRationale,
+          });
+          undoTimerRef.current = window.setTimeout(() => setUndoExcludeToast(null), 5000);
+        }
+      } catch (failure) {
+        const message =
+          failure instanceof Error && failure.message
+            ? failure.message
+            : t("refreshError");
+        setNotice({ message, error: true });
+      } finally {
+        quickScreenBusyRef.current = false;
+      }
+    },
+    [projectId, activeCuratedSources, onSaved, t],
+  );
+  const keyboardTriageRef = useRef({
+    page,
+    inspectorOpen,
+    shortcutsOpen,
+    allCuratedSources,
+    activeCuratedSources,
+    effectiveFocusedSourceId,
+    handleTogglePin,
+    handleQuickScreen,
+  });
+  keyboardTriageRef.current = {
+    page,
+    inspectorOpen,
+    shortcutsOpen,
+    allCuratedSources,
+    activeCuratedSources,
+    effectiveFocusedSourceId,
+    handleTogglePin,
+    handleQuickScreen,
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) {
+        return;
+      }
+      const ctx = keyboardTriageRef.current;
+      const activeDialogs = document.querySelectorAll('[role="dialog"]');
+      if (event.key === "?") {
+        if (activeDialogs.length === 0 || ctx.shortcutsOpen) {
+          event.preventDefault();
+          setShortcutsOpen((v) => !v);
+        }
+        return;
+      }
+      if (event.key === "]" && !event.shiftKey) {
+        const onlyInspectorSheet =
+          activeDialogs.length === 1 &&
+          activeDialogs[0].classList.contains("inspector-rail");
+        if (selectedRef.current && (activeDialogs.length === 0 || onlyInspectorSheet)) {
+          event.preventDefault();
+          setInspectorOpen((v) => !v);
+        }
+        return;
+      }
+      if (activeDialogs.length > 0) return;
+      if (!(ctx.page === "literature" || ctx.inspectorOpen) || event.shiftKey || !selectedRef.current) {
+        return;
+      }
+      const lower = event.key.toLowerCase();
+      if (lower === "j" || lower === "k") {
+        event.preventDefault();
+        const delta = lower === "j" ? 1 : -1;
+        if (ctx.page === "literature") {
+          window.dispatchEvent(new CustomEvent("research-hub:step-literature", { detail: { delta } }));
+        } else if (ctx.activeCuratedSources.length > 0) {
+          const curIdx = ctx.activeCuratedSources.findIndex(
+            (r) => r.id === ctx.effectiveFocusedSourceId,
+          );
+          const nextIdx =
+            curIdx < 0
+              ? delta > 0
+                ? 0
+                : ctx.activeCuratedSources.length - 1
+              : Math.max(0, Math.min(ctx.activeCuratedSources.length - 1, curIdx + delta));
+          const next = ctx.activeCuratedSources[nextIdx];
+          if (next) setFocusedSourceId(next.id);
+        }
+        return;
+      }
+      const activeId = ctx.effectiveFocusedSourceId;
+      if (!activeId) return;
+      if (lower === "p") {
+        event.preventDefault();
+        ctx.handleTogglePin(activeId);
+        return;
+      }
+      const source = ctx.activeCuratedSources.find((r) => r.id === activeId);
+      if (!source || source.kind !== "source") return;
+      if (lower === "c") {
+        event.preventDefault();
+        const keyMap = buildCiteKeyMap(ctx.allCuratedSources);
+        const key = keyMap.get(source.id) ?? makeCiteKey(source);
+        const cite = formatPandocCite(source, 0, key);
+        void navigator.clipboard?.writeText?.(cite)?.then(() => {
+          setNotice({ message: cite });
+        }).catch(() => {});
+        return;
+      }
+      if (lower === "i") {
+        event.preventDefault();
+        void ctx.handleQuickScreen(activeId, "include", "Included via keyboard triage");
+        return;
+      }
+      if (lower === "x") {
+        event.preventDefault();
+        void ctx.handleQuickScreen(activeId, "exclude", "Excluded via keyboard triage");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const pageCount = (item: Page): number => {
     if (!activeDetail) return 0;
     if (item === "literature") {
@@ -822,7 +1022,7 @@ export default function App() {
   )?.title;
   const showCreate = newProject || workspace?.projects.length === 0;
   return (
-    <div className={`app-shell${page === "literature" ? " reading-desk-shell" : ""}${navigationOpen ? " navigation-open" : ""}${agentDocked ? " has-docked-agent" : ""}${agentDocked && agentDockSide === "left" ? " agent-dock-left" : ""}`}
+    <div className={`app-shell${page === "literature" ? " reading-desk-shell" : ""}${navigationOpen ? " navigation-open" : ""}${inspectorDocked ? " has-inspector-rail" : ""}`}
       onFocusCapture={event => { lastReadingFocus.current = event.target as Element; }}>
       <a className="skip-link" href="#main-content" onClick={focusMain}>
         {t("skip")}
@@ -975,22 +1175,6 @@ export default function App() {
           </div>
         </div>
       </aside>
-      {agentDocked && agentDockSide === "left" && (
-        <AgentChatDrawer
-          open
-          docked
-          dockSide={agentDockSide}
-          onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
-          knowledge={agentKnowledge}
-          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
-          onSessionChange={handleAgentSessionChange}
-          onClose={closeAgent}
-          projectId={projectId}
-          projectTitle={activeDetail?.project.title}
-          locale={locale}
-          onApplied={(msg) => onSaved(msg)}
-        />
-      )}
       <main
         ref={mainRef}
         id="main-content"
@@ -1007,16 +1191,25 @@ export default function App() {
             {activeDetail && (
               <button
                 type="button"
-                className="button secondary small agent-btn-launch"
-                aria-pressed={agentOpen}
-                onClick={() => setAgentOpen((openState) => !openState)}
-                aria-label={t("agentOpenBtn")}
+                className="button secondary small inspector-btn-launch"
+                aria-pressed={inspectorOpen}
+                onClick={() => setInspectorOpen((openState) => !openState)}
+                aria-label={t("inspectorOpenBtn")}
               >
-                <span aria-hidden="true">✦</span>
-                <span>{t("agentOpenBtn")}</span>
-                <span className="agent-kbd" aria-hidden="true">⌘J</span>
+                <span>{t("inspectorOpenBtn")}</span>
+                <span className="inspector-kbd" aria-hidden="true">]</span>
               </button>
             )}
+            <button
+              type="button"
+              className="button text-button icon-btn"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label={t("shortcutsOpen")}
+              data-tooltip={t("shortcutsOpen")}
+              data-tooltip-pos="bottom-end"
+            >
+              <span aria-hidden="true" style={{ fontWeight: 600, fontSize: "0.8125rem" }}>?</span>
+            </button>
             <button
               type="button"
               className={`button text-button icon-btn${refreshSpinning ? " is-spinning" : ""}`}
@@ -1281,6 +1474,8 @@ export default function App() {
                       onSaved={onSaved}
                       onOpenSetup={() => setSetupOpenRequest((value) => value + 1)}
                       navigate={navigate}
+                      inspectorDockedOpen={inspectorDocked}
+                      onSelectedSourceChange={handleSelectedSourceChange}
                     />
                   </>
                 ) : projectId ? (
@@ -1293,20 +1488,36 @@ export default function App() {
           )}
         </div>
       </main>
-      {agentDocked && agentDockSide === "right" && (
-        <AgentChatDrawer
+      {inspectorDocked && (
+        <WorkstationInspectorRail
           open
           docked
-          dockSide={agentDockSide}
-          onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
-          knowledge={agentKnowledge}
-          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
-          onSessionChange={handleAgentSessionChange}
-          onClose={closeAgent}
           projectId={projectId}
-          projectTitle={activeDetail?.project.title}
+          detail={activeDetail}
+          focusedSourceId={effectiveFocusedSourceId}
+          onSelectSource={handleSelectInspectorSource}
+          pinnedSourceIds={pinnedSourceIds}
+          onTogglePin={handleTogglePin}
+          onClearPins={handleClearPins}
+          onQuickScreen={(sourceId, decision, rationale) =>
+            handleQuickScreen(sourceId, decision, rationale)
+          }
+          onOpenInReader={(record) => {
+            if (!projectId) return;
+            const nonce = ++externalPaperNonceRef.current;
+            setExternalPaperRequest({
+              projectId,
+              sourceId: record.id,
+              archived: record.data.archived === true,
+              nonce,
+            });
+            navigate("literature");
+          }}
+          onNavigate={navigate}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onClose={closeInspector}
           locale={locale}
-          onApplied={(msg) => onSaved(msg)}
+          t={t}
         />
       )}
       <CommandPalette
@@ -1357,10 +1568,14 @@ export default function App() {
           window.dispatchEvent(new CustomEvent("research-hub:dismiss-overlays"));
           setSetupOpenRequest((value) => value + 1);
         }}
-        onOpenAgent={() => {
+        onToggleInspector={() => {
           if (!projectId) return;
           window.dispatchEvent(new CustomEvent("research-hub:dismiss-overlays"));
-          setAgentOpen(true);
+          setInspectorOpen((v) => !v);
+        }}
+        onOpenShortcuts={() => {
+          window.dispatchEvent(new CustomEvent("research-hub:dismiss-overlays"));
+          setShortcutsOpen(true);
         }}
         onToggleTheme={() =>
           handleThemeModeChange(resolvedTheme === "dark" ? "light" : "dark")
@@ -1368,21 +1583,66 @@ export default function App() {
         resolvedTheme={resolvedTheme}
         locale={locale}
       />
-      {!agentDocked && (
-        <AgentChatDrawer
-          open={agentOpen && Boolean(projectId)}
-          dockSide={agentDockSide}
-          onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
-          knowledge={agentKnowledge}
-          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
-          onSessionChange={handleAgentSessionChange}
-          onClose={closeAgent}
+      {!inspectorDocked && (
+        <WorkstationInspectorRail
+          open={inspectorOpen && Boolean(projectId)}
           projectId={projectId}
-          projectTitle={activeDetail?.project.title}
+          detail={activeDetail}
+          focusedSourceId={effectiveFocusedSourceId}
+          onSelectSource={handleSelectInspectorSource}
+          pinnedSourceIds={pinnedSourceIds}
+          onTogglePin={handleTogglePin}
+          onClearPins={handleClearPins}
+          onQuickScreen={(sourceId, decision, rationale) =>
+            handleQuickScreen(sourceId, decision, rationale)
+          }
+          onOpenInReader={(record) => {
+            if (!projectId) return;
+            const nonce = ++externalPaperNonceRef.current;
+            setExternalPaperRequest({
+              projectId,
+              sourceId: record.id,
+              archived: record.data.archived === true,
+              nonce,
+            });
+            navigate("literature");
+          }}
+          onNavigate={navigate}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onClose={closeInspector}
           locale={locale}
-          onApplied={(msg) => onSaved(msg)}
+          t={t}
         />
       )}
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={closeShortcuts}
+        t={t}
+      />
+      {undoExcludeToast &&
+        undoExcludeToast.projectId === projectId &&
+        createPortal(
+          <div className="triage-undo-toast" role="status" aria-live="polite">
+            <span>{t("triageExcludedToast")}: {undoExcludeToast.title}</span>
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => {
+                const snap = undoExcludeToast;
+                if (snap.projectId !== projectId) return;
+                if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+                setUndoExcludeToast(null);
+                void handleQuickScreen(snap.sourceId, snap.prevDecision, snap.prevRationale, {
+                  skipUndo: true,
+                  projectId: snap.projectId,
+                });
+              }}
+            >
+              {t("triageUndo")}
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

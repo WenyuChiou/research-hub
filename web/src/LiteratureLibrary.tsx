@@ -700,7 +700,7 @@ function QuickAddSourceDrawer({
   );
 }
 
-export function LiteratureLibrary({ sources: rawSources, screenings, curations, claims, locale, t, projectId, projectTitle, onScreen, onCurate, onAddSource, onCreateHandoffTask, onNavigateReview, onOpenSetup, onPrepare, onOpenAddTools, matches, snapshotVaultLabel, observationText, observationRead, pageSuspended, categoryHost, onWorkingSummarySaved, workspace, liveIntegrations, requestedView, curationState: externalCurationState, onCurationStateChange }: {
+export function LiteratureLibrary({ sources: rawSources, screenings, curations, claims, locale, t, projectId, projectTitle, onScreen, onCurate, onAddSource, onCreateHandoffTask, onNavigateReview, onOpenSetup, onPrepare, onOpenAddTools, matches, snapshotVaultLabel, observationText, observationRead, pageSuspended, categoryHost, onWorkingSummarySaved, workspace, liveIntegrations, requestedView, curationState: externalCurationState, onCurationStateChange, inspectorDockedOpen, onSelectedSourceChange }: {
   sources: ResearchRecord[];
   screenings: ResearchRecord[];
   curations?: ResearchRecord[];
@@ -729,6 +729,8 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   requestedView?: { mode: ViewMode; category?: string; year?: string; scope?: ScopeTone; sourceId?: string; archived?: boolean; nonce: number };
   curationState?: CurationStateMap;
   onCurationStateChange?: Dispatch<SetStateAction<CurationStateMap>>;
+  inspectorDockedOpen?: boolean;
+  onSelectedSourceChange?: (sourceId: string | null) => void;
 }) {
   const rawSourceById = useMemo(
     () => new Map(rawSources.map((record) => [record.id, record])),
@@ -925,6 +927,11 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   );
   const exactSelected = visible.find((record) => record.id === selectedId);
   const selected = compact && readerOpen ? exactSelected : exactSelected ?? visible[0];
+  useEffect(() => {
+    if (!pageSuspended) {
+      onSelectedSourceChange?.(selected?.id ?? null);
+    }
+  }, [pageSuspended, selected?.id, onSelectedSourceChange]);
   const openSummaryRecords = openSummaryIds
     .map((id) => allCuratedSources.find((record) => record.id === id))
     .filter((record): record is ResearchRecord => Boolean(record && record.kind !== "library-note"));
@@ -1046,6 +1053,64 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
     }
     return text(a.data.title).localeCompare(text(b.data.title));
   });
+  const stepContextRef = useRef({
+    pageSuspended,
+    viewMode,
+    visible,
+    sortedVisible,
+    selectedId: selected?.id ?? null,
+  });
+  stepContextRef.current = {
+    pageSuspended,
+    viewMode,
+    visible,
+    sortedVisible,
+    selectedId: selected?.id ?? null,
+  };
+  useEffect(() => {
+    const onStepLiterature = (event: Event) => {
+      const detail = (event as CustomEvent<{ delta?: number; sourceId?: string }>).detail;
+      const ctx = stepContextRef.current;
+      if (ctx.pageSuspended) return;
+      if (detail?.sourceId) {
+        if (!ctx.visible.some((record) => record.id === detail.sourceId)) return;
+        setSelectionMissing(false);
+        setSelectedId(detail.sourceId);
+        const safeId = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(detail.sourceId)
+          : detail.sourceId;
+        const rowEl = document.querySelector(`[data-source-id="${safeId}"]`);
+        if (rowEl && typeof rowEl.scrollIntoView === "function") {
+          rowEl.scrollIntoView({ block: "nearest" });
+        }
+        return;
+      }
+      const delta = detail?.delta ?? 0;
+      if (!delta) return;
+      const listItems = ctx.viewMode === "split" ? ctx.visible : ctx.sortedVisible;
+      if (listItems.length === 0) return;
+      const curIdx = listItems.findIndex((record) => record.id === ctx.selectedId);
+      const nextIdx =
+        curIdx < 0
+          ? delta > 0
+            ? 0
+            : listItems.length - 1
+          : Math.max(0, Math.min(listItems.length - 1, curIdx + delta));
+      const next = listItems[nextIdx];
+      if (!next) return;
+      setSelectionMissing(false);
+      setSelectedId(next.id);
+      const safeId = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(next.id)
+        : next.id;
+      const rowEl = document.querySelector(`[data-source-id="${safeId}"]`);
+      if (rowEl && typeof rowEl.scrollIntoView === "function") {
+        rowEl.scrollIntoView({ block: "nearest" });
+      }
+    };
+    window.addEventListener("research-hub:step-literature", onStepLiterature);
+    return () => window.removeEventListener("research-hub:step-literature", onStepLiterature);
+  }, []);
 
   function screeningLabelText(record: ResearchRecord): string {
     if (record.kind !== "source") return t("catalogReadOnlyItem");
@@ -1644,7 +1709,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                     const decision = screenedDecision(record);
                     const safeUrl = record.data.locator_kind !== "local-copy" ? safeSourceUrl(record.data.locator) : null;
                     return (
-                      <tr key={record.id} className={selected?.id === record.id ? "is-selected" : undefined}>
+                      <tr key={record.id} data-source-id={record.id} className={selected?.id === record.id ? "is-selected" : undefined}>
                         <td>
                           <span
                             className={`cite-key-chip${readingScopeTone(record) === "full" ? " is-fulltext" : ""}`}
@@ -1663,7 +1728,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                               setSelectedId(record.id);
                               setReaderOpen(true);
                               focusRequested.current = true;
-                              setViewMode("split");
+                              if (!inspectorDockedOpen) setViewMode("split");
                             }}
                           >
                             {text(record.data.title)}
@@ -1786,7 +1851,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
             setSelectedId(record.id);
             setReaderOpen(true);
             focusRequested.current = true;
-            setViewMode("split");
+            if (!inspectorDockedOpen) setViewMode("split");
           }}
         />
       )}
@@ -1846,7 +1911,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                                 setSelectedId(record.id);
                                 setReaderOpen(true);
                                 focusRequested.current = true;
-                                setViewMode("split");
+                                if (!inspectorDockedOpen) setViewMode("split");
                               }}
                             >
                               <span className={`cite-key-chip${scopeTone === "full" ? " is-fulltext" : ""}`} dir="ltr">
@@ -1881,7 +1946,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                 const venue = text(record.data.venue) || text(record.data.journal);
                 const decision = screenedDecision(record);
                 return (
-                <tr key={record.id} className={selected?.id === record.id ? "is-selected" : undefined}>
+                <tr key={record.id} data-source-id={record.id} className={selected?.id === record.id ? "is-selected" : undefined}>
                   <td><button ref={selected?.id === record.id ? selectedButton : undefined} className="catalog-title" aria-controls={detailId} aria-describedby={registeredDrafts.has(record.id) ? `${detailId}-draft-${index}` : undefined} aria-pressed={selected?.id === record.id} onClick={() => {
                     returnPosition.current = {page: window.scrollY, list: list.current?.scrollTop ?? 0};
                     setSelectionMissing(false); setReaderOpen(true); openDraftRequested.current = true;

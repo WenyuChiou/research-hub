@@ -199,8 +199,8 @@ describe("Integrated Workstation: Theme, Settings SyncSlot, Visual Overview, Mat
     expect(within(readerDesk).getByRole("heading", { name: "Generative Agents: Interactive Simulacra" })).toHaveFocus();
 
     // 5. Open AgentHandoffModal -> switch to Connected Sync (同步至軟體) tab
-    await user.click(screen.getByRole("button", { name: "AI 助理與匯出" }));
-    const handoffDialog = screen.getByRole("dialog", { name: "AI 助理交接與檔案匯出" });
+    await user.click(screen.getByRole("button", { name: "匯出與同步" }));
+    const handoffDialog = screen.getByRole("dialog", { name: "匯出、軟體同步與交接" });
     await user.click(within(handoffDialog).getByRole("tab", { name: "同步至軟體" }));
     expect(within(handoffDialog).getByRole("button", { name: "產生 NLM 匯入包" })).toBeEnabled();
     expect(within(handoffDialog).getByRole("button", { name: "預覽同步 (Dry-run)" })).toBeEnabled();
