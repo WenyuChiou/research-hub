@@ -353,9 +353,9 @@ pre {
 }
 h1 {
   font-family: var(--display-font);
-  font-size: clamp(1.25rem, 1.75vw, 1.5rem);
-  font-weight: 600;
-  line-height: 1.25;
+  font-size: var(--text-page-title);
+  font-weight: 700;
+  line-height: 1.18;
   letter-spacing: -0.025em;
   margin: 2px 0;
 }
@@ -364,7 +364,7 @@ h1:focus {
 }
 .page-heading p {
   color: var(--muted);
-  font-size: var(--text-meta);
+  font-size: var(--text-control);
   margin: 0;
   max-width: 68ch;
 }
@@ -404,7 +404,7 @@ h1:focus {
   text-decoration: none;
 }
 .panel-heading h2 {
-  font-size: var(--text-section);
+  font-size: 1.125rem;
 }
 .count {
   border: 1px solid var(--line);

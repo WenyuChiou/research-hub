@@ -80,11 +80,11 @@ function contrast(foreground: string, background: string) {
 }
 
 describe("workspace readability source contract", () => {
-  it("uses a modular desktop reference-manager rem scale (15px body, 13px controls, 12px meta)", () => {
+  it("uses a modular desktop reference-manager rem scale (16px body, 14px controls, 13px meta)", () => {
     for (const [size, selectors] of [
-      [15, ["body", ".preserve-lines", ".question-block p", ".native-prose"]],
+      [16, ["body", ".preserve-lines", ".question-block p", ".native-prose"]],
       [
-        13,
+        14,
         [
           ".button",
           "input",
@@ -96,7 +96,7 @@ describe("workspace readability source contract", () => {
           ".tool-intro",
         ],
       ],
-      [12, [".field label", ".field small", ".form-note", ".protection", ".native-reason"]],
+      [13, [".field label", ".field small", ".form-note", ".protection", ".native-reason"]],
     ] as const) {
       for (const selector of selectors) {
         const sizes = values(selector, "font-size");
@@ -111,10 +111,11 @@ describe("workspace readability source contract", () => {
     expect(Number(resolve("var(--leading-body)"))).toBeGreaterThanOrEqual(1.6);
     expect(Number(resolve("var(--leading-help)"))).toBeGreaterThanOrEqual(1.5);
   });
-  it("has no sub-11px font-size overrides and uses scalable rem typography", () => {
+  it("has no sub-12px font-size overrides and uses scalable rem typography", () => {
     for (const rule of rules) {
       const value = rule.style.getPropertyValue("font-size").trim();
-      if (!value || value === "inherit" || value.startsWith("clamp(")) continue;
+      const resolved = value ? resolve(value) : "";
+      if (!value || value === "inherit" || resolved.startsWith("clamp(")) continue;
       if (
         rule.selectors.every((selector) =>
           [".brand-symbol", ".file-icon"].includes(selector),
@@ -122,7 +123,7 @@ describe("workspace readability source contract", () => {
       )
         continue;
       expect(pixels(value), rule.selectors.join(", ")).toBeGreaterThanOrEqual(
-        11,
+        12,
       );
       expect(pixels(value, 32)).toBe(pixels(value) * 2);
     }
@@ -131,14 +132,14 @@ describe("workspace readability source contract", () => {
       expect(
         desktopSizes.map((value) => pixels(value)),
         selector,
-      ).toEqual(desktopSizes.map(() => 11));
+      ).toEqual(desktopSizes.map(() => 12));
     }
     for (const selector of [".record-id", "code", "pre", ".delivery-receipt .metadata"]) {
       const desktopSizes = values(selector, "font-size", "");
       expect(
         desktopSizes.map((value) => pixels(value)),
         selector,
-      ).toEqual(desktopSizes.map(() => 12));
+      ).toEqual(desktopSizes.map(() => 13));
     }
   });
   it("uses compact desktop sidebar controls and two flexible mobile navigation columns", () => {
@@ -148,13 +149,13 @@ describe("workspace readability source contract", () => {
     for (const selector of [".sidebar nav a", ".project-control select"]) {
       const sizes = values(selector, "font-size");
       expect(sizes.map((value) => pixels(value)), selector).toEqual(
-        sizes.map(() => 13),
+        sizes.map(() => 14),
       );
     }
     for (const selector of [".new-project", ".language-switch button"]) {
       const desktopSizes = values(selector, "font-size", "");
       expect(desktopSizes.map((value) => pixels(value)), selector).toEqual(
-        desktopSizes.map(() => 12),
+        desktopSizes.map(() => 13),
       );
     }
   });

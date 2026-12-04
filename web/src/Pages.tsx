@@ -3,9 +3,9 @@ import { buildShortCiteKeyMap, formatShortCiteKey } from "./citations";
 import { applySourceCurations, buildLiteratureSummaryStats, categoryName, readingScopeTone, type ScopeTone } from "./LiteratureLibrary";
 import {
   EvidenceBlindSpotRadar,
-  LiteratureVisualCharts,
   ResearchStageStepper,
 } from "./VisualInsights";
+import { SmartVisualStudio } from "./SmartSynthesisCharts";
 import { DiscoveryPanel } from "./Discovery";
 import { ComposerSessions } from "./composerSession";
 import { artifactReference } from "./sourceStorage";
@@ -601,14 +601,20 @@ export function ProjectPages({
           </div>
         </section>
         {page === "overview" && curatedActiveSources.length > 0 && (
-          <LiteratureVisualCharts
+          <SmartVisualStudio
             sources={curatedActiveSources}
+            allSources={allCuratedSources}
             screenings={records("screening")}
+            claims={records("claim")}
+            outlines={records("outline")}
             locale={locale}
             selectedYear={literatureViewRequest.year}
             onSelectYear={openLiteratureByYear}
             onSelectScope={openLiteratureByScope}
+            onSelectCategory={(cat) => openLiteratureTable(cat)}
             onNavigateLiterature={() => navigate("literature")}
+            onNavigate={navigate}
+            onSelectPaper={openLiteratureSource}
           />
         )}
         {page === "overview" &&

@@ -120,14 +120,16 @@
   --lbl-slate-dot: #64748b;
 
   /* Modular desktop reference-manager scale in rem (respects browser root zoom). */
-  --text-2xs: 0.6875rem;
-  --text-meta: 0.75rem;
-  --text-control: 0.8125rem;
-  --text-list: 0.875rem;
-  --text-body: 0.9375rem;
-  --text-subheading: 1.0625rem;
-  --text-section: 1.1875rem;
-  --leading-body: 1.66;
+  --text-2xs: 0.75rem;
+  --text-meta: 0.8125rem;
+  --text-control: 0.875rem;
+  --text-list: 0.9375rem;
+  --text-body: 1rem;
+  --text-card-title: 1.0625rem;
+  --text-subheading: 1.25rem;
+  --text-section: 1.4375rem;
+  --text-page-title: clamp(1.75rem, 2.3vw, 2.0625rem);
+  --leading-body: 1.65;
   --leading-control: 1.4;
   --leading-help: 1.55;
 
@@ -158,6 +160,7 @@
 :root[data-theme="dark"] {
   --navy: #090e1a;
   --paper: #111620;
+  --leading-body: 1.7;
   --surface-tint: #161c28;
   --white: #18202e;
   --sidebar-bg: #0d1118;

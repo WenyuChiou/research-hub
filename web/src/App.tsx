@@ -179,7 +179,7 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusedSourceId, setFocusedSourceId] = useState<string | null>(null);
   const [literatureSelectionNone, setLiteratureSelectionNone] = useState(false);
-  const quickScreenBusyRef = useRef(false);
+  const quickScreenQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [pinnedByProject, setPinnedByProject] = useState<Record<string, string[]>>(() =>
     Object.create(null) as Record<string, string[]>,
   );
@@ -804,63 +804,67 @@ export default function App() {
     });
   }, [projectId]);
   const handleQuickScreen = useCallback(
-    async (
+    (
       sourceId: string,
       decision: "include" | "exclude" | "unscreened",
       rationale: string,
       opts?: { skipUndo?: boolean; projectId?: string },
-    ) => {
+    ): Promise<void> => {
       const targetProjectId = opts?.projectId ?? projectId;
-      if (!targetProjectId || !sourceId || targetProjectId !== projectId || quickScreenBusyRef.current) {
-        return;
+      if (!targetProjectId || !sourceId || targetProjectId !== selectedRef.current) {
+        return Promise.resolve();
       }
-      quickScreenBusyRef.current = true;
-      const curDetail =
-        detailRef.current?.project.id === targetProjectId ? detailRef.current : null;
-      const prevRec = latestScreeningMap(curDetail?.records ?? []).get(sourceId);
-      const prevDecision: "include" | "exclude" | "unscreened" =
-        prevRec?.data.decision === "include" || prevRec?.data.decision === "exclude"
-          ? prevRec.data.decision
-          : "unscreened";
-      const prevRationale =
-        typeof prevRec?.data.rationale === "string" && prevRec.data.rationale.trim()
-          ? prevRec.data.rationale
-          : "Undo quick exclude";
-      const targetTitle = String(
-        activeCuratedSources.find((r) => r.id === sourceId)?.data.title ?? sourceId,
-      );
-      try {
-        await api(`/projects/${segment(targetProjectId)}/records`, {
-          kind: "screening",
-          data: { source_id: sourceId, decision, rationale },
+      const next = quickScreenQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          if (selectedRef.current !== targetProjectId) return;
+          const curDetail =
+            detailRef.current?.project.id === targetProjectId ? detailRef.current : null;
+          const prevRec = latestScreeningMap(curDetail?.records ?? []).get(sourceId);
+          const prevDecision: "include" | "exclude" | "unscreened" =
+            prevRec?.data.decision === "include" || prevRec?.data.decision === "exclude"
+              ? prevRec.data.decision
+              : "unscreened";
+          const prevRationale =
+            typeof prevRec?.data.rationale === "string" && prevRec.data.rationale.trim()
+              ? prevRec.data.rationale
+              : "Undo quick exclude";
+          const targetTitle = String(
+            activeCuratedSources.find((r) => r.id === sourceId)?.data.title ?? sourceId,
+          );
+          try {
+            await api(`/projects/${segment(targetProjectId)}/records`, {
+              kind: "screening",
+              data: { source_id: sourceId, decision, rationale },
+            });
+            const msg =
+              decision === "include"
+                ? t("triageIncludedToast")
+                : decision === "exclude"
+                  ? t("triageExcludedToast")
+                  : t("triageResetToast");
+            await onSaved(msg);
+            if (decision === "exclude" && !opts?.skipUndo && selectedRef.current === targetProjectId) {
+              if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+              setUndoExcludeToast({
+                projectId: targetProjectId,
+                sourceId,
+                title: targetTitle,
+                prevDecision,
+                prevRationale,
+              });
+              undoTimerRef.current = window.setTimeout(() => setUndoExcludeToast(null), 5000);
+            }
+          } catch (failure) {
+            const message =
+              failure instanceof Error && failure.message
+                ? failure.message
+                : t("refreshError");
+            setNotice({ message, error: true });
+          }
         });
-        const msg =
-          decision === "include"
-            ? t("triageIncludedToast")
-            : decision === "exclude"
-              ? t("triageExcludedToast")
-              : t("triageResetToast");
-        await onSaved(msg);
-        if (decision === "exclude" && !opts?.skipUndo && selectedRef.current === targetProjectId) {
-          if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
-          setUndoExcludeToast({
-            projectId: targetProjectId,
-            sourceId,
-            title: targetTitle,
-            prevDecision,
-            prevRationale,
-          });
-          undoTimerRef.current = window.setTimeout(() => setUndoExcludeToast(null), 5000);
-        }
-      } catch (failure) {
-        const message =
-          failure instanceof Error && failure.message
-            ? failure.message
-            : t("refreshError");
-        setNotice({ message, error: true });
-      } finally {
-        quickScreenBusyRef.current = false;
-      }
+      quickScreenQueueRef.current = next;
+      return next;
     },
     [projectId, activeCuratedSources, onSaved, t],
   );
@@ -886,7 +890,7 @@ export default function App() {
   };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+      if (event.repeat || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
       const target = event.target instanceof Element ? event.target : null;
