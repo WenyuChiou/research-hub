@@ -731,7 +731,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   onWorkingSummarySaved?: () => Promise<void>;
   workspace?: Workspace | null;
   liveIntegrations?: IntegrationLiveState;
-  requestedView?: { mode: ViewMode; category?: string; year?: string; scope?: ScopeTone; sourceId?: string; archived?: boolean; nonce: number };
+  requestedView?: { mode: ViewMode; category?: string; year?: string; scope?: ScopeTone; organization?: Organization; sourceId?: string; archived?: boolean; nonce: number };
   curationState?: CurationStateMap;
   onCurationStateChange?: Dispatch<SetStateAction<CurationStateMap>>;
   inspectorDockedOpen?: boolean;
@@ -778,6 +778,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   const [citeCopyError, setCiteCopyError] = useState<string | null>(null);
   const [organization, setOrganization] = useState<Organization>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("split");
+  const [timelineColorBy, setTimelineColorBy] = useState<"category" | "scope" | "screening">("category");
   const [sortBy, setSortBy] = useState<SortKey>("default");
   const [exportNotice, setExportNotice] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -821,10 +822,10 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
       setOrganization("unclassified");
     } else if (typeof requestedView.category === "string") {
       setSelectedCategory(requestedView.category);
-      setOrganization("all");
+      setOrganization(requestedView.organization ?? "all");
     } else {
       setSelectedCategory("");
-      setOrganization("all");
+      setOrganization(requestedView.organization ?? "all");
     }
   }, [requestedView]);
   const detailId = useId();
@@ -1059,14 +1060,14 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
     return text(a.data.title).localeCompare(text(b.data.title));
   });
   const brickOrderedRecords = useMemo(() => {
-    const built = buildYearBrickColumns(sortedVisible, screenings, "category", {
+    const built = buildYearBrickColumns(sortedVisible, screenings, timelineColorBy, {
       locale,
       noYearLabel: t("catalogTimelineNoYear"),
       uncategorizedLabel: t("catalogUnclassified"),
       shortCiteKeyMap,
     });
     return flattenBrickRecords(built.columns);
-  }, [sortedVisible, screenings, locale, t, shortCiteKeyMap]);
+  }, [sortedVisible, screenings, timelineColorBy, locale, t, shortCiteKeyMap]);
   const stepContextRef = useRef({
     pageSuspended,
     viewMode,
@@ -1888,6 +1889,8 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
             uncategorizedLabel={t("catalogUnclassified")}
             selectedId={selected?.id ?? null}
             shortCiteKeyMap={shortCiteKeyMap}
+            colorBy={timelineColorBy}
+            onColorByChange={setTimelineColorBy}
             onSelectRecord={(record) => {
               setSelectionMissing(false);
               setSelectedId(record.id);

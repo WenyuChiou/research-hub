@@ -145,8 +145,16 @@ describe("YearCategoryBrickChart & computeResearchSankey", () => {
       { id: "c1", kind: "claim", data: { text: "Agents improve recall", source_ids: ["s1"] } },
     ];
     const outlines: ResearchRecord[] = [
-      { id: "o1", kind: "outline", data: { section: "Results", claim: "Agents improve recall", evidence: "s1" } },
+      { id: "o1", kind: "outline", data: { section: "Results", claim: "Agents improve recall", evidence: "See [@alpha2024] and Lin24b." } },
     ];
+    const stemSources = [
+      ...allSources,
+      makeSource("s-lin-a", "Short Stem A", { year: "2024", category: "llm" }),
+      makeSource("s-lin-b", "Short Stem B", { year: "2024", category: "llm" }),
+    ];
+    stemSources[0].data.authors = ["Jane Alpha"];
+    stemSources[3].data.authors = ["Wei Lin"];
+    stemSources[4].data.authors = ["Wei Lin"];
 
     const graph = computeResearchSankey({ allSources, screenings, claims, outlines, locale: "en" });
     expect(graph.totalCount).toBe(3);
@@ -154,6 +162,19 @@ describe("YearCategoryBrickChart & computeResearchSankey", () => {
       const sum = graph.nodes.filter((n) => n.stage === stage).reduce((acc, n) => acc + n.count, 0);
       expect(sum).toBe(3);
     }
+
+    // Complete token matching: [@alpha2024] matches s1 without substring leak across Lin24 vs Lin24b
+    const stemGraph = computeResearchSankey({
+      allSources: stemSources,
+      screenings,
+      claims: [],
+      outlines: [
+        { id: "o2", kind: "outline", data: { section: "Methods", evidence: "Cited [@lin2024shortb] / Lin24b only" } },
+      ],
+      locale: "en",
+    });
+    const mappedNode = stemGraph.nodes.find((n) => n.id === "out-mapped");
+    expect(mappedNode?.count).toBe(1);
 
     render(
       <ResearchFlowSankey
@@ -216,6 +237,11 @@ describe("YearCategoryBrickChart & computeResearchSankey", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy Markdown" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0][0]).toContain("PRISMA Screening & Synthesis Flow");
+
+    // Failed clipboard write reports error instead of false confirmation
+    writeText.mockRejectedValueOnce(new Error("Permission denied"));
+    fireEvent.click(screen.getByRole("button", { name: "Copied!" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copy failed" })).toBeInTheDocument());
 
     // Direct standalone component coverage sanity (zh-TW localization + SVG inline export)
     const { unmount } = render(

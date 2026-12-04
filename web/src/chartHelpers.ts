@@ -194,6 +194,10 @@ export function exportSvgElement(
       target.setAttribute("stroke", stroke);
       if (cs.strokeWidth) target.setAttribute("stroke-width", cs.strokeWidth);
       if (cs.strokeOpacity && cs.strokeOpacity !== "1") target.setAttribute("stroke-opacity", cs.strokeOpacity);
+      const linejoin = cs.strokeLinejoin;
+      if (linejoin && linejoin !== "miter") target.setAttribute("stroke-linejoin", linejoin);
+      const paintOrder = cs.getPropertyValue("paint-order").trim();
+      if (paintOrder && paintOrder !== "normal") target.setAttribute("paint-order", paintOrder);
     }
     if (orig.tagName.toLowerCase() === "text") {
       if (cs.fontSize) target.setAttribute("font-size", cs.fontSize);

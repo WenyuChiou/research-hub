@@ -10,7 +10,7 @@ import {
   recordCategoryKey,
   recordScopeTone,
 } from "./chartHelpers";
-import { formatShortCiteKey, buildShortCiteKeyMap } from "./citations";
+import { buildCiteKeyMap, buildShortCiteKeyMap, formatShortCiteKey } from "./citations";
 import type { ScopeTone } from "./LiteratureLibrary";
 import type { Locale, Page, ResearchRecord } from "./types";
 
@@ -26,6 +26,7 @@ export interface SankeyNode {
   height: number;
   filterCategory?: string;
   filterScope?: ScopeTone;
+  filterOrganization?: "included" | "excluded" | "unscreened";
   targetPage?: Page;
 }
 
@@ -80,6 +81,7 @@ function computeOutlinedSourceIds(
   const outlined = new Set<string>();
   if (outlines.length === 0) return outlined;
   const citeKeyMap = buildShortCiteKeyMap(sources);
+  const fullCiteKeyMap = buildCiteKeyMap(sources);
 
   const combinedOutlineBlob = outlines
     .map((ol) =>
@@ -121,11 +123,14 @@ function computeOutlinedSourceIds(
     }
   }
 
+  const outlineTokens = new Set(combinedOutlineBlob.split(/[^a-z0-9_-]+/).filter(Boolean));
   for (const src of sources) {
-    const citeKey = formatShortCiteKey(src, citeKeyMap).toLowerCase();
+    const shortKey = formatShortCiteKey(src, citeKeyMap).toLowerCase();
+    const fullKey = (fullCiteKeyMap.get(src.id) ?? "").toLowerCase();
     if (
-      combinedOutlineBlob.includes(src.id.toLowerCase()) ||
-      (citeKey.length >= 5 && combinedOutlineBlob.includes(citeKey))
+      outlineTokens.has(src.id.toLowerCase()) ||
+      (shortKey.length >= 4 && outlineTokens.has(shortKey)) ||
+      (fullKey.length >= 4 && outlineTokens.has(fullKey))
     ) {
       outlined.add(src.id);
     }
@@ -192,6 +197,7 @@ export function computeResearchSankey({
     order: number;
     filterCategory?: string;
     filterScope?: ScopeTone;
+    filterOrganization?: "included" | "excluded" | "unscreened";
     targetPage?: Page;
   }
 
@@ -252,30 +258,50 @@ export function computeResearchSankey({
     color: "#009E73",
     order: 0,
     filterScope: "full",
+    filterOrganization: "included",
   });
   registerNode({
-    id: "screen-partial",
+    id: "screen-abstract",
     stage: 2,
-    label: isZh ? "納入 · 摘要/書目" : "Included · Partial",
+    label: isZh ? "納入 · 僅摘要" : "Included · Abstract",
     color: "#56B4E9",
     order: 1,
     filterScope: "abstract",
+    filterOrganization: "included",
+  });
+  registerNode({
+    id: "screen-metadata",
+    stage: 2,
+    label: isZh ? "納入 · 僅書目" : "Included · Metadata",
+    color: "#0072B2",
+    order: 2,
+    filterScope: "metadata",
+    filterOrganization: "included",
+  });
+  registerNode({
+    id: "screen-unknown",
+    stage: 2,
+    label: isZh ? "納入 · 未知範圍" : "Included · Unspecified",
+    color: "#CC79A7",
+    order: 3,
+    filterScope: "unknown",
+    filterOrganization: "included",
   });
   registerNode({
     id: "screen-unscreened",
     stage: 2,
     label: isZh ? "待篩選" : "Unscreened",
     color: "#E69F00",
-    order: 2,
-    targetPage: "literature",
+    order: 4,
+    filterOrganization: "unscreened",
   });
   registerNode({
     id: "screen-exclude",
     stage: 2,
     label: isZh ? "已排除" : "Excluded",
     color: "#D55E00",
-    order: 3,
-    targetPage: "literature",
+    order: 5,
+    filterOrganization: "excluded",
   });
 
   registerNode({
@@ -352,7 +378,11 @@ export function computeResearchSankey({
           ? "screen-unscreened"
           : tone === "full"
             ? "screen-full"
-            : "screen-partial";
+            : tone === "abstract"
+              ? "screen-abstract"
+              : tone === "metadata"
+                ? "screen-metadata"
+                : "screen-unknown";
 
     const isCited = citedSourceIds.has(r.id);
     const s3 = isCited ? "ev-cited" : dec === "include" ? "ev-uncited" : "ev-pending";
@@ -369,14 +399,15 @@ export function computeResearchSankey({
     addFlow(s3, s4);
   }
 
-  const width = 920;
+  const width = 1120;
   const padX = 28;
+  const padRight = 176;
   const padTop = 44;
   const padBottom = 28;
   const nodeWidth = 16;
   const nodeGap = 12;
   const stageCount = 5;
-  const xStep = (width - padX * 2 - nodeWidth) / (stageCount - 1);
+  const xStep = (width - padX - padRight - nodeWidth) / (stageCount - 1);
   const availH = 340 - padTop - padBottom;
 
   const nodesByStage: SankeyNode[][] = Array.from({ length: stageCount }, () => []);
@@ -413,6 +444,7 @@ export function computeResearchSankey({
         height: h,
         filterCategory: m.filterCategory,
         filterScope: m.filterScope,
+        filterOrganization: m.filterOrganization,
         targetPage: m.targetPage,
       };
       nodesByStage[stage].push(node);
@@ -499,7 +531,7 @@ export interface ResearchFlowSankeyProps {
   outlines: ResearchRecord[];
   locale?: Locale;
   onSelectCategory?: (category: string) => void;
-  onSelectScope?: (scope: ScopeTone) => void;
+  onSelectScope?: (scope?: ScopeTone, organization?: "included" | "excluded" | "unscreened") => void;
   onNavigate?: (page: Page) => void;
 }
 
@@ -586,8 +618,8 @@ export function ResearchFlowSankey({
       onSelectCategory(node.filterCategory);
       return;
     }
-    if (node.filterScope && onSelectScope) {
-      onSelectScope(node.filterScope);
+    if ((node.filterScope || node.filterOrganization) && onSelectScope) {
+      onSelectScope(node.filterScope, node.filterOrganization);
       return;
     }
     if (node.targetPage && onNavigate) {
@@ -656,18 +688,18 @@ export function ResearchFlowSankey({
             <svg
               ref={svgRef}
               className="sankey-svg"
-              viewBox="0 0 920 340"
+              viewBox="0 0 1120 340"
               role="group"
               aria-label={c.title}
             >
               {graph.stages.map((stageLabel, idx) => {
-                const x = 28 + idx * ((920 - 56 - 16) / 4);
+                const x = 28 + idx * ((1120 - 28 - 176 - 16) / 4);
                 return (
                   <text
                     key={stageLabel}
-                    x={idx === 4 ? x + 16 : idx === 0 ? x : x + 8}
+                    x={x}
                     y={24}
-                    textAnchor={idx === 0 ? "start" : idx === 4 ? "end" : "middle"}
+                    textAnchor="start"
                     className="sankey-stage-heading"
                   >
                     {stageLabel}
@@ -710,11 +742,10 @@ export function ResearchFlowSankey({
                           l.id === hoveredLinkId &&
                           (l.sourceId === node.id || l.targetId === node.id),
                       ));
-                  const labelOnLeft = node.stage === 4;
-                  const textX = labelOnLeft ? node.x - 8 : node.x + node.width + 8;
-                  const anchor = labelOnLeft ? "end" : "start";
+                  const textX = node.x + node.width + 8;
+                  const anchor = "start";
                   const clickable = Boolean(
-                    node.filterCategory || node.filterScope || node.targetPage,
+                    node.filterCategory || node.filterScope || node.filterOrganization || node.targetPage,
                   );
                   return (
                     <g

@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
+import { buildShortCiteKeyMap } from "./citations";
 import {
   asChartText,
   effectiveDecision,
@@ -29,6 +30,7 @@ const PRISMA_COPY = {
     exportAria: "匯出 PRISMA 篩選流程圖 SVG",
     copyMd: "複製 Markdown",
     copied: "已複製！",
+    copyFailed: "複製失敗",
     recordsIdentified: (n: number) => `工作區收錄總數：${n}`,
     notesSeparated: (n: number) => `閱讀筆記：${n}`,
     curatedSources: (n: number) => `待審精選來源：${n}`,
@@ -48,6 +50,7 @@ const PRISMA_COPY = {
     exportAria: "Export PRISMA Flow Diagram SVG",
     copyMd: "Copy Markdown",
     copied: "Copied!",
+    copyFailed: "Copy failed",
     recordsIdentified: (n: number) => `Workspace records: ${n}`,
     notesSeparated: (n: number) => `Library notes: ${n}`,
     curatedSources: (n: number) => `Curated sources assessed: ${n}`,
@@ -71,7 +74,7 @@ export function PrismaFlowDiagram({
   const lang = locale === "zh-TW" ? "zh-TW" : "en";
   const c = PRISMA_COPY[lang];
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
 
   const stats = useMemo(() => {
     const active = allSources.filter((s) => s.data.archived !== true);
@@ -146,14 +149,15 @@ export function PrismaFlowDiagram({
       `| ${c.citedTotal(stats.citedIncluded)} | ${stats.citedIncluded} |`,
     ].join("\n");
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(md);
+      if (typeof navigator.clipboard?.writeText !== "function") {
+        throw new Error("Clipboard unavailable");
       }
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(md);
+      setCopyStatus("copied");
+      window.setTimeout(() => setCopyStatus("idle"), 1800);
     } catch {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setCopyStatus("failed");
+      window.setTimeout(() => setCopyStatus("idle"), 2400);
     }
   };
 
@@ -170,7 +174,7 @@ export function PrismaFlowDiagram({
             className="button secondary small"
             onClick={() => void copyMarkdownSummary()}
           >
-            {copied ? c.copied : c.copyMd}
+            {copyStatus === "copied" ? c.copied : copyStatus === "failed" ? c.copyFailed : c.copyMd}
           </button>
           <button
             type="button"
@@ -227,7 +231,7 @@ export function PrismaFlowDiagram({
           <text x="456" y="128" className="prisma-box-sub">
             {stats.topReasons.length > 0
               ? `${c.topReasonsLabel}: ${stats.topReasons
-                  .map(([r, n]) => `${r.slice(0, 14)} (${n})`)
+                  .map(([r, n]) => `${r.length > 22 ? `${r.slice(0, 21)}…` : r} (${n})`)
                   .join("; ")}`
               : "—"}
           </text>
@@ -452,7 +456,7 @@ export interface SmartVisualStudioProps {
   locale?: Locale;
   selectedYear?: string;
   onSelectYear: (year: string) => void;
-  onSelectScope: (scope: ScopeTone) => void;
+  onSelectScope: (scope?: ScopeTone, organization?: "included" | "excluded" | "unscreened") => void;
   onSelectCategory?: (category: string) => void;
   onNavigateLiterature: () => void;
   onNavigate: (page: Page) => void;
@@ -498,6 +502,10 @@ export function SmartVisualStudio({
   const [activeTab, setActiveTab] = useState<StudioTab>("overview");
   const baseId = useId();
   const tabOrder: readonly StudioTab[] = ["overview", "bricks", "sankey", "prisma"];
+  const studioShortCiteKeyMap = useMemo(
+    () => buildShortCiteKeyMap(allSources.length ? allSources : sources),
+    [allSources, sources],
+  );
 
   return (
     <section className="vr-studio-shell" aria-label={c.studioLabel}>
@@ -571,6 +579,7 @@ export function SmartVisualStudio({
             records={sources}
             screenings={screenings}
             locale={locale}
+            shortCiteKeyMap={studioShortCiteKeyMap}
             onSelectRecord={(rec) => {
               if (onSelectPaper) onSelectPaper(rec);
               else onNavigateLiterature();

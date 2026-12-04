@@ -256,6 +256,8 @@ export interface YearCategoryBrickChartProps {
   uncategorizedLabel?: string;
   selectedId?: string | null;
   shortCiteKeyMap?: Map<string, string>;
+  colorBy?: BrickColorMode;
+  onColorByChange?: (mode: BrickColorMode) => void;
   onSelectRecord: (record: ResearchRecord) => void;
 }
 
@@ -300,11 +302,18 @@ export function YearCategoryBrickChart({
   uncategorizedLabel,
   selectedId,
   shortCiteKeyMap,
+  colorBy: controlledColorBy,
+  onColorByChange,
   onSelectRecord,
 }: YearCategoryBrickChartProps) {
   const lang = locale === "zh-TW" ? "zh-TW" : "en";
   const c = COPY[lang];
-  const [colorBy, setColorBy] = useState<BrickColorMode>("category");
+  const [internalColorBy, setInternalColorBy] = useState<BrickColorMode>("category");
+  const colorBy = controlledColorBy ?? internalColorBy;
+  const setColorBy = (next: BrickColorMode) => {
+    if (onColorByChange) onColorByChange(next);
+    else setInternalColorBy(next);
+  };
   const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
   const [lockedGroup, setLockedGroup] = useState<string | null>(null);
   const [previewRecordId, setPreviewRecordId] = useState<string | null>(null);
@@ -387,8 +396,8 @@ export function YearCategoryBrickChart({
     cursorX += svgColWidth;
     return { col, x };
   });
-  const svgWidth = Math.max(420, cursorX + svgPadX);
-  const svgHeight = svgPadTop + svgPlotH + 64;
+  const svgWidth = Math.max(480, cursorX + svgPadX);
+  const svgHeight = svgPadTop + svgPlotH + 74;
 
   return (
     <div className="brick-chart-shell">
@@ -646,7 +655,7 @@ export function YearCategoryBrickChart({
                         fontWeight="600"
                         fill="var(--ink, #0f172a)"
                       >
-                        {item.citeKey.slice(0, 7)}
+                        {`${item.glyph}${item.citeKey.slice(0, 5)}`}
                       </text>
                     </g>
                   );
@@ -672,6 +681,18 @@ export function YearCategoryBrickChart({
                 </text>
               </g>
             ))}
+            {legend.slice(0, 6).map((entry, lidx) => {
+              const lx = svgPadX + lidx * Math.max(76, Math.floor((svgWidth - svgPadX * 2) / Math.max(1, Math.min(6, legend.length))));
+              const ly = svgPadTop + svgPlotH + 54;
+              return (
+                <g key={`svg-legend-${entry.key}`}>
+                  <rect x={lx} y={ly - 9} width="10" height="10" rx="2" fill={entry.color} />
+                  <text x={lx + 14} y={ly} fontSize="12" fill="var(--ink, #0f172a)">
+                    {`${entry.label.slice(0, 10)} (${entry.count})`}
+                  </text>
+                </g>
+              );
+            })}
           </svg>
         </>
       ) : (

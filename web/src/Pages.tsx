@@ -220,6 +220,7 @@ export function ProjectPages({
     category?: string;
     year?: string;
     scope?: ScopeTone;
+    organization?: "all" | "included" | "excluded" | "unscreened";
     sourceId?: string;
     archived?: boolean;
     nonce: number;
@@ -257,10 +258,14 @@ export function ProjectPages({
     }));
     navigate("literature");
   }
-  function openLiteratureByScope(scope: ScopeTone) {
+  function openLiteratureByScope(
+    scope?: ScopeTone,
+    organization?: "included" | "excluded" | "unscreened",
+  ) {
     setLiteratureViewRequest((prev) => ({
       mode: "split",
       scope,
+      organization,
       nonce: prev.nonce + 1,
     }));
     navigate("literature");

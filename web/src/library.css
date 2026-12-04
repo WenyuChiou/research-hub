@@ -334,7 +334,7 @@
 .main-shell { min-width: 0; }
 .content-wrap { padding-top: 14px; }
 .page-heading { margin-bottom: 10px; }
-.page-heading h1 { font-family: var(--display-font); font-size: clamp(1.25rem, 1.75vw, 1.5rem); font-weight: 600; margin: 2px 0; letter-spacing: -0.025em; }
+.page-heading h1 { font-family: var(--display-font); font-size: var(--text-page-title); font-weight: 700; line-height: 1.18; margin: 2px 0; letter-spacing: -0.025em; }
 .workspace-literature .page-heading { margin-bottom: 6px; }
 .workspace-literature .page-heading .eyebrow, .workspace-literature .page-heading p { display: none; }
 .panel { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); border-radius: 9px; }

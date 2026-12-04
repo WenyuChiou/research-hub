@@ -1408,7 +1408,7 @@ span.vr-matrix-empty {
 
 .sankey-svg {
   width: 100%;
-  min-width: 920px;
+  min-width: 1120px;
   height: auto;
   display: block;
 }
