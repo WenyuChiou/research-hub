@@ -3,9 +3,9 @@ import { buildShortCiteKeyMap, formatShortCiteKey } from "./citations";
 import { applySourceCurations, buildLiteratureSummaryStats, categoryName, readingScopeTone, type ScopeTone } from "./LiteratureLibrary";
 import {
   EvidenceBlindSpotRadar,
-  LiteratureVisualCharts,
   ResearchStageStepper,
 } from "./VisualInsights";
+import { SmartVisualStudio } from "./SmartSynthesisCharts";
 import { DiscoveryPanel } from "./Discovery";
 import { ComposerSessions } from "./composerSession";
 import { artifactReference } from "./sourceStorage";
@@ -220,6 +220,7 @@ export function ProjectPages({
     category?: string;
     year?: string;
     scope?: ScopeTone;
+    organization?: "all" | "included" | "excluded" | "unscreened";
     sourceId?: string;
     archived?: boolean;
     nonce: number;
@@ -257,10 +258,14 @@ export function ProjectPages({
     }));
     navigate("literature");
   }
-  function openLiteratureByScope(scope: ScopeTone) {
+  function openLiteratureByScope(
+    scope?: ScopeTone,
+    organization?: "included" | "excluded" | "unscreened",
+  ) {
     setLiteratureViewRequest((prev) => ({
       mode: "split",
       scope,
+      organization,
       nonce: prev.nonce + 1,
     }));
     navigate("literature");
@@ -601,14 +606,20 @@ export function ProjectPages({
           </div>
         </section>
         {page === "overview" && curatedActiveSources.length > 0 && (
-          <LiteratureVisualCharts
+          <SmartVisualStudio
             sources={curatedActiveSources}
+            allSources={allCuratedSources}
             screenings={records("screening")}
+            claims={records("claim")}
+            outlines={records("outline")}
             locale={locale}
             selectedYear={literatureViewRequest.year}
             onSelectYear={openLiteratureByYear}
             onSelectScope={openLiteratureByScope}
+            onSelectCategory={(cat) => openLiteratureTable(cat)}
             onNavigateLiterature={() => navigate("literature")}
+            onNavigate={navigate}
+            onSelectPaper={openLiteratureSource}
           />
         )}
         {page === "overview" &&

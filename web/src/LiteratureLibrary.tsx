@@ -35,6 +35,11 @@ import type { ObservationTextContext } from "./sourceObservations";
 import { ObservationPreview, observationArtifacts, type ObservationReadScope } from "./ObservationPreview";
 import { SavedWorkingSummary, WorkingSummaryEditor, workingSummary } from "./WorkingSummaryEditor";
 import { SynthesisMatrix } from "./SynthesisMatrix";
+import {
+  buildYearBrickColumns,
+  flattenBrickRecords,
+  YearCategoryBrickChart,
+} from "./YearCategoryBrickChart";
 
 const text = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : "";
 export const sourceCategory = (record: ResearchRecord) => text(record.data.category).trim() || text(record.data.sub_category).trim();
@@ -726,7 +731,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   onWorkingSummarySaved?: () => Promise<void>;
   workspace?: Workspace | null;
   liveIntegrations?: IntegrationLiveState;
-  requestedView?: { mode: ViewMode; category?: string; year?: string; scope?: ScopeTone; sourceId?: string; archived?: boolean; nonce: number };
+  requestedView?: { mode: ViewMode; category?: string; year?: string; scope?: ScopeTone; organization?: Organization; sourceId?: string; archived?: boolean; nonce: number };
   curationState?: CurationStateMap;
   onCurationStateChange?: Dispatch<SetStateAction<CurationStateMap>>;
   inspectorDockedOpen?: boolean;
@@ -773,6 +778,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   const [citeCopyError, setCiteCopyError] = useState<string | null>(null);
   const [organization, setOrganization] = useState<Organization>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("split");
+  const [timelineColorBy, setTimelineColorBy] = useState<"category" | "scope" | "screening">("category");
   const [sortBy, setSortBy] = useState<SortKey>("default");
   const [exportNotice, setExportNotice] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -816,10 +822,10 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
       setOrganization("unclassified");
     } else if (typeof requestedView.category === "string") {
       setSelectedCategory(requestedView.category);
-      setOrganization("all");
+      setOrganization(requestedView.organization ?? "all");
     } else {
       setSelectedCategory("");
-      setOrganization("all");
+      setOrganization(requestedView.organization ?? "all");
     }
   }, [requestedView]);
   const detailId = useId();
@@ -1053,11 +1059,21 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
     }
     return text(a.data.title).localeCompare(text(b.data.title));
   });
+  const brickOrderedRecords = useMemo(() => {
+    const built = buildYearBrickColumns(sortedVisible, screenings, timelineColorBy, {
+      locale,
+      noYearLabel: t("catalogTimelineNoYear"),
+      uncategorizedLabel: t("catalogUnclassified"),
+      shortCiteKeyMap,
+    });
+    return flattenBrickRecords(built.columns);
+  }, [sortedVisible, screenings, timelineColorBy, locale, t, shortCiteKeyMap]);
   const stepContextRef = useRef({
     pageSuspended,
     viewMode,
     visible,
     sortedVisible,
+    brickOrderedRecords,
     selectedId: selected?.id ?? null,
   });
   stepContextRef.current = {
@@ -1065,6 +1081,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
     viewMode,
     visible,
     sortedVisible,
+    brickOrderedRecords,
     selectedId: selected?.id ?? null,
   };
   useEffect(() => {
@@ -1087,7 +1104,12 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
       }
       const delta = detail?.delta ?? 0;
       if (!delta) return;
-      const listItems = ctx.viewMode === "split" ? ctx.visible : ctx.sortedVisible;
+      const listItems =
+        ctx.viewMode === "split"
+          ? ctx.visible
+          : ctx.viewMode === "timeline"
+            ? ctx.brickOrderedRecords
+            : ctx.sortedVisible;
       if (listItems.length === 0) return;
       const curIdx = listItems.findIndex((record) => record.id === ctx.selectedId);
       const nextIdx =
@@ -1227,7 +1249,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
       {categoryHost && active && !compact && createPortal(categoryFilters, categoryHost)}
       <div className="catalog-browse-controls" hidden={compact && readerOpen && viewMode === "split"}>
       <div className="catalog-heading">
-        <h2>{t("catalogTitle")}</h2>
+        <h2 className="sr-only">{t("catalogTitle")}</h2>
         <div className="catalog-heading-actions">
           <span className="catalog-total">{sources.length} {t("catalogItems")}</span>
           {onAddSource && (
@@ -1855,86 +1877,34 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
           }}
         />
       )}
-      {viewMode === "timeline" && (() => {
-        const groups = new Map<string, ResearchRecord[]>();
-        for (const record of sortedVisible) {
-          const digits = text(record.data.year).replace(/[^0-9]/g, "");
-          const yrKey = digits.length >= 4 ? digits.slice(0, 4) : "__nd__";
-          const bucket = groups.get(yrKey);
-          if (bucket) bucket.push(record);
-          else groups.set(yrKey, [record]);
-        }
-        const orderedKeys = [...groups.keys()].sort((a, b) => {
-          if (a === "__nd__") return 1;
-          if (b === "__nd__") return -1;
-          return Number(b) - Number(a);
-        });
-        return (
-          <div className="catalog-timeline-view">
-            <div className="catalog-timeline-header">
-              <div>
-                <h3>{t("catalogTimelineTitle")}</h3>
-                <p className="small muted" style={{ margin: 0 }}>{t("catalogTimelineSubtitle")}</p>
-              </div>
-              <div className="catalog-timeline-legend">
-                <span className="catalog-timeline-legend-item">
-                  <span className="cite-key-chip is-fulltext">Key</span>
-                  <span>{t("catalogFullTextDeclared")}</span>
-                </span>
-                <span className="catalog-timeline-legend-item">
-                  <span className="cite-key-chip">Key</span>
-                  <span>{t("catalogAbstractOnly")} / {t("catalogMetadataOnly")}</span>
-                </span>
-              </div>
-            </div>
-            {orderedKeys.length > 0 ? (
-              <div className="catalog-timeline-columns">
-                {orderedKeys.map((yrKey) => {
-                  const items = groups.get(yrKey) ?? [];
-                  const yrLabel = yrKey === "__nd__" ? t("catalogTimelineNoYear") : yrKey;
-                  return (
-                    <section key={yrKey} className="catalog-timeline-col" aria-label={yrLabel}>
-                      <div className="catalog-timeline-col-head">
-                        <span className="catalog-timeline-year">{yrLabel}</span>
-                        <span className="catalog-timeline-count">{items.length}</span>
-                      </div>
-                      <div className="catalog-timeline-items">
-                        {items.map((record) => {
-                          const scopeTone = readingScopeTone(record);
-                          return (
-                            <button
-                              key={record.id}
-                              type="button"
-                              className="catalog-timeline-card"
-                              onClick={() => {
-                                setSelectionMissing(false);
-                                setSelectedId(record.id);
-                                setReaderOpen(true);
-                                focusRequested.current = true;
-                                if (!inspectorDockedOpen) setViewMode("split");
-                              }}
-                            >
-                              <span className={`cite-key-chip${scopeTone === "full" ? " is-fulltext" : ""}`} dir="ltr">
-                                {formatShortCiteKey(record, shortCiteKeyMap)}
-                              </span>
-                              {" "}
-                              <span className="catalog-timeline-card-title">{text(record.data.title)}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="catalog-empty-state">
-                <p className="catalog-empty">{poolSources.length ? t("catalogNoMatches") : t("noSources")}</p>
-              </div>
-            )}
+      {viewMode === "timeline" && (
+        sortedVisible.length > 0 ? (
+          <YearCategoryBrickChart
+            records={sortedVisible}
+            screenings={screenings}
+            locale={locale}
+            title={t("catalogTimelineTitle")}
+            subtitle={t("catalogTimelineSubtitle")}
+            noYearLabel={t("catalogTimelineNoYear")}
+            uncategorizedLabel={t("catalogUnclassified")}
+            selectedId={selected?.id ?? null}
+            shortCiteKeyMap={shortCiteKeyMap}
+            colorBy={timelineColorBy}
+            onColorByChange={setTimelineColorBy}
+            onSelectRecord={(record) => {
+              setSelectionMissing(false);
+              setSelectedId(record.id);
+              setReaderOpen(true);
+              focusRequested.current = true;
+              if (!inspectorDockedOpen) setViewMode("split");
+            }}
+          />
+        ) : (
+          <div className="catalog-empty-state">
+            <p className="catalog-empty">{poolSources.length ? t("catalogNoMatches") : t("noSources")}</p>
           </div>
-        );
-      })()}
+        )
+      )}
       <div className="catalog-workspace" hidden={viewMode !== "split"}>
         {!categoryHost && categoryFilters}
         <div className="catalog-list" ref={list} hidden={compact && readerOpen}>

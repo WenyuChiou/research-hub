@@ -51,7 +51,7 @@ export function LibraryCollection(props: {
   onWorkingSummarySaved?: () => Promise<void>;
   workspace?: Workspace | null;
   liveIntegrations?: IntegrationLiveState;
-  requestedView?: { mode: "split" | "table" | "matrix" | "timeline"; category?: string; year?: string; scope?: ScopeTone; sourceId?: string; archived?: boolean; nonce: number };
+  requestedView?: { mode: "split" | "table" | "matrix" | "timeline"; category?: string; year?: string; scope?: ScopeTone; organization?: "all" | "included" | "excluded" | "unscreened"; sourceId?: string; archived?: boolean; nonce: number };
   inspectorDockedOpen?: boolean;
   onSelectedSourceChange?: (sourceId: string | null) => void;
 }) {
