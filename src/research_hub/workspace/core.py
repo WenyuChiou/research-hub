@@ -836,8 +836,8 @@ class Workspace:
             if "run_ids" in data:
                 data["run_ids"] = [v.strip() for v in run_ids]
         if kind == "screening":
-            if data["decision"] not in {"include", "exclude"}:
-                raise WorkspaceError("Screening decision must be include or exclude")
+            if data["decision"] not in {"include", "exclude", "unscreened"}:
+                raise WorkspaceError("Screening decision must be include, exclude, or unscreened")
             if not any(r["id"] == data["source_id"] and r["kind"] == "source" for r in self.records(project_id)):
                 raise WorkspaceError("Screening references an unknown source")
         if kind == "review":

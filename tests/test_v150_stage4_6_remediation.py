@@ -41,7 +41,6 @@ from research_hub.workflow_runtime import (
     validate_state_document,
 )
 from research_hub.workspace.actions import ActionService
-from research_hub.workspace.agent_chat import WorkspaceAgentBridge
 from research_hub.workspace.core import Workspace, digest, file_hash
 from research_hub.workspace.tasks import TaskService, _LOCAL_HUMAN
 
@@ -1447,17 +1446,6 @@ def test_workspace_routing_controlled_export_byte_scan_chat_preview_and_cli(
     snap = ws.snapshot(proj["id"])
     assert snap["decision_preview"]["evidence_states"]["stale_upstream_digest"] is True
     assert claim_rec["id"] in snap["decision_preview"]["affected_claims"]
-
-    fake_hooks = SimpleNamespace(
-        upload_notebooklm=lambda pid, payload: {"ok": True, "status": "partial_failure", "uploaded_count": 1, "failed_count": 1}
-    )
-    chat = WorkspaceAgentBridge(ws, sync_hooks=fake_hooks)
-    proposed = [{"type": "upload_notebooklm", "summary": "Upload selected"}]
-    plan_digest = digest({"project_id": proj["id"], "actions": chat._sanitize_proposed_actions(proposed, [])})
-    applied = chat.apply(proj["id"], {"proposed_actions": proposed, "expected_plan_digest": plan_digest})
-    assert applied["ok"] is False
-    assert applied["status"] == "partial_failure"
-    assert applied["failed_count"] == 1
 
     # Modernized headless CLI args and strict no-tool boundary
     assert "--full-auto" not in llm_cli._BUILTIN_ADAPTERS["codex"]["cmd"]

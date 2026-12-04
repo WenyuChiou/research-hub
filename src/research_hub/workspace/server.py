@@ -20,7 +20,6 @@ from .tasks import _LOCAL_HUMAN
 from .obsidian_validation import ObsidianValidation
 from .library_snapshot import LibrarySnapshot, read_vault_snapshot
 from .sync_hooks import WorkspaceSyncHooks
-from .agent_chat import WorkspaceAgentBridge
 
 
 class WorkspaceServer(ThreadingHTTPServer):
@@ -48,10 +47,6 @@ class WorkspaceServer(ThreadingHTTPServer):
             self.service.workspace,
             self.integrations,
             obsidian_validation=self.obsidian_validation,
-        )
-        self.agent_bridge = WorkspaceAgentBridge(
-            self.service.workspace,
-            sync_hooks=self.sync_hooks,
         )
         self.csrf = secrets.token_urlsafe(32)
         self.human = secrets.token_urlsafe(32) if human else None
@@ -133,9 +128,6 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     result = self.server.library_snapshot.read()
                 return self._reply(404 if result.get("ok") is False else 200, result)
             segments = path.strip("/").split("/")
-            if (len(segments) == 7 and segments[:3] == ["api", "v1", "projects"]
-                    and segments[4] == "integrations" and segments[5] == "agent" and segments[6] == "status"):
-                return self._reply(200, self.server.agent_bridge.status())
             if (len(segments) == 6 and segments[:3] == ["api", "v1", "projects"]
                     and segments[4] == "native-summary" and segments[5] == "markdown"):
                 from urllib.parse import parse_qs
@@ -352,22 +344,6 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     status = 403 if exc.code == "integrations_unavailable" else 409 if exc.code == "login_in_progress" else 400
                     return self._reply(status, {"ok": False, "error": str(exc), "code": exc.code})
             if len(parts) == 7 and parts[:3] == ["api", "v1", "projects"] and parts[4] == "integrations":
-                if parts[5] == "agent" and parts[6] in {"chat", "apply"}:
-                    agent_fn = (
-                        self.server.agent_bridge.chat
-                        if parts[6] == "chat"
-                        else self.server.agent_bridge.apply
-                    )
-                    try:
-                        return self._reply(200, agent_fn(parts[3], data))
-                    except WorkspaceError as exc:
-                        status = (
-                            404 if exc.code == "not_found"
-                            else 403 if exc.code == "integrations_unavailable"
-                            else 409 if exc.code == "stale_preview"
-                            else 400
-                        )
-                        return self._reply(status, {"ok": False, "error": str(exc), "code": exc.code})
                 sync_hooks = getattr(self.server, "sync_hooks", None)
                 integrations = getattr(self.server, "integrations", None)
                 if sync_hooks is None or integrations is None or not integrations.enabled:

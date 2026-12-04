@@ -5,8 +5,8 @@
   z-index: 60;
   inset: 0;
   margin: auto;
-  width: min(840px, calc(100vw - 24px));
-  max-width: 840px;
+  width: min(920px, calc(100vw - 24px));
+  max-width: 920px;
   height: min(630px, calc(100dvh - 28px));
   max-height: calc(100dvh - 28px);
   padding: 0;
@@ -96,10 +96,10 @@
   white-space: nowrap;
 }
 
-/* Two-column body: 214px category rail + right scrollable content pane */
+/* Two-column body: fluid min-236px category rail + right scrollable content pane */
 .settings-center-body {
   display: grid;
-  grid-template-columns: 214px minmax(0, 1fr);
+  grid-template-columns: minmax(236px, 280px) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -129,7 +129,7 @@
   align-items: center;
   gap: 8px;
   padding: 7px 9px;
-  min-height: 34px;
+  min-height: 36px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -180,9 +180,9 @@
 .settings-nav-label {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
 }
 
 .settings-rail-footer {

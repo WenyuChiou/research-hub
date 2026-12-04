@@ -247,6 +247,8 @@ def _latest_screening_decisions(records: list[dict]) -> dict[str, str]:
         decision = data.get("decision")
         if isinstance(sid, str) and sid and decision in {"include", "exclude"}:
             decisions[sid] = decision
+        elif isinstance(sid, str) and sid and decision == "unscreened":
+            decisions.pop(sid, None)
     return decisions
 
 

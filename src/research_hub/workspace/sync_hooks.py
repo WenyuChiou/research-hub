@@ -774,6 +774,7 @@ class WorkspaceSyncHooks:
         raw_records = snapshot_records(self.workspace.records(project_id))
         overlays: dict[str, dict[str, Any]] = {}
         screenings: dict[str, str] = {}
+        reset_ids: set[str] = set()
         raw_sources: list[dict[str, Any]] = []
 
         for rec in raw_records:
@@ -801,6 +802,15 @@ class WorkspaceSyncHooks:
                     and rationale.strip()
                 ):
                     screenings[sid] = decision
+                    reset_ids.discard(sid)
+                elif (
+                    isinstance(sid, str)
+                    and decision == "unscreened"
+                    and isinstance(rationale, str)
+                    and rationale.strip()
+                ):
+                    screenings.pop(sid, None)
+                    reset_ids.add(sid)
 
         curated_sources: list[dict[str, Any]] = []
         curated_by_id: dict[str, dict[str, Any]] = {}
@@ -822,7 +832,7 @@ class WorkspaceSyncHooks:
                 curated = {**src, "data": dict(src["data"])}
             curated_sources.append(curated)
             curated_by_id[sid] = curated
-            if sid not in screenings:
+            if sid not in screenings and sid not in reset_ids:
                 inline_screening = curated["data"].get("screening")
                 if isinstance(inline_screening, str) and inline_screening in {"include", "exclude"}:
                     screenings[sid] = inline_screening

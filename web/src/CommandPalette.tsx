@@ -197,7 +197,8 @@ export interface CommandPaletteProps {
   onOpenPaper?: (paper: ResearchRecord) => void;
   onNavigate: (page: Page) => void;
   onOpenSettings?: () => void;
-  onOpenAgent?: () => void;
+  onToggleInspector?: () => void;
+  onOpenShortcuts?: () => void;
   onToggleTheme?: () => void;
   resolvedTheme?: "light" | "dark";
   locale?: Locale;
@@ -213,7 +214,8 @@ export function CommandPalette({
   onOpenPaper,
   onNavigate,
   onOpenSettings,
-  onOpenAgent,
+  onToggleInspector,
+  onOpenShortcuts,
   onToggleTheme,
   resolvedTheme = "light",
   locale = "en",
@@ -310,15 +312,28 @@ export function CommandPalette({
       });
     }
 
-    if (onOpenAgent) {
-      const agentLabel = locale === "zh-TW" ? "✦ AI 研究助理主控台 (Ctrl+J)" : "✦ AI Research Assistant (Ctrl+J)";
+    if (onToggleInspector) {
+      const inspLabel = locale === "zh-TW" ? "切換右側上下文檢視欄 (])" : "Toggle Context Inspector (])";
       items.push({
-        id: "quick-agent",
+        id: "quick-inspector",
         group: "quick",
-        label: agentLabel,
-        searchText: `${agentLabel} agent chat ai assistant delete restore tag sync ai助理 刪除 標籤`.toLocaleLowerCase(),
+        label: inspLabel,
+        searchText: `${inspLabel} inspector rail pinboard pulse focus 檢視欄 釘選 盲點`.toLocaleLowerCase(),
         onSelect: () => {
-          runSelectionAndClose(() => onOpenAgent());
+          runSelectionAndClose(() => onToggleInspector());
+        },
+      });
+    }
+
+    if (onOpenShortcuts) {
+      const scLabel = locale === "zh-TW" ? "鍵盤快捷鍵一覽 (?)" : "Keyboard Shortcuts (?)";
+      items.push({
+        id: "quick-shortcuts",
+        group: "quick",
+        label: scLabel,
+        searchText: `${scLabel} keyboard hotkeys triage 快捷鍵`.toLocaleLowerCase(),
+        onSelect: () => {
+          runSelectionAndClose(() => onOpenShortcuts());
         },
       });
     }
@@ -391,12 +406,14 @@ export function CommandPalette({
   }, [
     c,
     currentProjectId,
+    locale,
     onClose,
     onNavigate,
     onOpenPaper,
     onOpenSettings,
-    onOpenAgent,
+    onOpenShortcuts,
     onSelectProject,
+    onToggleInspector,
     onToggleTheme,
     open,
     projects,

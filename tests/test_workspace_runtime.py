@@ -294,6 +294,18 @@ def test_http_origin_csrf_and_no_agent_approval(ws, monkeypatch):
         request.add_header("X-CSRF-Token", server.csrf)
         result = json.load(urlopen(request, timeout=5))
         assert result["project"]["id"] == "other"
+        request = Request(base + "/api/v1/projects/sample/integrations/agent/status")
+        with pytest.raises(HTTPError) as exc_agent_get:
+            urlopen(request, timeout=5)
+        assert exc_agent_get.value.code == 404
+        request = Request(
+            base + "/api/v1/projects/sample/integrations/agent/chat",
+            data=b'{"message":"hi"}',
+            headers={"Content-Type": "application/json", "X-CSRF-Token": server.csrf},
+        )
+        with pytest.raises(HTTPError) as exc_agent_post:
+            urlopen(request, timeout=5)
+        assert exc_agent_post.value.code in {400, 403, 404}
         request = Request(base + "/api/v1/workspace", headers={"Host": "attacker.invalid"})
         with pytest.raises(HTTPError) as exc:
             urlopen(request, timeout=5)
@@ -302,3 +314,34 @@ def test_http_origin_csrf_and_no_agent_approval(ws, monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_screening_unscreened_reset_folds_across_gates_and_readiness(ws):
+    source = ws.add_record("sample", kind="source", data={"title": "Resettable paper", "locator": "https://example.org/r1"})
+    ws.add_record("sample", kind="screening", data={"source_id": source["id"], "decision": "exclude", "rationale": "Quick exclude"})
+    readiness_excluded = call_workspace(ws.root, "project", "submission-readiness", {"project_id": "sample"})
+    fragility_excluded = next(c for c in readiness_excluded["checks"] if c["id"] == "bibliography.evidence_fragility")
+    assert fragility_excluded["metrics"]["active_sources"] == 0
+    gates_excluded = call_workspace(ws.root, "project", "gates", {"project_id": "sample"})
+    assert gates_excluded["stage1_coverage"]["counts"]["excluded"] == 1
+
+    ws.add_record("sample", kind="screening", data={"source_id": source["id"], "decision": "unscreened", "rationale": "Undo quick exclude"})
+    readiness_reset = call_workspace(ws.root, "project", "submission-readiness", {"project_id": "sample"})
+    fragility_reset = next(c for c in readiness_reset["checks"] if c["id"] == "bibliography.evidence_fragility")
+    assert fragility_reset["metrics"]["active_sources"] == 1
+    gates_reset = call_workspace(ws.root, "project", "gates", {"project_id": "sample"})
+    assert gates_reset["stage1_coverage"]["counts"]["excluded"] == 0
+    assert gates_reset["stage1_coverage"]["counts"]["included"] == 0
+    assert gates_reset["stage1_coverage"]["counts"]["unreviewed"] == 1
+
+    from research_hub.workspace.sync_hooks import WorkspaceSyncHooks
+
+    inline_src = ws.add_record(
+        "sample",
+        kind="source",
+        data={"title": "Inline screened paper", "locator": "https://example.org/r2", "screening": "include"},
+    )
+    ws.add_record("sample", kind="screening", data={"source_id": inline_src["id"], "decision": "unscreened", "rationale": "Reset inline"})
+    hooks = WorkspaceSyncHooks(ws, None)
+    _, _, _, sync_screenings = hooks._load_curated_sources("sample")
+    assert inline_src["id"] not in sync_screenings
