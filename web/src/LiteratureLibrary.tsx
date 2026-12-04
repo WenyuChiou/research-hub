@@ -1793,12 +1793,6 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                     )}
                     {registeredNativeSummary(record) && <span className="catalog-indicator good">{t("catalogNativeRegistered")}</span>}
                     {missingSummary(record) && <span className="catalog-indicator muted">{t("catalogNeedsSummary")}</span>}
-                    {sourceTags(record).slice(0, 3).map((tag) => (
-                      <span key={tag} className={`tag-chip label-tone-${classifyLabelTone(tag)}`}><GitHubLabelText label={tag} /></span>
-                    ))}
-                    {sourceTags(record).length > 3 && (
-                      <span className="tag-chip tag-chip-more">+{sourceTags(record).length - 3}</span>
-                    )}
                   </td>
                 </tr>
               );})}</tbody>
@@ -2035,13 +2029,12 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
             {note && <p className="catalog-missing">{t("libraryReadOnly")}</p>}
             {!note && <div className="catalog-triage-bar">
               <details className="catalog-screening">
-                <summary>
+                <summary title={t("catalogScreeningHelp")}>
                   <span>{t("catalogScreening")}</span>
                   <span className={`badge ${selectedDecision === "include" ? "good" : selectedDecision === "exclude" ? "danger" : "warn"}`}>
                     {selectedDecision === "include" ? `✓ ${t("include")}` : selectedDecision === "exclude" ? `✕ ${t("exclude")}` : t("catalogNeedsScreening")}
                   </span>
                 </summary>
-                <p className="small muted">{t("catalogScreeningHelp")}</p>
                 {latest && <div className="catalog-saved-screening" role="status"><strong>{statusLabel(text(latest.data.decision), t)}</strong><ReadText value={text(latest.data.rationale)} /></div>}
                 <MutationForm key={selected.id} t={t} submit={t("catalogSaveScreening")} fields={[
                   {name:"decision",label:t("decision"),options:[{value:"include",label:t("include")},{value:"exclude",label:t("exclude")}]},
@@ -2072,9 +2065,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                     </span>
                   </summary>
                   {curationOpen && (
-                    <>
-                      <p className="small muted">{t("catalogEditMetaHelp")}</p>
-                      <SourceCurationForm
+                    <SourceCurationForm
                         key={sourceId}
                         draft={selectedDraft}
                         dirty={selectedDraftDirty}
@@ -2124,7 +2115,6 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                           }
                         }}
                       />
-                    </>
                   )}
                 </details>
                 );

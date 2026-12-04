@@ -55,6 +55,7 @@ interface ImpactReport {
     reason: string;
     acceptance_current: false;
   }[];
+  stale_impact?: import("./types").StaleImpactSummary;
   automatic_semantic_sync: false;
 }
 
@@ -1376,6 +1377,20 @@ export function ManuscriptTools({
             ))
           ) : (
             <p className="small">{t("noStaleTasks")}</p>
+          )}
+          {impact.stale_impact?.has_stale && (
+            <>
+              <h4>{t("dependenciesTitle")}</h4>
+              <div className="p1-dep-list">
+                {impact.stale_impact.stale_nodes.map((node) => (
+                  <article className="impact-entry" key={`${node.kind}:${node.id}`}>
+                    <code>{node.kind}:{node.id}</code>
+                    <span className="badge warn">{t("staleNeedsReview")}</span>
+                    <span className="small muted">{node.triggers.join(", ")}</span>
+                  </article>
+                ))}
+              </div>
+            </>
           )}
           <InspectJson title={t("inspect")} value={impact} />
         </section>

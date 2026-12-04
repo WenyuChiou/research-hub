@@ -3,15 +3,15 @@
 .sync-hooks-hub {
   display: grid;
   gap: 10px;
-  padding: 12px 14px;
-  background: var(--surface-tint);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 6px 0 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   min-width: 0;
 }
 
 .sync-hooks-hub.is-compact {
-  padding: 10px 12px;
+  padding: 4px 0;
   gap: 8px;
 }
 

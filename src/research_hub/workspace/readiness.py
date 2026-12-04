@@ -623,6 +623,87 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
         })
 
     # ------------------------------------------------------------------
+    # Optional / Violation-Triggered Stage Gates & Artifact Lineage (v1.8.0)
+    # Emitted when Stage 1–3 contracts or dependency edges apply, preserving
+    # exact 5-pillar category sets for clean minimal legacy workspaces.
+    # ------------------------------------------------------------------
+    from .stage_gates import assess_project_gates
+    stage_gates = assess_project_gates(workspace, project_id)
+    stale_impact = workspace.compute_stale_impact(
+        project_id,
+        artifacts=artifacts,
+        records=records,
+        run_verification=run_verification,
+    )
+
+    cg = stage_gates["claim_grounding"]
+    if cg["status"] == "block":
+        checks.append({
+            "id": "stage_gates.claim_grounding",
+            "category": "stage_gates",
+            "title": "Claim-to-source receipt grounding",
+            "status": "block",
+            "detail": "; ".join(v["message"] for v in cg["violations"][:3]),
+            "metrics": {"violation_count": len(cg["violations"])},
+            "waivable": True,
+        })
+
+    s1 = stage_gates["stage1_coverage"]
+    s1_hard = [b for b in s1["blockers"] if b in {"body-completeness-incomplete", "discovery-profile-unreadable", "discovery-needs-residual"}]
+    if s1_hard:
+        checks.append({
+            "id": "stage_gates.stage1_coverage",
+            "category": "stage_gates",
+            "title": "Stage 1 discovery & body completeness",
+            "status": "block" if any(b in {"body-completeness-incomplete", "discovery-profile-unreadable"} for b in s1_hard) else "warn",
+            "detail": f"Stage 1 gate issue(s): {', '.join(s1_hard)}.",
+            "metrics": {"blockers": s1_hard, "body_completeness": s1["body_completeness_counts"]},
+            "waivable": True,
+        })
+
+    dr = stage_gates["direction_review"]
+    rp = stage_gates["research_plan"]
+    if dr.get("exists") or rp.get("exists"):
+        plan_issues: list[str] = []
+        if dr.get("exists") and not dr.get("valid"):
+            plan_issues.append(f"direction_review invalid ({dr.get('error', 'invalid')})")
+        elif dr.get("exists") and not dr.get("eligible_for_design"):
+            plan_issues.append(f"direction_review disposition={dr.get('disposition')}")
+        if rp.get("exists") and not rp.get("ready_for_execution_gate"):
+            plan_issues.extend(rp.get("blocking_reasons") or [])
+            if rp.get("blocking_unknowns"):
+                plan_issues.append(f"{len(rp['blocking_unknowns'])} unresolved blocking unknown(s)")
+            if rp.get("blocked_conditions"):
+                plan_issues.append(f"{len(rp['blocked_conditions'])} blocked condition(s)")
+        checks.append({
+            "id": "stage_gates.design_and_plan",
+            "category": "stage_gates",
+            "title": "Direction review & structured research plan",
+            "status": "block" if plan_issues else "pass",
+            "detail": "; ".join(plan_issues[:3]) if plan_issues else "Stage 2/3 direction review and research plan gates passed.",
+            "waivable": True,
+        })
+
+    if stale_impact["dependency_count"] > 0 or stale_impact["stale_claim_ids"]:
+        checks.append({
+            "id": "lineage.stale_dependencies",
+            "category": "lineage",
+            "title": "Artifact dependency freshness & downstream review",
+            "status": "warn" if stale_impact["has_stale"] else "pass",
+            "detail": (
+                f"{stale_impact['stale_count']} downstream item(s) marked stale / needs review across "
+                f"{stale_impact['dependency_count']} tracked dependency edge(s)."
+                if stale_impact["has_stale"]
+                else f"All {stale_impact['dependency_count']} tracked dependency edge(s) are current."
+            ),
+            "metrics": {
+                "dependency_count": stale_impact["dependency_count"],
+                "stale_count": stale_impact["stale_count"],
+            },
+            "waivable": True,
+        })
+
+    # ------------------------------------------------------------------
     # Snapshot fingerprint & waiver merging
     # ------------------------------------------------------------------
     def _observed_artifact_hash(artifact: dict) -> str:
@@ -764,6 +845,12 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
             "errors": run_errors,
             "warnings": run_warnings,
         },
+        "stage_gates": {
+            "dependencies_digest": stale_impact["dependencies_digest"],
+            "stale_count": stale_impact["stale_count"],
+            "research_plan_sha256": rp.get("sha256"),
+            "direction_review_sha256": dr.get("review_sha256"),
+        },
     }
     snapshot_fingerprint = digest(fingerprint_payload)
 
@@ -838,6 +925,8 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
         "checks": checks,
         "waivers": evaluated_waivers,
         "snapshot_fingerprint": snapshot_fingerprint,
+        "stage_gates": stage_gates,
+        "stale_impact": stale_impact,
         "publication_authorized": False,
         "semantic_acceptance": "not_performed",
     }

@@ -383,6 +383,8 @@ const READINESS_CATEGORY_ORDER = [
   "paper_memory",
   "bibliography",
   "run_receipts",
+  "stage_gates",
+  "lineage",
 ] as const;
 
 function verdictBadgeTone(verdict: ReadinessVerdict): string {

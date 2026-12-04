@@ -271,6 +271,134 @@ export interface TaskPreviewResponse {
   baseline_observed_sha256?: string | null;
   candidates: TaskPreviewCandidate[];
 }
+export interface StaleImpactNode {
+  kind: string;
+  id: string;
+  status: "stale_needs_review" | string;
+  direct: boolean;
+  triggers: string[];
+}
+
+export interface StaleImpactSummary {
+  dependency_count: number;
+  has_stale: boolean;
+  stale_count: number;
+  stale_nodes: StaleImpactNode[];
+  stale_artifact_ids: string[];
+  stale_claim_ids: string[];
+  stale_figure_ids: string[];
+  stale_manuscript_ids: string[];
+  dependencies_digest: string;
+}
+
+export interface ArtifactDependency {
+  id: string;
+  project_id: string;
+  upstream_kind: string;
+  upstream_id: string;
+  upstream_sha256?: string | null;
+  downstream_kind: string;
+  downstream_id: string;
+  relation: string;
+  note?: string;
+  created_at: string;
+}
+
+export interface StageGatesSummary {
+  project_id: string;
+  stage1_coverage: {
+    status: "ready" | "incomplete" | "not-started" | string;
+    blockers: string[];
+    advisory: string[];
+    counts: {
+      sources: number;
+      included: number;
+      excluded: number;
+      unreviewed: number;
+    };
+    body_completeness_counts: {
+      confirmed: number;
+      pending: number;
+      incomplete: number;
+      unassessed: number;
+    };
+  };
+  claim_grounding: {
+    status: "pass" | "warn" | "block" | string;
+    total_claims: number;
+    checked_claims: number;
+    violations: Array<{
+      code: string;
+      claim_id: string;
+      message: string;
+      [key: string]: unknown;
+    }>;
+    advisory: Array<{
+      code: string;
+      claim_id: string;
+      message: string;
+      [key: string]: unknown;
+    }>;
+  };
+  direction_review: {
+    exists: boolean;
+    valid: boolean | null;
+    eligible_for_design: boolean | null;
+    disposition?: string;
+    error?: string;
+    review_sha256?: string | null;
+  };
+  design_brief: {
+    exists: boolean;
+    status: string;
+    approved: boolean;
+    ready_for_downstream: boolean;
+    ready_for_confirmatory: boolean;
+    sharpened_rq?: string;
+    blocking_reasons: string[];
+    confirmatory_blocking_reasons?: string[];
+  };
+  research_plan: {
+    exists: boolean;
+    valid: boolean;
+    schema_version?: string | null;
+    plan_id?: string | null;
+    version?: number | null;
+    ready_for_execution_gate: boolean;
+    blocking_reasons: string[];
+    blocking_unknowns: Array<{ unknown_id: string; description: string; resolve_before?: string }>;
+    blocked_conditions: Array<{ condition_ref: string; disposition: string; response?: string }>;
+  };
+  blocking_reasons: string[];
+}
+
+export interface DecisionPreview {
+  project_id: string;
+  archetype?: string;
+  contribution_type?: string | null;
+  approved_question?: string;
+  rq_aligned?: boolean;
+  readiness_level: string;
+  stale_artifacts?: string[];
+  affected_claims?: string[];
+  stale_impact?: StaleImpactSummary | null;
+  stage_gates?: StageGatesSummary | null;
+  run_warnings?: string[];
+  run_errors?: string[];
+  [key: string]: unknown;
+}
+
+export interface ProjectGatesResponse extends StageGatesSummary {
+  ok: true;
+}
+
+export interface ProjectDependenciesResponse {
+  ok: true;
+  project_id: string;
+  dependencies: ArtifactDependency[];
+  stale_impact: StaleImpactSummary;
+}
+
 export interface ProjectDetail {
   ok: true;
   project: Project;
@@ -281,6 +409,9 @@ export interface ProjectDetail {
   manuscript: Record<string, unknown> | null;
   paper_authority?: PaperAuthority | null;
   workflow: Record<string, unknown> | null;
+  decision_preview?: DecisionPreview | null;
+  stage_gates?: StageGatesSummary | null;
+  stale_impact?: StaleImpactSummary | null;
   warnings: string[];
 }
 export interface SearchResult {
@@ -464,7 +595,9 @@ export type ReadinessCategory =
   | "delivery_candidates"
   | "paper_memory"
   | "bibliography"
-  | "run_receipts";
+  | "run_receipts"
+  | "stage_gates"
+  | "lineage";
 
 export interface SubmissionReadinessCheckWaiver {
   actor?: string;

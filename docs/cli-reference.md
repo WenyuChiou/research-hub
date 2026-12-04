@@ -512,3 +512,13 @@ research-hub project submission-waiver --root ROOT --project PROJECT --check-id 
 ```
 
 `submission-readiness` is strictly read-only (`publication_authorized: false`) and never modifies Tier A delivery preparation. `submission-waiver` requires an interactive terminal (or `X-Human-Token` over local HTTP) and binds waivers to the current `snapshot_fingerprint`. See [Workspace guide](workspace-guide.md) for REST endpoints.
+
+### `project gates`, `project dependencies`, `project direction-review`, & `project research-plan`
+Evaluate deterministic Stage 1–3 gates (`body_completeness`, claim-to-receipt grounding, 5-axis direction review, `design_brief.md`, and `Stage3ResearchPlan` v1.1) and manage acyclic `artifact_dependencies` for `stale / needs review` propagation:
+
+```bash
+research-hub project gates --root ROOT --project PROJECT --json
+research-hub project direction-review --root ROOT --project PROJECT [--path PATH] --json
+research-hub project research-plan --root ROOT --project PROJECT [--path PATH] --json
+research-hub project dependencies --root ROOT --project PROJECT --action list|add|remove [--upstream-kind KIND --upstream-id ID --downstream-kind KIND --downstream-id ID --relation derived_from|cites|supports|renders|feeds|validates] [--dependency-id DEP_ID] --json
+```

@@ -10,7 +10,13 @@ import { ComposerSessions } from "./composerSession";
 import { artifactReference } from "./sourceStorage";
 import { linkedSourceArtifact, sourceArtifactLabels } from "./sourceArtifact";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, segment } from "./api";
+import {
+  addProjectDependency,
+  api,
+  getProjectDependencies,
+  removeProjectDependency,
+  segment,
+} from "./api";
 import {
   Disclosure,
   EmptyState,
@@ -158,6 +164,51 @@ export function ProjectPages({
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [intakeIntent, setIntakeIntent] = useState(0);
   const [prepareIntent, setPrepareIntent] = useState(0);
+  const [dependencies, setDependencies] = useState<
+    import("./types").ArtifactDependency[]
+  >([]);
+  const [depLoading, setDepLoading] = useState(false);
+  const [depBusy, setDepBusy] = useState(false);
+  const [depError, setDepError] = useState<string | null>(null);
+  const [depForm, setDepForm] = useState({
+    upstream_kind: "artifact",
+    upstream_id: "",
+    downstream_kind: "figure",
+    downstream_id: "",
+    relation: "derived_from",
+    note: "",
+  });
+
+  useEffect(() => {
+    setDependencies([]);
+    if (page !== "design") return;
+    let active = true;
+    const ctrl = new AbortController();
+    setDepLoading(true);
+    setDepError(null);
+    getProjectDependencies(detail.project.id, ctrl.signal)
+      .then((res) => {
+        if (active && res?.dependencies) {
+          setDependencies(res.dependencies);
+        }
+      })
+      .catch((err) => {
+        if (!active || ctrl.signal.aborted) return;
+        const msg = err instanceof Error ? err.message : String(err ?? "");
+        const status = typeof err === "object" && err !== null && "status" in err ? (err as { status?: number }).status : undefined;
+        /* Legacy/mocked project test endpoints that return 404 for /dependencies stay quiet; real errors surface. */
+        if (status !== 404 && !msg.includes("(404)")) {
+          setDepError(msg || "Failed to load dependencies");
+        }
+      })
+      .finally(() => {
+        if (active) setDepLoading(false);
+      });
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
+  }, [page, detail.project.id, detail.stale_impact?.dependencies_digest]);
   const [sourceOpenVersion, setSourceOpenVersion] = useState(0);
   const [literatureViewRequest, setLiteratureViewRequest] = useState<{
     mode: "split" | "table" | "matrix";
@@ -455,6 +506,40 @@ export function ProjectPages({
         onReview={(taskId) => navigate("review", `review-task-${taskId}`)}
       />
       <div hidden={page !== "overview"} className="page-content">
+        {page === "overview" &&
+          (() => {
+            const staleCount = detail.stale_impact?.stale_count ?? 0;
+            const gateBlockers = detail.stage_gates?.blocking_reasons ?? [];
+            if (staleCount === 0 && gateBlockers.length === 0) return null;
+            return (
+              <details className="p1-stale-banner">
+                <summary>
+                  <span className="p1-banner-left">
+                    <span className="badge stale-amber">{t("staleNeedsReview")}</span>
+                    <span>
+                      {t("staleBannerTitle")} — {t("staleBannerDetail")}{" "}
+                      <strong>{staleCount + gateBlockers.length}</strong>{" "}
+                      {t("staleBannerItemsUnit")}
+                    </span>
+                  </span>
+                </summary>
+                <div className="p1-stale-banner-body">
+                  {(detail.stale_impact?.stale_nodes ?? []).map((node) => (
+                    <div key={`${node.kind}:${node.id}`} className="p1-dep-row">
+                      <code>{node.kind}:{node.id}</code>
+                      <span className="small muted">{node.triggers.join(", ")}</span>
+                    </div>
+                  ))}
+                  {gateBlockers.map((reason) => (
+                    <div key={reason} className="p1-dep-row">
+                      <span className="badge warn">{t("gateBlocked")}</span>
+                      <span className="small muted">{reason}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            );
+          })()}
         {page === "overview" && (
           <ResearchStageStepper
             sources={curatedActiveSources}
@@ -466,6 +551,8 @@ export function ProjectPages({
             warnings={detail.warnings}
             actions={detail.actions}
             tasks={detail.tasks}
+            staleImpact={detail.stale_impact}
+            stageGates={detail.stage_gates}
             currentPage={page}
             locale={locale}
             onNavigate={(targetPage) => navigate(targetPage)}
@@ -1088,6 +1175,20 @@ export function ProjectPages({
                         const linkedIds = Array.isArray(record.data.source_ids)
                           ? record.data.source_ids
                           : [];
+                        const staleNode = detail.stale_impact?.stale_nodes?.find(
+                          (n) => n.kind === "claim" && n.id === record.id,
+                        );
+                        const claimViolation =
+                          detail.stage_gates?.claim_grounding?.violations?.find(
+                            (v) => v.claim_id === record.id,
+                          );
+                        const isStaleClaim =
+                          Boolean(staleNode) ||
+                          Boolean(
+                            detail.stale_impact?.stale_claim_ids?.includes(
+                              record.id,
+                            ),
+                          );
                         return (
                           <article
                             className="research-record evidence-claim-card"
@@ -1099,11 +1200,32 @@ export function ProjectPages({
                               <span className="evidence-claim-num">
                                 {t("evidenceClaimLabel")} #{index + 1}
                               </span>
-                              <StatusBadge
-                                status={textValue(record.data.verification_status || "unverified")}
-                                t={t}
-                              />
+                              <div className="evidence-claim-badges">
+                                {isStaleClaim && (
+                                  <span
+                                    className="badge stale-amber"
+                                    title={staleNode?.triggers?.join(", ")}
+                                  >
+                                    {t("staleNeedsReview")}
+                                  </span>
+                                )}
+                                {claimViolation && (
+                                  <span
+                                    className="badge danger"
+                                    title={claimViolation.message}
+                                  >
+                                    {t("claimGroundingMismatch")}
+                                  </span>
+                                )}
+                                <StatusBadge
+                                  status={textValue(record.data.verification_status || "unverified")}
+                                  t={t}
+                                />
+                              </div>
                             </div>
+                            {claimViolation && (
+                              <p className="small muted">{claimViolation.message}</p>
+                            )}
                             <ReadText value={record.data.text} />
                             <div className="evidence-links">
                               <SmallLabel>{t("sourceIds")}</SmallLabel>
@@ -1213,6 +1335,292 @@ export function ProjectPages({
 
       <div hidden={page !== "design"} className="page-content">
         <div className="page-grid">
+          <Panel title={t("stageGatesTitle")}>
+            {(() => {
+              const gates = detail.stage_gates;
+              const stale = detail.stale_impact;
+              const preview = detail.decision_preview;
+              const gateRows = [
+                {
+                  key: "s1",
+                  label: t("stageGatesStage1Coverage"),
+                  tone:
+                    gates?.stage1_coverage?.status === "ready"
+                      ? "good"
+                      : gates?.stage1_coverage?.status === "incomplete"
+                        ? "warn"
+                        : "neutral",
+                  text:
+                    gates?.stage1_coverage?.status === "ready"
+                      ? t("gateReady")
+                      : gates?.stage1_coverage?.status === "incomplete"
+                        ? t("gateIncomplete")
+                        : t("gateMissing"),
+                  detail: (gates?.stage1_coverage?.blockers ?? []).join(", "),
+                },
+                {
+                  key: "cg",
+                  label: t("stageGatesClaimGrounding"),
+                  tone:
+                    gates?.claim_grounding?.status === "block"
+                      ? "danger"
+                      : gates?.claim_grounding?.status === "warn"
+                        ? "warn"
+                        : "good",
+                  text:
+                    gates?.claim_grounding?.status === "block"
+                      ? t("gateBlocked")
+                      : t("gateReady"),
+                  detail: (gates?.claim_grounding?.violations ?? [])
+                    .map((v) => v.message)
+                    .join("; "),
+                },
+                {
+                  key: "dr",
+                  label: t("stageGatesDirectionReview"),
+                  tone: !gates?.direction_review?.exists
+                    ? "neutral"
+                    : gates.direction_review.valid &&
+                        gates.direction_review.eligible_for_design
+                      ? "good"
+                      : "warn",
+                  text: !gates?.direction_review?.exists
+                    ? t("gateMissing")
+                    : gates.direction_review.valid &&
+                        gates.direction_review.eligible_for_design
+                      ? t("gateReady")
+                      : t("gateBlocked"),
+                  detail: gates?.direction_review?.error || "",
+                },
+                {
+                  key: "db",
+                  label: t("stageGatesDesignBrief"),
+                  tone:
+                    preview?.readiness_level === "confirmatory_ready" ||
+                    preview?.readiness_level === "scaffold_ready"
+                      ? "good"
+                      : gates?.design_brief?.exists
+                        ? "warn"
+                        : "neutral",
+                  text:
+                    preview?.readiness_level === "confirmatory_ready"
+                      ? t("briefLevelConfirmatory")
+                      : preview?.readiness_level === "scaffold_ready"
+                        ? t("briefLevelScaffold")
+                        : preview?.readiness_level === "draft"
+                          ? t("briefLevelDraft")
+                          : preview?.readiness_level === "unavailable"
+                            ? t("briefLevelUnavailable")
+                            : gates?.design_brief?.exists
+                              ? t("gateIncomplete")
+                              : t("gateMissing"),
+                  detail: (gates?.design_brief?.blocking_reasons ?? []).join("; "),
+                },
+                {
+                  key: "rp",
+                  label: t("stageGatesResearchPlan"),
+                  tone: !gates?.research_plan?.exists
+                    ? "neutral"
+                    : gates.research_plan.ready_for_execution_gate
+                      ? "good"
+                      : "warn",
+                  text: !gates?.research_plan?.exists
+                    ? t("gateMissing")
+                    : gates.research_plan.ready_for_execution_gate
+                      ? t("gateReady")
+                      : t("gateBlocked"),
+                  detail: (gates?.research_plan?.blocking_reasons ?? []).join("; "),
+                },
+              ];
+              const staleKeys = new Set(
+                (stale?.stale_nodes ?? []).map((n) => `${n.kind}:${n.id}`),
+              );
+              return (
+                <>
+                  <div className="p1-gate-strip">
+                    {gateRows.map((row) => (
+                      <div key={row.key} className="p1-gate-row">
+                        <span className="p1-gate-label">{row.label}</span>
+                        <span className={`badge ${row.tone}`} title={row.detail || undefined}>
+                          {row.text}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="p1-deps-section">
+                    <div className="p1-deps-header">
+                      <SmallLabel>{t("dependenciesTitle")}</SmallLabel>
+                      <span className="count">{dependencies.length}</span>
+                    </div>
+                    {depLoading && <p className="small muted">…</p>}
+                    {depError && <p className="small">{depError}</p>}
+                    {dependencies.length ? (
+                      <div className="p1-dep-list">
+                        {dependencies.map((dep) => {
+                          const isStale =
+                            staleKeys.has(`${dep.upstream_kind}:${dep.upstream_id}`) ||
+                            staleKeys.has(`${dep.downstream_kind}:${dep.downstream_id}`);
+                          return (
+                            <div key={dep.id} className="p1-dep-row">
+                              <span className="p1-dep-edge">
+                                <code>{dep.upstream_kind}:{dep.upstream_id}</code>
+                                <span aria-hidden="true"> → </span>
+                                <code>{dep.downstream_kind}:{dep.downstream_id}</code>
+                                <span className="small muted"> ({dep.relation})</span>
+                              </span>
+                              <span className="p1-dep-actions">
+                                {isStale && (
+                                  <span className="badge stale-amber">
+                                    {t("dependenciesStaleNode")}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  className="button text-button small"
+                                  disabled={depBusy}
+                                  onClick={async () => {
+                                    setDepError(null);
+                                    setDepBusy(true);
+                                    try {
+                                      const res = await removeProjectDependency(
+                                        detail.project.id,
+                                        dep.id,
+                                      );
+                                      setDependencies(res.dependencies);
+                                      await onSaved(t("dependenciesRemoved"));
+                                    } catch (err) {
+                                      setDepError(err instanceof Error ? err.message : String(err));
+                                    } finally {
+                                      setDepBusy(false);
+                                    }
+                                  }}
+                                >
+                                  {t("dependenciesRemove")}
+                                </button>
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="small muted">{t("dependenciesEmpty")}</p>
+                    )}
+                    <Disclosure title={t("dependenciesAdd")}>
+                      <form
+                        className="p1-dep-form"
+                        onSubmit={async (event) => {
+                          event.preventDefault();
+                          setDepError(null);
+                          setDepBusy(true);
+                          try {
+                            const res = await addProjectDependency(detail.project.id, depForm);
+                            setDependencies(res.dependencies);
+                            setDepForm((prev) => ({
+                              ...prev,
+                              upstream_id: "",
+                              downstream_id: "",
+                              note: "",
+                            }));
+                            await onSaved(t("dependenciesRecorded"));
+                          } catch (err) {
+                            setDepError(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setDepBusy(false);
+                          }
+                        }}
+                      >
+                        <div className="field">
+                          <label>{t("dependenciesUpstream")}</label>
+                          <select
+                            aria-label={t("dependenciesUpstream")}
+                            value={depForm.upstream_kind}
+                            onChange={(e) =>
+                              setDepForm((p) => ({ ...p, upstream_kind: e.target.value }))
+                            }
+                          >
+                            {["artifact", "source", "analysis", "claim", "figure", "table", "run"].map(
+                              (k) => (
+                                <option key={k} value={k}>
+                                  {k}
+                                </option>
+                              ),
+                            )}
+                          </select>
+                          <input
+                            aria-label={`${t("dependenciesUpstream")} ID`}
+                            placeholder="ID"
+                            value={depForm.upstream_id}
+                            onChange={(e) =>
+                              setDepForm((p) => ({ ...p, upstream_id: e.target.value }))
+                            }
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label>{t("dependenciesDownstream")}</label>
+                          <select
+                            aria-label={t("dependenciesDownstream")}
+                            value={depForm.downstream_kind}
+                            onChange={(e) =>
+                              setDepForm((p) => ({ ...p, downstream_kind: e.target.value }))
+                            }
+                          >
+                            {["figure", "table", "claim", "manuscript", "artifact", "analysis"].map(
+                              (k) => (
+                                <option key={k} value={k}>
+                                  {k}
+                                </option>
+                              ),
+                            )}
+                          </select>
+                          <input
+                            aria-label={`${t("dependenciesDownstream")} ID`}
+                            placeholder="ID"
+                            value={depForm.downstream_id}
+                            onChange={(e) =>
+                              setDepForm((p) => ({ ...p, downstream_id: e.target.value }))
+                            }
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label>{t("dependenciesRelation")}</label>
+                          <select
+                            aria-label={t("dependenciesRelation")}
+                            value={depForm.relation}
+                            onChange={(e) =>
+                              setDepForm((p) => ({ ...p, relation: e.target.value }))
+                            }
+                          >
+                            {["derived_from", "cites", "supports", "renders", "feeds", "validates"].map(
+                              (r) => (
+                                <option key={r} value={r}>
+                                  {r}
+                                </option>
+                              ),
+                            )}
+                          </select>
+                        </div>
+                        <div className="field">
+                          <label>{t("dependenciesNote")}</label>
+                          <input
+                            aria-label={t("dependenciesNote")}
+                            value={depForm.note}
+                            onChange={(e) =>
+                              setDepForm((p) => ({ ...p, note: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <button type="submit" className="button secondary small" disabled={depBusy}>
+                          {t("dependenciesAdd")}
+                        </button>
+                      </form>
+                    </Disclosure>
+                  </div>
+                </>
+              );
+            })()}
+          </Panel>
           <Panel title={t("analysis")}>
             {recordList(records("analysis"), "noAnalysis", (record) => (
               <>

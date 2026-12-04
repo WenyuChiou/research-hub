@@ -288,6 +288,11 @@ research-hub project submission-waiver --root ./my-study --project study --check
 
 `submission-readiness` (`GET /api/v1/projects/{id}/submission-readiness`) is strictly read-only (`publication_authorized: false`) and never alters Tier A `action prepare`. Explicit human waivers (`POST /api/v1/projects/{id}/submission-waiver` with `X-Human-Token`, or interactive terminal confirmation on CLI) bind to the current `snapshot_fingerprint` and become stale automatically whenever project inputs change.
 
+For deterministic Stage 1–3 gates and upstream-to-downstream lineage tracking (`v1.8.0`):
+
+- **`project gates` (`GET /api/v1/projects/{id}/gates`)** evaluates Stage 1 operational coverage & body completeness (`assess_body_completeness`), claim-to-source receipt ceilings (`claim_level <= source receipt`), optional 5-axis Stage 2 direction reviews (`POST .../direction-review`), `design_brief.md` readiness, and optional `Stage3ResearchPlan` v1.1 (`POST .../research-plan`), emitting `stage_gates` / `lineage` checks into `submission-readiness` whenever active or violated.
+- **`project dependencies` (`GET/POST /api/v1/projects/{id}/dependencies`)** tracks acyclic `artifact_dependencies` (`derived_from`, `cites`, `supports`, `renders`, `feeds`, `validates`) and propagates `stale / needs review` across `snapshot()`, `decision-preview`, and `manuscript impact` when upstream files or records change.
+
 <a id="boundaries-and-recovery"></a>
 
 ## Boundaries and recovery

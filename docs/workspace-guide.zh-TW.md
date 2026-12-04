@@ -282,6 +282,11 @@ research-hub project submission-waiver --root ./my-study --project study --check
 
 `submission-readiness`（`GET /api/v1/projects/{id}/submission-readiness`）嚴格唯讀（`publication_authorized: false`），絕不改動 Tier A `action prepare` 流程。明確的人工豁免（HTTP 端點 `POST /api/v1/projects/{id}/submission-waiver` 須附帶 `X-Human-Token`，CLI 則須在互動終端輸入確認）會綁定當前的 `snapshot_fingerprint`，只要專案輸入變動便會自動失效為過時狀態。
 
+若要執行確定性的階段 1–3 閘門檢核與上下游產物譜系追蹤（`v1.8.0`）：
+
+- **`project gates`（`GET /api/v1/projects/{id}/gates`）** 會檢查階段 1 覆蓋度與正文完整度（`assess_body_completeness`）、主張對來源憑證的等級上限（`claim_level <= source receipt`）、選用的五軸階段 2 方向審查（`POST .../direction-review`）、`design_brief.md` 整備度，以及選用的結構化研究計畫 `Stage3ResearchPlan` v1.1（`POST .../research-plan`）；當項目啟用或違規時，會同步回報至 `submission-readiness` 的 `stage_gates` 與 `lineage` 檢查項。
+- **`project dependencies`（`GET/POST /api/v1/projects/{id}/dependencies`）** 可紀錄無環的 `artifact_dependencies`（`derived_from`、`cites`、`supports`、`renders`、`feeds`、`validates`）；一旦上游檔案位元組或紀錄異動，系統會在 `snapshot()`、`decision-preview` 與 `manuscript impact` 自動標記下游項目為 `需重檢`（`stale / needs review`）。
+
 <a id="boundaries-and-recovery"></a>
 
 ## 邊界與復原
