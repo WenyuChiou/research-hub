@@ -507,6 +507,43 @@ export function StatusLed({
   );
 }
 
+export function ResearchHubLogo({
+  size = 24,
+  className = "",
+}: {
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      className={className ? `research-hub-logo ${className}` : "research-hub-logo"}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M7.5 26.8 L10.6 5.6 C18.8 5.6 23.6 8.3 22.8 13.1 C22.1 16.5 17.2 17.6 9.3 17.6"
+        stroke="var(--brand-primary, #004579)"
+        strokeWidth="3.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M15.2 17.6 L24.4 26.4"
+        stroke="var(--brand-secondary, #5b5bd6)"
+        strokeWidth="3.1"
+        strokeLinecap="round"
+      />
+      <circle cx="10.6" cy="5.6" r="2.1" fill="var(--brand-primary, #004579)" />
+      <circle cx="15.2" cy="17.6" r="2.5" fill="var(--brand-secondary, #5b5bd6)" />
+      <circle cx="24.4" cy="26.4" r="2.2" fill="var(--brand-secondary, #5b5bd6)" />
+    </svg>
+  );
+}
+
 const BRAND_NAMES: Record<BrandDestination, string> = {
   obsidian: "Obsidian",
   zotero: "Zotero",

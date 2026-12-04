@@ -225,6 +225,69 @@ export function buildCiteKeyMap(records: ResearchRecord[]): Map<string, string> 
   return map;
 }
 
+function shortAuthorStem(record: ResearchRecord): string {
+  const authors = parseStructuredAuthors(record.data.authors);
+  const rawFamily = (authors[0]?.family || "").normalize("NFKC").trim();
+  const ascii = rawFamily
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]/g, "");
+  if (ascii.length >= 2) {
+    const stem = ascii.slice(0, 3);
+    return stem.charAt(0).toUpperCase() + stem.slice(1).toLowerCase();
+  }
+  const unicodeChars = Array.from(rawFamily.replace(/[^\p{L}\p{M}\p{N}]/gu, ""));
+  if (unicodeChars.length >= 1) {
+    return unicodeChars.slice(0, 2).join("");
+  }
+  const rawTitle = cleanLine(text(record.data.title)).normalize("NFKC");
+  const titleToken = rawTitle
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]/g, "");
+  if (titleToken.length >= 2) {
+    const stem = titleToken.slice(0, 3);
+    return stem.charAt(0).toUpperCase() + stem.slice(1).toLowerCase();
+  }
+  const unicodeTitle = Array.from(rawTitle.replace(/[^\p{L}\p{M}\p{N}]/gu, ""));
+  if (unicodeTitle.length >= 1) {
+    return unicodeTitle.slice(0, 2).join("");
+  }
+  return "Ref";
+}
+
+function shortYearSuffix(record: ResearchRecord): string {
+  const digits = text(record.data.year).replace(/[^0-9]/g, "");
+  if (digits.length >= 4) return digits.slice(2, 4);
+  if (digits.length === 2) return digits;
+  return "nd";
+}
+
+/**
+ * Compact Undermind-style citation key (`Lin25`, `Pat24`) keyed deterministically by `record.id`.
+ */
+export function buildShortCiteKeyMap(records: ResearchRecord[]): Map<string, string> {
+  const used = new Set<string>();
+  const map = new Map<string, string>();
+  for (const record of records) {
+    const base = `${shortAuthorStem(record)}${shortYearSuffix(record)}`;
+    let candidate = base;
+    let idx = 1;
+    while (used.has(candidate)) {
+      const letter = idx < 26 ? String.fromCharCode(97 + idx) : `_${idx + 1}`;
+      candidate = `${base}${letter}`;
+      idx++;
+    }
+    used.add(candidate);
+    map.set(record.id, candidate);
+  }
+  return map;
+}
+
+export function formatShortCiteKey(record: ResearchRecord, shortMap?: Map<string, string>): string {
+  return shortMap?.get(record.id) ?? `${shortAuthorStem(record)}${shortYearSuffix(record)}`;
+}
+
 export function formatInTextCitation(record: ResearchRecord): string {
   const authors = parseStructuredAuthors(record.data.authors);
   const year = cleanLine(text(record.data.year)) || "n.d.";

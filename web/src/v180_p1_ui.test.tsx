@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentChatDrawer } from "./AgentChatDrawer";
 import { readinessCategoryLabel, translator } from "./i18n";
 import { LiteratureLibrary } from "./LiteratureLibrary";
 import { ProjectPages } from "./Pages";
@@ -286,5 +287,87 @@ describe("v1.8.0 P1 UI gates, lineage, and distilled library", () => {
     const tagGroup = screen.getByRole("group", { name: tEn("catalogFilterByTag") });
     await userEvent.click(within(tagGroup).getByRole("button", { name: /#hydrology/i }));
     expect(within(table).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("renders Undermind [AuthorYY] cite-key chips and switches cleanly into Timeline view", async () => {
+    const tEn = translator("en");
+    const sources: ResearchRecord[] = [
+      {
+        id: "s1",
+        kind: "source",
+        data: {
+          title: "Full-Text Hydrological Coupling",
+          authors: "Lin, Wei-Ting",
+          year: "2025",
+          locator: "https://example.org/lin25",
+          reading_scope: "full-text",
+        },
+      },
+      {
+        id: "s2",
+        kind: "source",
+        data: {
+          title: "Abstract Screening Baseline",
+          authors: "Patel, Aria",
+          year: "2024",
+          locator: "https://example.org/pat24",
+          reading_scope: "abstract-only",
+        },
+      },
+    ];
+    render(
+      <LiteratureLibrary
+        sources={sources}
+        screenings={[]}
+        curations={[]}
+        t={tEn}
+        onScreen={vi.fn()}
+        onPrepare={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText("Lin25").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Pat24").length).toBeGreaterThanOrEqual(1);
+
+    await userEvent.click(screen.getByRole("button", { name: tEn("catalogViewTimeline") }));
+    expect(screen.getByText(tEn("catalogTimelineTitle"))).toBeInTheDocument();
+    const col2024 = screen.getByRole("region", { name: "2024" });
+    await userEvent.click(within(col2024).getByRole("button", { name: /Pat24/i }));
+    expect(screen.getByRole("heading", { name: "Abstract Screening Baseline", level: 3 })).toBeInTheDocument();
+  });
+
+  it("renders docked AgentChatDrawer with knowledge popover and dock-side toggle", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(jsonResponse({ ok: true, available_engines: [] }))),
+    );
+    const onToggleDockSide = vi.fn();
+    render(
+      <AgentChatDrawer
+        open
+        docked
+        dockSide="right"
+        onToggleDockSide={onToggleDockSide}
+        knowledge={{ sources: 12, fullText: 7, claims: 4, artifacts: 3 }}
+        onClose={vi.fn()}
+        projectId="p1"
+        projectTitle="Hydrology IDE"
+        locale="en"
+        onApplied={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Where should we begin?")).toBeInTheDocument();
+    const knowledgeBtn = screen.getByRole("button", { name: /Chat knowledge/i });
+    await userEvent.click(knowledgeBtn);
+    expect(knowledgeBtn).toHaveAttribute("aria-expanded", "true");
+    expect(knowledgeBtn).toHaveAttribute("aria-controls");
+    expect(screen.getByText("12")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(knowledgeBtn).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByRole("button", { name: /Move chat to left/i }));
+    expect(onToggleDockSide).toHaveBeenCalledTimes(1);
   });
 });

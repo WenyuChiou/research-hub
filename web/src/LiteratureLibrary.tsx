@@ -14,9 +14,11 @@ import {
   buildCiteKeyMap,
   buildObsidianUri,
   buildRisExport,
+  buildShortCiteKeyMap,
   formatApaReference,
   formatInTextCitation,
   formatPandocCite,
+  formatShortCiteKey,
   makeCiteKey,
   resolveObsidianVaultName,
   resolveReadingScope,
@@ -54,7 +56,7 @@ type Organization =
   | "missing-summary"
   | "unscreened"
   | "archived";
-type ViewMode = "split" | "table" | "matrix";
+type ViewMode = "split" | "table" | "matrix" | "timeline";
 type SortKey = "default" | "year-desc" | "year-asc" | "title-asc" | "category-asc";
 
 export interface CategorySummaryGroup {
@@ -740,6 +742,10 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
     () => buildCiteKeyMap(allCuratedSources),
     [allCuratedSources],
   );
+  const shortCiteKeyMap = useMemo(
+    () => buildShortCiteKeyMap(allCuratedSources),
+    [allCuratedSources],
+  );
   const sources = useMemo(
     () => allCuratedSources.filter((record) => record.data.archived !== true),
     [allCuratedSources],
@@ -1235,6 +1241,20 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
               </svg>
               <span>{t("catalogViewMatrix")}</span>
             </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "timeline"}
+              data-tooltip={t("catalogViewTimelineTip")}
+              data-tooltip-pos="bottom-end"
+              onClick={() => setViewMode("timeline")}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <rect x="4" y="5" width="4" height="14" rx="1" />
+                <rect x="10" y="9" width="4" height="10" rx="1" />
+                <rect x="16" y="4" width="4" height="15" rx="1" />
+              </svg>
+              <span>{t("catalogViewTimeline")}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1580,6 +1600,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
               <table className="catalog-master-table">
                 <thead>
                   <tr>
+                    <th scope="col" className="col-key">{t("catalogKeyCol")}</th>
                     <th scope="col">
                       <button
                         type="button"
@@ -1625,6 +1646,13 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                     return (
                       <tr key={record.id} className={selected?.id === record.id ? "is-selected" : undefined}>
                         <td>
+                          <span
+                            className={`cite-key-chip${readingScopeTone(record) === "full" ? " is-fulltext" : ""}`}
+                          >
+                            {formatShortCiteKey(record, shortCiteKeyMap)}
+                          </span>
+                        </td>
+                        <td>
                           <button
                             type="button"
                             className="catalog-master-title"
@@ -1642,7 +1670,11 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                           </button>
                           {Boolean(authors || venue || record.kind === "library-note") && (
                             <span className="catalog-submeta">
-                              {[authors, venue, record.kind === "library-note" ? t("libraryNoteOrigin") : null].filter(Boolean).join(" · ")}
+                              {authors && <span>{authors}</span>}
+                              {authors && (venue || record.kind === "library-note") && " · "}
+                              {venue && <em className="catalog-venue">{venue}</em>}
+                              {venue && record.kind === "library-note" && " · "}
+                              {record.kind === "library-note" && <span>{t("libraryNoteOrigin")}</span>}
                             </span>
                           )}
                           {sourceTags(record).length > 0 && (
@@ -1758,6 +1790,86 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
           }}
         />
       )}
+      {viewMode === "timeline" && (() => {
+        const groups = new Map<string, ResearchRecord[]>();
+        for (const record of sortedVisible) {
+          const digits = text(record.data.year).replace(/[^0-9]/g, "");
+          const yrKey = digits.length >= 4 ? digits.slice(0, 4) : "__nd__";
+          const bucket = groups.get(yrKey);
+          if (bucket) bucket.push(record);
+          else groups.set(yrKey, [record]);
+        }
+        const orderedKeys = [...groups.keys()].sort((a, b) => {
+          if (a === "__nd__") return 1;
+          if (b === "__nd__") return -1;
+          return Number(b) - Number(a);
+        });
+        return (
+          <div className="catalog-timeline-view">
+            <div className="catalog-timeline-header">
+              <div>
+                <h3>{t("catalogTimelineTitle")}</h3>
+                <p className="small muted" style={{ margin: 0 }}>{t("catalogTimelineSubtitle")}</p>
+              </div>
+              <div className="catalog-timeline-legend">
+                <span className="catalog-timeline-legend-item">
+                  <span className="cite-key-chip is-fulltext">Key</span>
+                  <span>{t("catalogFullTextDeclared")}</span>
+                </span>
+                <span className="catalog-timeline-legend-item">
+                  <span className="cite-key-chip">Key</span>
+                  <span>{t("catalogAbstractOnly")} / {t("catalogMetadataOnly")}</span>
+                </span>
+              </div>
+            </div>
+            {orderedKeys.length > 0 ? (
+              <div className="catalog-timeline-columns">
+                {orderedKeys.map((yrKey) => {
+                  const items = groups.get(yrKey) ?? [];
+                  const yrLabel = yrKey === "__nd__" ? t("catalogTimelineNoYear") : yrKey;
+                  return (
+                    <section key={yrKey} className="catalog-timeline-col" aria-label={yrLabel}>
+                      <div className="catalog-timeline-col-head">
+                        <span className="catalog-timeline-year">{yrLabel}</span>
+                        <span className="catalog-timeline-count">{items.length}</span>
+                      </div>
+                      <div className="catalog-timeline-items">
+                        {items.map((record) => {
+                          const scopeTone = readingScopeTone(record);
+                          return (
+                            <button
+                              key={record.id}
+                              type="button"
+                              className="catalog-timeline-card"
+                              onClick={() => {
+                                setSelectionMissing(false);
+                                setSelectedId(record.id);
+                                setReaderOpen(true);
+                                focusRequested.current = true;
+                                setViewMode("split");
+                              }}
+                            >
+                              <span className={`cite-key-chip${scopeTone === "full" ? " is-fulltext" : ""}`} dir="ltr">
+                                {formatShortCiteKey(record, shortCiteKeyMap)}
+                              </span>
+                              {" "}
+                              <span className="catalog-timeline-card-title">{text(record.data.title)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="catalog-empty-state">
+                <p className="catalog-empty">{poolSources.length ? t("catalogNoMatches") : t("noSources")}</p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
       <div className="catalog-workspace" hidden={viewMode !== "split"}>
         {!categoryHost && categoryFilters}
         <div className="catalog-list" ref={list} hidden={compact && readerOpen}>
@@ -1785,6 +1897,9 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                   <td className="catalog-list-year">{text(record.data.year) || "—"}</td>
                   <td><span className={`catalog-cat-pill catalog-cat-pill-sm label-tone-${classifyLabelTone(category(record))}`}><span className="gh-label-dot" aria-hidden="true" /><span>{categoryName(category(record), t)}</span></span></td>
                   <td>
+                    <span className={`cite-key-chip${readingScopeTone(record) === "full" ? " is-fulltext" : ""}`}>
+                      {formatShortCiteKey(record, shortCiteKeyMap)}
+                    </span>
                     <span className={`scope-pill scope-${readingScopeTone(record)} catalog-scope`}>{readingScope(record, t)}</span>
                     {record.kind === "source" && (
                       decision === "include" ? <span className="badge good catalog-item-state">✓ {t("include")}</span>
@@ -1818,6 +1933,9 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
             <div className="catalog-detail-header">
             <div className="catalog-detail-top">
               <div className="catalog-meta">
+                <span className={`cite-key-chip${readingScopeTone(selected) === "full" ? " is-fulltext" : ""}`}>
+                  {formatShortCiteKey(selected, shortCiteKeyMap)}
+                </span>
                 <span className="catalog-year-pill">{text(selected.data.year) || "—"}</span>
                 <span className={`catalog-cat-pill label-tone-${classifyLabelTone(category(selected))}`}>
                   <span className="gh-label-dot" aria-hidden="true" />
