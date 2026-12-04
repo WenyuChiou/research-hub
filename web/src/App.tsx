@@ -1,4 +1,11 @@
-import { AgentChatDrawer } from "./AgentChatDrawer";
+import {
+  AgentChatDrawer,
+  createEmptyAgentSession,
+  type AgentChatSession,
+  type AgentKnowledgeSummary,
+} from "./AgentChatDrawer";
+import { ResearchHubLogo } from "./BrandIcons";
+import { resolveReadingScope } from "./citations";
 import { CommandPalette, useCommandPaletteShortcut } from "./CommandPalette";
 import { discoveryRoute } from "./Discovery";
 import { ComposerSessions } from "./composerSession";
@@ -173,6 +180,41 @@ export default function App() {
   }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [agentDockSide, setAgentDockSide] = useState<"left" | "right">("right");
+  const [agentSessions, setAgentSessions] = useState<Record<string, AgentChatSession>>(() =>
+    Object.create(null) as Record<string, AgentChatSession>,
+  );
+  const closeAgent = useCallback(() => setAgentOpen(false), []);
+  const handleAgentSessionChange = useCallback(
+    (targetProjectId: string, updater: (prev: AgentChatSession) => AgentChatSession) => {
+      if (!targetProjectId) return;
+      setAgentSessions((prev) => {
+        const next = Object.assign(Object.create(null), prev) as Record<string, AgentChatSession>;
+        const current = Object.hasOwn(prev, targetProjectId)
+          ? prev[targetProjectId]
+          : createEmptyAgentSession();
+        next[targetProjectId] = updater(current);
+        return next;
+      });
+    },
+    [],
+  );
+  const [isWideDesktop, setIsWideDesktop] = useState<boolean>(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(min-width: 1380px)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(min-width: 1380px)");
+    const update = () => setIsWideDesktop(mql.matches);
+    update();
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", update);
+      return () => mql.removeEventListener("change", update);
+    }
+    return undefined;
+  }, []);
   useCommandPaletteShortcut(() => setPaletteOpen((open) => !open));
   useEffect(() => {
     const onAgentShortcut = (event: KeyboardEvent) => {
@@ -715,6 +757,18 @@ export default function App() {
         : [],
     [activeDetail],
   );
+  const agentKnowledge = useMemo<AgentKnowledgeSummary>(
+    () => ({
+      sources: activeCuratedSources.filter((r) => r.kind === "source").length,
+      fullText: activeCuratedSources.filter(
+        (r) => r.kind === "source" && resolveReadingScope(r.data) === "full-text",
+      ).length,
+      claims: activeDetail?.records.filter((r) => r.kind === "claim").length ?? 0,
+      artifacts: activeDetail?.artifacts.length ?? 0,
+    }),
+    [activeCuratedSources, activeDetail],
+  );
+  const agentDocked = agentOpen && Boolean(projectId) && !compact && isWideDesktop;
   const pageCount = (item: Page): number => {
     if (!activeDetail) return 0;
     if (item === "literature") {
@@ -768,24 +822,19 @@ export default function App() {
   )?.title;
   const showCreate = newProject || workspace?.projects.length === 0;
   return (
-    <div className={`app-shell${page === "literature" ? " reading-desk-shell" : ""}${navigationOpen ? " navigation-open" : ""}`}
+    <div className={`app-shell${page === "literature" ? " reading-desk-shell" : ""}${navigationOpen ? " navigation-open" : ""}${agentDocked ? " has-docked-agent" : ""}${agentDocked && agentDockSide === "left" ? " agent-dock-left" : ""}`}
       onFocusCapture={event => { lastReadingFocus.current = event.target as Element; }}>
       <a className="skip-link" href="#main-content" onClick={focusMain}>
         {t("skip")}
       </a>
-      <aside className="sidebar" ref={sidebar} onKeyDown={event => {
+      <aside className="sidebar" aria-label={t("navigation")} ref={sidebar} onKeyDown={event => {
         if (compact && navigationOpen && event.key === "Escape" && !(event.target as Element).closest('[role="dialog"]')) {
           setNavigationOpen(false); navigationToggle.current?.focus();
         }
       }}>
         <a className="brand" href="#overview">
           <span className="brand-symbol" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-              <path d="M9 7h6" />
-              <path d="M9 11h4" />
-            </svg>
+            <ResearchHubLogo size={22} />
           </span>
           <span>
             {t("app")}
@@ -926,6 +975,22 @@ export default function App() {
           </div>
         </div>
       </aside>
+      {agentDocked && agentDockSide === "left" && (
+        <AgentChatDrawer
+          open
+          docked
+          dockSide={agentDockSide}
+          onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
+          knowledge={agentKnowledge}
+          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
+          onSessionChange={handleAgentSessionChange}
+          onClose={closeAgent}
+          projectId={projectId}
+          projectTitle={activeDetail?.project.title}
+          locale={locale}
+          onApplied={(msg) => onSaved(msg)}
+        />
+      )}
       <main
         ref={mainRef}
         id="main-content"
@@ -943,7 +1008,8 @@ export default function App() {
               <button
                 type="button"
                 className="button secondary small agent-btn-launch"
-                onClick={() => setAgentOpen(true)}
+                aria-pressed={agentOpen}
+                onClick={() => setAgentOpen((openState) => !openState)}
                 aria-label={t("agentOpenBtn")}
               >
                 <span aria-hidden="true">✦</span>
@@ -1227,6 +1293,22 @@ export default function App() {
           )}
         </div>
       </main>
+      {agentDocked && agentDockSide === "right" && (
+        <AgentChatDrawer
+          open
+          docked
+          dockSide={agentDockSide}
+          onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
+          knowledge={agentKnowledge}
+          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
+          onSessionChange={handleAgentSessionChange}
+          onClose={closeAgent}
+          projectId={projectId}
+          projectTitle={activeDetail?.project.title}
+          locale={locale}
+          onApplied={(msg) => onSaved(msg)}
+        />
+      )}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -1286,14 +1368,21 @@ export default function App() {
         resolvedTheme={resolvedTheme}
         locale={locale}
       />
-      <AgentChatDrawer
-        open={agentOpen && Boolean(projectId)}
-        onClose={() => setAgentOpen(false)}
-        projectId={projectId}
-        projectTitle={activeDetail?.project.title}
-        locale={locale}
-        onApplied={(msg) => onSaved(msg)}
-      />
+      {!agentDocked && (
+        <AgentChatDrawer
+          open={agentOpen && Boolean(projectId)}
+          dockSide={agentDockSide}
+          onToggleDockSide={() => setAgentDockSide((side) => (side === "right" ? "left" : "right"))}
+          knowledge={agentKnowledge}
+          session={Object.hasOwn(agentSessions, projectId) ? agentSessions[projectId] : createEmptyAgentSession()}
+          onSessionChange={handleAgentSessionChange}
+          onClose={closeAgent}
+          projectId={projectId}
+          projectTitle={activeDetail?.project.title}
+          locale={locale}
+          onApplied={(msg) => onSaved(msg)}
+        />
+      )}
     </div>
   );
 }

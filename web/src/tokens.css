@@ -1,24 +1,40 @@
 :root {
-  /* Calibrated archival cool-slate & deep ocean-teal workstation palette (unslop 60-30-10 tonal depth). */
+  /* Calibrated Undermind 3-surface cool slate & iris/cobalt workstation palette (WCAG AA >= 4.5:1). */
   --navy: #121826;
-  --paper: #f1f4f9;
-  --surface-tint: #f8fafd;
+  --paper: #fcfdfe;
+  --surface-tint: #f9f9fb;
   --white: #ffffff;
-  --sidebar-bg: #0f1623;
-  --ink: #0f172a;
-  --muted: #4b586e;
-  --line: #dbe2ee;
-  --line-strong: #c2ccdc;
-  --teal: #0e5a72;
-  --teal-hover: #0a4457;
-  --accent-soft: #e6f3f7;
-  --accent-border: #b4d8e4;
+  --sidebar-bg: #f0f0f3;
+  --sidebar-surface: #f0f0f3;
+  --sidebar-ink: #1c2024;
+  --sidebar-muted: #575c66;
+  --sidebar-hover: #e8e8ec;
+  --sidebar-selected: #e1e1e6;
+  --sidebar-border: #d9d9e0;
+  --brand-primary: #004579;
+  --brand-secondary: #5b5bd6;
+  --cite-key-border: #5b5bd6;
+  --cite-key-fg: #4b47b8;
+  --cite-key-bg: #f3f3fe;
+  --cite-key-hover: #e8e8fe;
+  --cite-key-demoted-border: #b9bbc6;
+  --cite-key-demoted-fg: #575c66;
+  --ev-plus: #2a8a44;
+  --ev-minus: #b5452a;
+  --ink: #1c2024;
+  --muted: #525760;
+  --line: #e1e1e6;
+  --line-strong: #cdced6;
+  --teal: #0058b3;
+  --teal-hover: #00448f;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
   --focus: #2563eb;
-  --wash: #e6ecf5;
-  --selection-bg: #e8f3f7;
-  --selection-border: #b8d8e4;
-  --tooltip-bg: #111827;
-  --tooltip-fg: #f8fafc;
+  --wash: #f0f0f3;
+  --selection-bg: #eef2ff;
+  --selection-border: #b4c2f8;
+  --tooltip-bg: #1c2024;
+  --tooltip-fg: #fcfdfe;
 
   /* AI-IDE dark activity & explorer rail tokens (Cursor / Zed / Linear dark slate). */
   --ide-bg: #0e1522;
@@ -141,22 +157,38 @@
 /* Calibrated deep-slate dark workstation theme (WCAG AA >= 4.5:1 across all surfaces & pills). */
 :root[data-theme="dark"] {
   --navy: #090e1a;
-  --paper: #0b111d;
-  --surface-tint: #101929;
-  --white: #131d30;
-  --sidebar-bg: #080d17;
-  --ink: #e7eef8;
-  --muted: #98a8c0;
-  --line: #24334a;
-  --line-strong: #354968;
-  --teal: #38bdf8;
-  --teal-hover: #7dd3fc;
-  --accent-soft: rgba(56, 189, 248, 0.14);
-  --accent-border: rgba(56, 189, 248, 0.38);
+  --paper: #111620;
+  --surface-tint: #161c28;
+  --white: #18202e;
+  --sidebar-bg: #0d1118;
+  --sidebar-surface: #0d1118;
+  --sidebar-ink: #eef2f8;
+  --sidebar-muted: #9aa7bc;
+  --sidebar-hover: #182030;
+  --sidebar-selected: #1f2a3f;
+  --sidebar-border: #232d40;
+  --brand-primary: #93c5fd;
+  --brand-secondary: #818cf8;
+  --cite-key-border: #818cf8;
+  --cite-key-fg: #c7d2fe;
+  --cite-key-bg: rgba(99, 102, 241, 0.16);
+  --cite-key-hover: rgba(99, 102, 241, 0.24);
+  --cite-key-demoted-border: #475569;
+  --cite-key-demoted-fg: #94a3b8;
+  --ev-plus: #4ade80;
+  --ev-minus: #f87171;
+  --ink: #eef2f8;
+  --muted: #9aa7bc;
+  --line: #263145;
+  --line-strong: #394864;
+  --teal: #60a5fa;
+  --teal-hover: #93c5fd;
+  --accent-soft: rgba(96, 165, 250, 0.14);
+  --accent-border: rgba(96, 165, 250, 0.38);
   --focus: #60a5fa;
-  --wash: #1a2740;
-  --selection-bg: rgba(56, 189, 248, 0.15);
-  --selection-border: rgba(56, 189, 248, 0.42);
+  --wash: #1e2738;
+  --selection-bg: rgba(99, 102, 241, 0.16);
+  --selection-border: rgba(129, 140, 248, 0.42);
   --tooltip-bg: #1e293b;
   --tooltip-fg: #f8fafc;
 
@@ -334,9 +366,9 @@
 
 /* Sidebar ThemeQuickButton & Settings ThemeModeCards */
 .sidebar .theme-quick-btn {
-  background: var(--ide-surface);
-  border-color: var(--ide-border-strong);
-  color: #dbe6f5;
+  background: var(--white);
+  border-color: var(--sidebar-border);
+  color: var(--sidebar-ink);
   box-shadow: none;
   width: auto;
   min-width: 28px;
@@ -346,9 +378,9 @@
 
 @media (hover: hover) and (pointer: fine) {
   .sidebar .theme-quick-btn:hover:not(:disabled) {
-    background: var(--ide-active);
-    border-color: var(--ide-accent);
-    color: #ffffff;
+    background: var(--sidebar-hover);
+    border-color: var(--line-strong);
+    color: var(--sidebar-ink);
   }
 }
 
@@ -447,6 +479,7 @@
 
 @media (max-width: 760px) {
   .theme-quick-btn,
+  .sidebar .theme-quick-btn,
   .theme-mode-card {
     min-height: 44px;
     min-width: 44px;

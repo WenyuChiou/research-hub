@@ -6,9 +6,11 @@ import {
   BibtexIcon,
   BrandMark,
   CslJsonIcon,
+  ResearchHubLogo,
   RisEndnoteIcon,
   StatusLed,
 } from "./BrandIcons";
+import { buildShortCiteKeyMap } from "./citations";
 import {
   applyThemeToDocument,
   persistAndApplyTheme,
@@ -122,6 +124,37 @@ describe("HD BrandIcons, Citation Format Icons, and StatusLed", () => {
     );
     expect(gradientIds).toHaveLength(6);
     expect(new Set(gradientIds).size).toBe(6);
+  });
+
+  it("renders standalone geometric ResearchHubLogo and generates collision-free short cite keys", () => {
+    const { container } = render(<ResearchHubLogo size={24} />);
+    const svg = container.querySelector("svg.research-hub-logo")!;
+    expect(svg).toBeTruthy();
+    expect(svg).toHaveAttribute("aria-hidden", "true");
+    expect(svg.textContent).toBe("");
+    expect(svg.querySelectorAll("path")).toHaveLength(2);
+    expect(svg.querySelectorAll("circle")).toHaveLength(3);
+
+    const shortMap = buildShortCiteKeyMap([
+      {
+        id: "r1",
+        kind: "source",
+        data: { authors: "Lin, Wei-Ting", year: "2025", title: "Calibration" },
+      },
+      {
+        id: "r2",
+        kind: "source",
+        data: { authors: "Lin, Alice", year: "2025", title: "Followup" },
+      },
+      {
+        id: "r3",
+        kind: "source",
+        data: { authors: "Patel, Aria", year: "2024", title: "Hydrology ABM" },
+      },
+    ]);
+    expect(shortMap.get("r1")).toBe("Lin25");
+    expect(shortMap.get("r2")).toBe("Lin25b");
+    expect(shortMap.get("r3")).toBe("Pat24");
   });
 
   it("renders StatusLed with accessible status semantics when labeled and aria-hidden when decorative", () => {

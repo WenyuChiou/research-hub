@@ -5,9 +5,9 @@
   z-index: 60;
   inset: 0;
   margin: auto;
-  width: min(780px, calc(100vw - 24px));
-  max-width: 780px;
-  height: min(620px, calc(100dvh - 28px));
+  width: min(840px, calc(100vw - 24px));
+  max-width: 840px;
+  height: min(630px, calc(100dvh - 28px));
   max-height: calc(100dvh - 28px);
   padding: 0;
   display: flex;
@@ -96,10 +96,10 @@
   white-space: nowrap;
 }
 
-/* Two-column body: 185px category rail + right scrollable content pane */
+/* Two-column body: 214px category rail + right scrollable content pane */
 .settings-center-body {
   display: grid;
-  grid-template-columns: 185px minmax(0, 1fr);
+  grid-template-columns: 214px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;

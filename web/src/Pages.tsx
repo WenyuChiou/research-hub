@@ -1,4 +1,5 @@
 import { LibraryCollection } from "./LibraryCollection";
+import { buildShortCiteKeyMap, formatShortCiteKey } from "./citations";
 import { applySourceCurations, buildLiteratureSummaryStats, categoryName, readingScopeTone, type ScopeTone } from "./LiteratureLibrary";
 import {
   EvidenceBlindSpotRadar,
@@ -211,7 +212,7 @@ export function ProjectPages({
   }, [page, detail.project.id, detail.stale_impact?.dependencies_digest]);
   const [sourceOpenVersion, setSourceOpenVersion] = useState(0);
   const [literatureViewRequest, setLiteratureViewRequest] = useState<{
-    mode: "split" | "table" | "matrix";
+    mode: "split" | "table" | "matrix" | "timeline";
     category?: string;
     year?: string;
     scope?: ScopeTone;
@@ -305,6 +306,7 @@ export function ProjectPages({
     detail.records.filter((record) => record.kind === kind);
   const sources = records("source");
   const allCuratedSources = applySourceCurations(sources, records("source_curation"));
+  const shortCiteKeyMap = buildShortCiteKeyMap(allCuratedSources);
   const curatedActiveSources = allCuratedSources.filter(
     (item) => item.data.archived !== true,
   );
@@ -1241,6 +1243,14 @@ export function ProjectPages({
                                             title={textValue(source.data.title)}
                                           />
                                           <div className="evidence-source-badges">
+                                            <button
+                                              type="button"
+                                              className={`cite-key-chip${readingScopeTone(source) === "full" ? " is-fulltext" : ""}`}
+                                              aria-label={`${t("evidenceJumpToPaper")}: ${textValue(source.data.title)}`}
+                                              onClick={() => openLiteratureSource(source)}
+                                            >
+                                              {formatShortCiteKey(source, shortCiteKeyMap)}
+                                            </button>
                                             {textValue(source.data.year) && (
                                               <span className="catalog-year-pill">
                                                 {textValue(source.data.year)}
