@@ -95,7 +95,7 @@ For AI hosts such as Claude Code, Codex, Gemini CLI, Cursor, OpenClaw, Hermes, o
    research-hub notebooklm download --cluster project-topic
    ```
 
-7. For machine-readable automation, prefer `--json` flags when available, or use the MCP/REST surfaces exposed by `research-hub serve`.
+7. For machine-readable automation, prefer `--json` flags when available, or use the MCP/REST surfaces exposed by `research-hub serve` (or in-browser W3C WebMCP `document.modelContext` when the workstation UI is open). For pure reads, prefer the read-only `workspace_inspect` MCP tool (`show`, `gates`, `blind-spots`, `flow-summary`, `citations-export`), and supply `expected_revision` on `curate-batch` / `screen-batch` calls.
 
 ## Pick The Right Entry Point
 

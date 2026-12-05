@@ -76,8 +76,8 @@ py -3 -m venv .venv
 
 | 頁面 | 在研究流程中的分工 |
 |---|---|
-| **研究總覽** | 四階段進度條、出版年份直方圖、覆蓋率圓環與**證據盲點雷達**。 |
-| **文獻** | **閱讀**、**總表**（`Markdown`／`CSV` 匯出）、**矩陣**、`#` 標籤、**APA／BibTeX／RIS** 一鍵引用與唯讀 Obsidian 瀏覽。 |
+| **研究總覽** | 四階段進度條、四分頁**智慧圖表工作室**（總覽覆蓋率、**年份主題積木牆**、五層**證據流向 Sankey**、**PRISMA 與空白矩陣**）與**證據盲點雷達**。 |
+| **文獻** | **閱讀**、**總表**（`Markdown`／`CSV` 匯出）、**矩陣**、**時間軸**、右側**上下文檢視欄**（`]` 切換）與鍵盤快速分流（`j`/`k`/`i`/`x`/`p`/`c` 附 5 秒復原）。 |
 | **證據** | 將研究主張綁定至已驗證來源 ID，提前抓出僅憑摘要或單一來源的脆弱論點。 |
 | **設計與結果** | 追蹤研究方法、實驗執行收據（`research-hub context record-run`）、研究限制與 SHA-256 分析產物。 |
 | **論文** | 追蹤 **Word**、**LaTeX** 或 **Markdown** 稿件、`.paper/` 權威狀態、**Writing 1.8.0** 寫作帳本、修訂三件組稽核與離線分區段落作業。 |
@@ -117,7 +117,7 @@ py -3 -m venv .venv
 | **Zotero** | 加密儲存 `ZOTERO_LIBRARY_ID` ＋ `ZOTERO_API_KEY`（優先覆蓋環境變數） | **Dry-run 去重預覽** → 自動建立／歸入 `[Research Hub] <專案名稱>` Collection |
 | **Obsidian（＋ Bases）** | 帶入 `--obsidian-vault` 或於**設定**填寫 Vault 路徑（單一設定兼做唯讀驗證與瀏覽） | 於 `.research/exports/` 產生 `.md` ＋ `.base` 資料庫檢視並以 `obsidian://` 開啟 |
 | **NotebookLM** | 執行 `notebooklm login --auto-detect` 或匯入 `state.json` | 封裝限定來源包並一鍵 **`☁ 上傳至 NotebookLM`**（產生 `upload_receipt.json`） |
-| **AI 助理與 MCP** | 按 `Ctrl+J`（`⌘J`）或掛載 [MCP／REST](docs/ai-integrations.md) | 對話提案增刪／復原文獻與加 `#` 標籤，或匯出 **APA / BibTeX / RIS / CSL** |
+| **MCP、WebMCP 與交接** | 透過 **設定／交接卡片** 掛載本機 Stdio [MCP](docs/ai-integrations.md) 或瀏覽器原生 W3C **WebMCP**（`document/navigator.modelContext`） | 由外部代理人以唯讀 `workspace_inspect` 與樂觀鎖批次整理文獻，或匯出 **APA / BibTeX / RIS / CSL** |
 
 - **誠實揭露閱讀邊界：** DOI 可解析絕不等於支持科學主張；未明確讀取的 PDF 與並列翻譯不計入全文精讀。
 - **Stage 4–6 完整溯源：** 透過 `context check-scope` 隔離代理程式改動範圍、`context record-run` 寫入不可竄改的實驗收據，並以 `--strict` 驗證 `.paper/claims.yml` ↔ `.paper/figures.yml` 雙向綁定。

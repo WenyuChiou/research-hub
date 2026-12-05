@@ -387,3 +387,57 @@ def test_http_server_analytics_and_batch_routes_with_409_conflict(ws, monkeypatc
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_snapshot_and_analytics_read_transactions_prevent_torn_revisions(ws, monkeypatch):
+    import sqlite3
+    from research_hub.workspace.analytics import _read_records_and_revision
+
+    # Enable WAL mode so a concurrent writer commits cleanly mid-read without blocking on SHARED lock;
+    # WITH BEGIN DEFERRED, the reader keeps its initial snapshot (without it, SELECTs would tear).
+    wal_conn = sqlite3.connect(ws.db_path)
+    wal_conn.execute("PRAGMA journal_mode=WAL")
+    wal_conn.close()
+
+    rev_before = ws.project_revision("demo")
+    orig_records_from_db = ws._records_from_db
+    injected = {"done": False}
+
+    def interleaving_records_from_db(db, project_id):
+        rows = orig_records_from_db(db, project_id)
+        if not injected["done"]:
+            injected["done"] = True
+            # Concurrent writer commits on an independent connection mid-read
+            Workspace(ws.root).add_record(
+                project_id,
+                kind="question",
+                data={"text": "Concurrent interleaved question"},
+            )
+        return rows
+
+    monkeypatch.setattr(ws, "_records_from_db", interleaving_records_from_db)
+
+    snap = ws.snapshot("demo")
+    # Snapshot's records and revision must remain from the same pre-interleave SQLite transaction
+    assert not any(r.get("kind") == "question" for r in snap["records"])
+    assert snap["revision"] == rev_before
+
+    # Now reset interleave for _read_records_and_revision starting at the new revision
+    rev_mid = ws.project_revision("demo")
+    injected["done"] = False
+
+    def interleaving_analytics_read(db, project_id):
+        rows = orig_records_from_db(db, project_id)
+        if not injected["done"]:
+            injected["done"] = True
+            Workspace(ws.root).add_record(
+                project_id,
+                kind="question",
+                data={"text": "Second interleaved question"},
+            )
+        return rows
+
+    monkeypatch.setattr(ws, "_records_from_db", interleaving_analytics_read)
+    recs, rev_read = _read_records_and_revision(ws, "demo")
+    assert sum(1 for r in recs if r.get("kind") == "question") == 1
+    assert rev_read == rev_mid

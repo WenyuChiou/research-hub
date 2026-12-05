@@ -12,6 +12,17 @@
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-04
+
+### Highlights
+- **Workstation Inspector Rail & Keyboard Triage (PR #331, `web/src/WorkstationInspectorRail.tsx`, `web/src/App.tsx`):** Removed the embedded chat drawer in favor of a dedicated docked/modal right-hand **Context Inspector Rail** (`]` toggle, `?` cheat sheet) with **Focus**, **Citation Pinboard**, and **Evidence Pulse** tabs, plus rapid single-key literature triage (`j`/`k`/`i`/`x`/`p`/`c`) and a 5-second non-destructive Exclude Undo toast.
+- **Modular Typography & Smart Research Visual Studio (PR #332, `web/src/YearCategoryBrickChart.tsx`, `web/src/ResearchFlowSankey.tsx`, `web/src/SmartSynthesisCharts.tsx`):** Applied a modular type scale (`>= 12px` UI floor across themes), streamlined bilingual copy (`zh-TW` / `en`), and launched the 4-tab **Smart Visual Studio**: Overview & Coverage, **Year x Category Bricks**, 5-stage **Research Flow Sankey**, and **PRISMA & Topic Matrix**.
+- **AI Agent Dual-Channel Substrate: Workspace v2 + MCP ToolAnnotations + W3C WebMCP (PR #333, `workspace/analytics.py`, `workspace/core.py`, `mcp_server.py`, `web/src/webmcp.ts`, `web/src/AgentConnectCard.tsx`):** Added SQLite `BEGIN DEFERRED` atomic revision locking (`expected_revision` -> HTTP `409 revision_conflict`), batch curation/screening (`curate-batch`, `screen-batch`, 1–50 items), shared read-only analytics (`blind-spots`, `flow-summary`, `citations-export`), complete MCP `ToolAnnotations` + dedicated read-only `workspace_inspect`, and an 8-tool W3C WebMCP browser bridge + **AI Agent Connection** card.
+- **v1.8.0 Release Alignment & End-to-End Verification (PR #334):** Added concurrent WAL read-transaction isolation regression coverage (`tests/test_v180_mcp_workspace_v2.py`), promoted full cold-start → triage → chart drill-down → WebMCP → same-port restart-resume browser verification (`scripts/workspace_v180_journey_smoke.py`), and aligned bilingual guides, `server.json`, `SKILL.md`, and plugin `0.5.50`.
+
+### Changed
+- Bumped package version to `1.8.0` and `.claude-plugin/plugin.json` version to `0.5.50`.
+
 ## [1.7.0] - 2026-12-02
 
 ### Highlights
