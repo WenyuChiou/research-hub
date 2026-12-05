@@ -1500,12 +1500,17 @@ class Workspace:
             warnings.append(paper_authority["warning"])
         from .actions import ActionService
         with self.db() as db:
-            records = self._records_from_db(db, project_id)
-            revision = self._project_revision_from_db(db, project_id)
-            actions = [
-                ActionService.redact_action_for_read(json.loads(r[0]))
-                for r in db.execute("SELECT body FROM actions WHERE project=? ORDER BY rowid DESC", (project_id,))
-            ]
+            db.execute("BEGIN DEFERRED")
+            try:
+                records = self._records_from_db(db, project_id)
+                revision = self._project_revision_from_db(db, project_id)
+                actions = [
+                    ActionService.redact_action_for_read(json.loads(r[0]))
+                    for r in db.execute("SELECT body FROM actions WHERE project=? ORDER BY rowid DESC", (project_id,))
+                ]
+            finally:
+                if db.in_transaction:
+                    db.rollback()
         stale_impact = self.compute_stale_impact(
             project_id,
             artifacts=artifacts,

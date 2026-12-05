@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any
 
-from .core import Workspace, WorkspaceError
+from .core import Workspace, WorkspaceError, resolve_reading_scope
 
 SUPPORTED_CITATION_FORMATS = ("bibtex", "ris", "apa", "pandoc")
 CURATION_OVERLAY_FIELDS = (
@@ -50,6 +50,14 @@ def _curated_sources(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         overlay = curations_by_source.get(rec["id"])
         if overlay:
             merged_data = {**rec["data"], **overlay}
+            if "category" in overlay and not _text(overlay.get("category")).strip():
+                merged_data["sub_category"] = ""
+            if "summary" in overlay and not _text(overlay.get("summary")).strip():
+                merged_data["abstract"] = ""
+            if "venue" in overlay and not _text(overlay.get("venue")).strip():
+                merged_data["journal"] = ""
+            if "tags" in overlay:
+                merged_data["labels"] = []
             out.append({**rec, "data": merged_data})
         else:
             out.append(rec)
@@ -77,8 +85,8 @@ def _effective_decision(source: dict[str, Any], screening_map: dict[str, dict[st
 
 
 def _scope_tone(data: dict[str, Any]) -> str:
-    scope = _text(data.get("reading_scope") or data.get("readingScope") or data.get("scope")).strip().lower()
-    if scope in _FULL_SCOPES:
+    scope = resolve_reading_scope(data).strip().lower()
+    if scope == "full-text":
         return "full"
     if scope in _ABSTRACT_SCOPES:
         return "abstract"
@@ -114,10 +122,15 @@ def _author_list(raw: Any) -> list[str]:
 
 
 def _read_records_and_revision(workspace: Workspace, project_id: str) -> tuple[list[dict[str, Any]], str]:
-    """Read project records and revision digest in a single atomic SQLite read."""
+    """Read project records and revision digest in a single explicit SQLite read transaction."""
     workspace.project(project_id)
     with workspace.db() as db:
-        return workspace._records_from_db(db, project_id), workspace._project_revision_from_db(db, project_id)
+        db.execute("BEGIN DEFERRED")
+        try:
+            return workspace._records_from_db(db, project_id), workspace._project_revision_from_db(db, project_id)
+        finally:
+            if db.in_transaction:
+                db.rollback()
 
 
 def _collapse_line(value: str) -> str:
@@ -125,7 +138,7 @@ def _collapse_line(value: str) -> str:
 
 
 def _cite_key_map(sources: list[dict[str, Any]]) -> dict[str, str]:
-    used: dict[str, int] = {}
+    used_keys: set[str] = set()
     keys: dict[str, str] = {}
     for rec in sources:
         data = rec.get("data") or {}
@@ -139,10 +152,16 @@ def _cite_key_map(sources: list[dict[str, Any]]) -> dict[str, str]:
         title_words = re.findall(r"[a-z0-9]+", _text(data.get("title")).lower())
         keyword = next((w for w in title_words if len(w) > 2), title_words[0] if title_words else "work")
         base = f"{stem}{yr}{keyword}"
-        idx = used.get(base, 0)
-        used[base] = idx + 1
-        suffix = "" if idx == 0 else chr(ord("a") + ((idx - 1) % 26))
-        keys[rec["id"]] = f"{base}{suffix}"
+        candidate = base
+        idx = 1
+        while candidate in used_keys:
+            if idx <= 26:
+                candidate = f"{base}{chr(ord('a') + idx - 1)}"
+            else:
+                candidate = f"{base}_{idx}"
+            idx += 1
+        used_keys.add(candidate)
+        keys[rec["id"]] = candidate
     return keys
 
 
@@ -285,8 +304,23 @@ def compute_project_flow_summary(workspace: Workspace, project_id: str) -> dict[
     }
 
 
+_BIBTEX_SPECIAL: dict[str, str] = {
+    "\\": r"\textbackslash{}",
+    "{": r"\{",
+    "}": r"\}",
+    "%": r"\%",
+    "&": r"\&",
+    "#": r"\#",
+    "$": r"\$",
+    "_": r"\_",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+_BIBTEX_SPECIAL_RE = re.compile(r"[\\{}%&#$_~^]")
+
+
 def _escape_bib(value: str) -> str:
-    return _collapse_line(value).replace("{", "\\{").replace("}", "\\}")
+    return _BIBTEX_SPECIAL_RE.sub(lambda m: _BIBTEX_SPECIAL[m.group(0)], _collapse_line(value))
 
 
 def export_project_citations(

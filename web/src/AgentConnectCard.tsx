@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { detectWebMcpAvailability } from "./webmcp";
+import { detectWebMcpAvailability, useWebMcpBridgeStatus } from "./webmcp";
 import type { Translate } from "./i18n";
 import type { Locale } from "./types";
 
@@ -31,6 +31,7 @@ export function AgentConnectCard({
   compact = false,
 }: AgentConnectCardProps) {
   const availability = useMemo(() => detectWebMcpAvailability(), []);
+  const bridgeStatus = useWebMcpBridgeStatus();
   const snippet = useMemo(() => buildMcpClientConfigSnippet(), []);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const resetTimerRef = useRef<number | null>(null);
@@ -68,6 +69,27 @@ export function AgentConnectCard({
     }
   }
 
+  let webMcpLabel = t("agentConnectWebMcpStandby");
+  let webMcpTone = "is-standby";
+  let webMcpLed = "is-configured";
+  if (bridgeStatus.attempted && bridgeStatus.registeredCount > 0 && bridgeStatus.failedCount === 0) {
+    webMcpLabel = `${t("agentConnectWebMcpLive")} · ${bridgeStatus.registeredCount}`;
+    webMcpTone = "is-live";
+    webMcpLed = "is-ok";
+  } else if (bridgeStatus.attempted && bridgeStatus.apiDetected && bridgeStatus.registeredCount === 0) {
+    webMcpLabel = t("agentConnectWebMcpFailed");
+    webMcpTone = "is-failed";
+    webMcpLed = "is-warn";
+  } else if (bridgeStatus.attempted && bridgeStatus.registeredCount > 0 && bridgeStatus.failedCount > 0) {
+    webMcpLabel = `${t("agentConnectWebMcpPartial")} · ${bridgeStatus.registeredCount}`;
+    webMcpTone = "is-live";
+    webMcpLed = "is-warn";
+  } else if (availability.available) {
+    webMcpLabel = t("agentConnectWebMcpDetected");
+    webMcpTone = "is-live";
+    webMcpLed = "is-ok";
+  }
+
   const statusText =
     copyState === "copied"
       ? t("agentConnectCopied")
@@ -86,25 +108,12 @@ export function AgentConnectCard({
           <p className="agent-connect-desc">{t("agentConnectDesc")}</p>
         </div>
         <div className="agent-connect-badges">
-          <span
-            className={`agent-connect-pill${
-              availability.available ? " is-live" : " is-standby"
-            }`}
-          >
-            <span
-              className={`settings-led ${
-                availability.available ? "is-ok" : "is-configured"
-              }`}
-              aria-hidden="true"
-            />
-            <span>
-              {availability.available
-                ? t("agentConnectWebMcpLive")
-                : t("agentConnectWebMcpStandby")}
-            </span>
+          <span className={`agent-connect-pill ${webMcpTone}`}>
+            <span className={`settings-led ${webMcpLed}`} aria-hidden="true" />
+            <span>{webMcpLabel}</span>
           </span>
           <span className="agent-connect-pill is-stdio">
-            <span className="settings-led is-ok" aria-hidden="true" />
+            <span className="settings-led is-configured" aria-hidden="true" />
             <span>{t("agentConnectStdioReady")}</span>
           </span>
         </div>

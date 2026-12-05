@@ -70,6 +70,7 @@ function sampleDetail(): ProjectDetail {
           authors: ["Bob Lin"],
           year: 2023,
           category: "",
+          sub_category: "Legacy Hydrology",
           reading_scope: "abstract-only",
           locator: "C:\\Users\\wenyu\\private\\paper.pdf",
         },
@@ -230,14 +231,21 @@ describe("WebMCP bridge & tools", () => {
     const listedAll = await callRegistered<{
       ok: boolean;
       untrusted_content_hint: boolean;
-      items: Array<{ id: string; locator: string; has_local_locator: boolean }>;
+      items: Array<{ id: string; locator: string; has_local_locator: boolean; category: string }>;
     }>("research_hub_list_literature", { organization: "all" });
     expect(listedAll.ok).toBe(true);
     expect(listedAll.untrusted_content_hint).toBe(true);
     const localPaper = listedAll.items.find((i) => i.id === "src-2")!;
     expect(localPaper.locator).toBe("");
     expect(localPaper.has_local_locator).toBe(true);
+    expect(localPaper.category).toBe("Legacy Hydrology");
     expect(JSON.stringify(listedAll)).not.toContain("C:\\Users\\wenyu");
+
+    const listedLegacy = await callRegistered<{ ok: boolean; items: Array<{ id: string }> }>(
+      "research_hub_list_literature",
+      { category: "Legacy Hydrology" },
+    );
+    expect(listedLegacy.items.map((i) => i.id)).toEqual(["src-2"]);
 
     // 3. Evidence flow
     const flow = await callRegistered<{
@@ -261,6 +269,15 @@ describe("WebMCP bridge & tools", () => {
     expect(bib.untrusted_content_hint).toBe(true);
     expect(bib.count).toBe(1);
     expect(bib.content).toContain("Streamflow Memory");
+
+    // Selected scope with null selection must fail closed (never export full cohort)
+    const nullBindings = makeBindings({ selectedSourceId: null });
+    const nullTools = new Map(buildWebMcpTools(() => nullBindings).map((t) => [t.name, t]));
+    const noSelRes = await nullTools
+      .get("research_hub_export_bibliography")!
+      .execute({ format: "bibtex", scope: "selected" });
+    expect(noSelRes.structuredContent.ok).toBe(false);
+    expect(noSelRes.structuredContent.code).toBe("no_selection");
 
     // 5. Filter UI
     const filterRes = await callRegistered<{ ok: boolean; applied: WebMcpFilterRequest }>(
@@ -339,11 +356,32 @@ describe("WebMCP bridge & tools", () => {
 });
 
 describe("AgentConnectCard", () => {
-  it("shows live WebMCP status without localStorage access and reports honest clipboard states", async () => {
-    (navigator as { modelContext?: unknown }).modelContext = { registerTool: vi.fn() };
+  it("shows live registered count when bridge succeeds, reports failure honestly when rejected, and handles clipboard", async () => {
+    const failingContext = {
+      registerTool: vi.fn(() => {
+        throw new Error("blocked by policy");
+      }),
+    };
+    (navigator as { modelContext?: unknown }).modelContext = failingContext;
     const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
     const getItemSpy = vi.spyOn(Storage.prototype, "getItem");
     const t = translator("en");
+
+    function FailingHarness() {
+      useWebMcpBridge(makeBindings());
+      return <AgentConnectCard locale="en" t={t} />;
+    }
+    const first = render(<FailingHarness />);
+    expect(screen.getByText(t("agentConnectWebMcpFailed"))).toBeInTheDocument();
+    first.unmount();
+
+    (navigator as { modelContext?: unknown }).modelContext = { registerTool: vi.fn() };
+    function SucceedingHarness() {
+      useWebMcpBridge(makeBindings());
+      return <AgentConnectCard locale="en" t={t} />;
+    }
+    render(<SucceedingHarness />);
+    expect(screen.getByText(`${t("agentConnectWebMcpLive")} · 8`)).toBeInTheDocument();
 
     const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("denied"));
     Object.defineProperty(navigator, "clipboard", {
@@ -351,10 +389,8 @@ describe("AgentConnectCard", () => {
       configurable: true,
     });
 
-    render(<AgentConnectCard locale="en" t={t} />);
     expect(setItemSpy).not.toHaveBeenCalled();
     expect(getItemSpy).not.toHaveBeenCalled();
-    expect(screen.getByText(t("agentConnectWebMcpLive"))).toBeInTheDocument();
     expect(screen.getByText(buildMcpClientConfigSnippet().trim(), { collapseWhitespace: false })).toBeInTheDocument();
 
     const copyBtn = screen.getByRole("button", { name: t("agentConnectCopy") });

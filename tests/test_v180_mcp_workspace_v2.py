@@ -80,6 +80,10 @@ def test_all_live_mcp_tools_expose_complete_annotations():
     project_tool = next(t for t in tools if t.name == "workspace_project")
     assert project_tool.annotations.destructiveHint is True
 
+    for writer_name in ("compose_draft", "compose_brief_draft", "source_fetch", "ask_cluster"):
+        wt = next(t for t in tools if t.name == writer_name)
+        assert wt.annotations.readOnlyHint is False
+
 
 def test_workspace_inspect_reads_analytics_and_fails_closed_on_writes(ws):
     tool = _get_mcp_tool(mcp_server.mcp, "workspace_inspect")
@@ -133,6 +137,57 @@ def test_citation_export_handles_malformed_authors_and_prevents_ris_injection(ws
     bib = export_project_citations(ws, "demo", fmt="bibtex")
     assert bib["ok"] is True
     assert len(bib["cite_keys"]) == 3
+
+
+def test_analytics_honors_canonical_reading_scope_cleared_fallbacks_and_unique_keys_and_bib_escaping(ws):
+    # 30 sources sharing the exact same author+year+keyword must still get 30 globally unique keys
+    for i in range(30):
+        ws.add_record(
+            "demo",
+            kind="source",
+            data={
+                "id": f"dup-{i}",
+                "title": f"Test Paper {i}",
+                "authors": ["Smith, J."],
+                "year": 2024,
+                "venue": "Science & Education 100% #1_a",
+                "locator": f"https://example.org/dup/{i}",
+                "reading_scope": "full-text",
+                "reading_level": "abstract-only",  # canonical resolver narrows to abstract-only
+            },
+        )
+    # Source with legacy sub_category cleared by curation
+    src_cleared = ws.add_record(
+        "demo",
+        kind="source",
+        data={
+            "title": "Legacy Cleared",
+            "authors": ["Lee, A."],
+            "year": 2022,
+            "sub_category": "OldTopic",
+            "abstract": "Old abstract",
+            "journal": "OldJournal",
+            "locator": "https://example.org/cleared",
+        },
+    )
+    ws.add_record(
+        "demo",
+        kind="source_curation",
+        data={"source_id": src_cleared["id"], "category": "", "summary": "", "venue": ""},
+    )
+
+    bib = export_project_citations(ws, "demo", fmt="bibtex")
+    assert bib["ok"] is True
+    assert len(bib["cite_keys"]) == len(set(bib["cite_keys"]))  # global uniqueness past 27+
+    assert r"Science \& Education 100\% \#1\_a" in bib["content"]
+    assert "OldJournal" not in bib["content"]
+
+    from research_hub.workspace.analytics import compute_project_flow_summary
+    flow = compute_project_flow_summary(ws, "demo")
+    assert "OldTopic" not in flow["stages"]["topics"]
+    # Only the original full-text src-1 is full; all 30 dup-* narrowed to abstract via reading_level
+    assert flow["stages"]["reading_scope"]["full"] == 1
+    assert flow["stages"]["reading_scope"]["abstract"] >= 31
 
 
 def test_optimistic_revision_and_atomic_batch_curate_and_screen(ws):

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { ApiError, api, segment } from "./api";
 import { buildBibtexExport } from "./AgentHandoffModal";
 import {
@@ -12,6 +12,7 @@ import {
   buildLiteratureSummaryStats,
   latestScreeningMap,
   readingScopeTone,
+  sourceCategory,
   type ScopeTone,
 } from "./LiteratureLibrary";
 import type { Page, ProjectDetail, ResearchRecord } from "./types";
@@ -76,6 +77,40 @@ export interface WebMcpBindings {
   onMutated: (message: string) => Promise<void>;
 }
 
+export interface WebMcpBridgeStatus {
+  attempted: boolean;
+  apiDetected: boolean;
+  mode: "registerTool" | "provideContext" | "unavailable";
+  registeredCount: number;
+  failedCount: number;
+}
+
+const DEFAULT_BRIDGE_STATUS: WebMcpBridgeStatus = {
+  attempted: false,
+  apiDetected: false,
+  mode: "unavailable",
+  registeredCount: 0,
+  failedCount: 0,
+};
+
+let currentBridgeStatus: WebMcpBridgeStatus = DEFAULT_BRIDGE_STATUS;
+const statusListeners = new Set<() => void>();
+
+function publishBridgeStatus(next: WebMcpBridgeStatus): void {
+  currentBridgeStatus = next;
+  for (const listener of statusListeners) listener();
+}
+
+export function useWebMcpBridgeStatus(): WebMcpBridgeStatus {
+  return useSyncExternalStore(
+    (listener) => {
+      statusListeners.add(listener);
+      return () => statusListeners.delete(listener);
+    },
+    () => currentBridgeStatus,
+    () => currentBridgeStatus,
+  );
+}
 const MAX_WEBMCP_BATCH = 20;
 const VALID_VIEW_MODES = new Set(["split", "table", "matrix", "timeline"]);
 const VALID_SCOPES = new Set(["", "full", "abstract", "metadata", "unknown"]);
@@ -137,7 +172,7 @@ function compactRecordSummary(
     authors: record.data.authors ?? [],
     year: record.data.year ?? null,
     venue: record.data.venue ?? "",
-    category: record.data.category ?? "",
+    category: sourceCategory(record),
     doi: record.data.doi ?? "",
     locator,
     has_local_locator,
@@ -295,7 +330,7 @@ export function buildWebMcpTools(
             }
           }
           if (categoryFilter) {
-            const cat = asString(record.data.category);
+            const cat = sourceCategory(record);
             if (categoryFilter === "__unclassified__") {
               if (cat) return false;
             } else if (cat !== categoryFilter) {
@@ -485,7 +520,14 @@ export function buildWebMcpTools(
         let target = activeSources;
         if (explicitIds && explicitIds.size > 0) {
           target = activeSources.filter((r) => explicitIds.has(r.id));
-        } else if (scope === "selected" && bindings.selectedSourceId) {
+        } else if (scope === "selected") {
+          if (!bindings.selectedSourceId) {
+            return {
+              ok: false,
+              code: "no_selection",
+              error: "No paper is currently selected.",
+            };
+          }
           target = activeSources.filter((r) => r.id === bindings.selectedSourceId);
         } else if (scope === "included") {
           target = activeSources.filter((r) => latest.get(r.id)?.data.decision === "include");
@@ -838,7 +880,16 @@ export function useWebMcpBridge(bindings: WebMcpBindings): void {
 
   useEffect(() => {
     const detected = detectWebMcpAvailability();
-    if (!detected.available || !detected.api) return undefined;
+    if (!detected.available || !detected.api) {
+      publishBridgeStatus({
+        attempted: true,
+        apiDetected: false,
+        mode: "unavailable",
+        registeredCount: 0,
+        failedCount: 0,
+      });
+      return () => publishBridgeStatus(DEFAULT_BRIDGE_STATUS);
+    }
 
     const ctx = detected.api;
     const tools = buildWebMcpTools(() => bindingsRef.current);
@@ -847,6 +898,7 @@ export function useWebMcpBridge(bindings: WebMcpBindings): void {
       const controller =
         typeof AbortController !== "undefined" ? new AbortController() : null;
       const registeredNames: string[] = [];
+      let failedCount = 0;
       for (const tool of tools) {
         try {
           if (controller) {
@@ -856,9 +908,16 @@ export function useWebMcpBridge(bindings: WebMcpBindings): void {
           }
           registeredNames.push(tool.name);
         } catch {
-          // Graceful no-op if a host browser rejects duplicate or restricted tool names.
+          failedCount++;
         }
       }
+      publishBridgeStatus({
+        attempted: true,
+        apiDetected: true,
+        mode: "registerTool",
+        registeredCount: registeredNames.length,
+        failedCount,
+      });
       return () => {
         controller?.abort();
         if (typeof ctx.unregisterTool === "function") {
@@ -870,14 +929,29 @@ export function useWebMcpBridge(bindings: WebMcpBindings): void {
             }
           }
         }
+        publishBridgeStatus(DEFAULT_BRIDGE_STATUS);
       };
     }
 
     if (detected.mode === "provideContext" && typeof ctx.provideContext === "function") {
       try {
         ctx.provideContext({ tools });
+        publishBridgeStatus({
+          attempted: true,
+          apiDetected: true,
+          mode: "provideContext",
+          registeredCount: tools.length,
+          failedCount: 0,
+        });
       } catch {
-        return undefined;
+        publishBridgeStatus({
+          attempted: true,
+          apiDetected: true,
+          mode: "provideContext",
+          registeredCount: 0,
+          failedCount: tools.length,
+        });
+        return () => publishBridgeStatus(DEFAULT_BRIDGE_STATUS);
       }
       return () => {
         if (typeof ctx.clearContext === "function") {
@@ -887,6 +961,7 @@ export function useWebMcpBridge(bindings: WebMcpBindings): void {
             // Ignore teardown cleanup errors.
           }
         }
+        publishBridgeStatus(DEFAULT_BRIDGE_STATUS);
       };
     }
     return undefined;
