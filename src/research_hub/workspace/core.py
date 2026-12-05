@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -753,10 +754,19 @@ class Workspace:
             db.execute("INSERT INTO artifacts VALUES (?,?,?)", (item["id"], project_id, encoded(item)))
         return {**item, "current": True}
 
+    def _records_from_db(self, db: sqlite3.Connection, project_id: str) -> list[dict]:
+        return [
+            {"id": r[0], "kind": r[1], "data": json.loads(r[2])}
+            for r in db.execute(
+                "SELECT id,kind,body FROM records WHERE project=? ORDER BY rowid",
+                (project_id,),
+            )
+        ]
+
     def records(self, project_id: str) -> list[dict]:
         self.project(project_id)
         with self.db() as db:
-            return [{"id": r[0], "kind": r[1], "data": json.loads(r[2])} for r in db.execute("SELECT id,kind,body FROM records WHERE project=? ORDER BY rowid", (project_id,))]
+            return self._records_from_db(db, project_id)
 
     def add_record(self, project_id: str, *, kind: str, data: dict) -> dict:
         self.project(project_id)
@@ -908,6 +918,133 @@ class Workspace:
             "records": records, "identity_or_scientific_verification": "not-performed",
             "destination_writes": {"research-hub": "committed", "zotero": "not-performed",
                                    "obsidian": "not-performed", "notebooklm": "not-performed"}}}
+
+    def _project_revision_from_db(self, db: sqlite3.Connection, project_id: str) -> str:
+        proj_row = db.execute(
+            "SELECT id,body FROM projects WHERE id=?",
+            (project_id,),
+        ).fetchone()
+        if not proj_row:
+            raise WorkspaceError("Unknown project", "not_found")
+        records_rows = db.execute(
+            "SELECT id,kind,body FROM records WHERE project=? ORDER BY rowid", (project_id,)
+        ).fetchall()
+        art_rows = db.execute(
+            "SELECT id,body FROM artifacts WHERE project=? ORDER BY rowid", (project_id,)
+        ).fetchall()
+        has_deps = bool(
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='artifact_dependencies'"
+            ).fetchone()
+        )
+        dep_rows = (
+            db.execute(
+                "SELECT id,upstream_kind,upstream_id,downstream_kind,downstream_id,relation FROM artifact_dependencies WHERE project=? ORDER BY rowid",
+                (project_id,),
+            ).fetchall()
+            if has_deps
+            else []
+        )
+        return digest(
+            {
+                "project": list(proj_row),
+                "records": [list(r) for r in records_rows],
+                "artifacts": [list(r) for r in art_rows],
+                "dependencies": [list(r) for r in dep_rows],
+            }
+        )
+
+    def project_revision(self, project_id: str) -> str:
+        """Return a deterministic revision digest for optimistic locking."""
+        self.project(project_id)
+        with self.db() as db:
+            return self._project_revision_from_db(db, project_id)
+
+    def assert_revision(
+        self, project_id: str, expected_revision: str | None, *, _db: sqlite3.Connection | None = None
+    ) -> str:
+        """Verify expected_revision against current project state when provided."""
+        if _db is not None:
+            current = self._project_revision_from_db(_db, project_id)
+        else:
+            current = self.project_revision(project_id)
+        if expected_revision is not None:
+            if not isinstance(expected_revision, str) or not expected_revision.strip():
+                raise WorkspaceError("expected_revision must be a non-empty string", "invalid_request")
+            if not hmac.compare_digest(current, expected_revision.strip()):
+                raise WorkspaceError(
+                    "Project revision mismatch; refresh before writing", "revision_conflict"
+                )
+        return current
+
+    def add_records_batch(
+        self,
+        project_id: str,
+        *,
+        kind: str,
+        items: list[dict],
+        expected_revision: str | None = None,
+    ) -> dict:
+        """Atomically append 1..50 validated source_curation or screening records."""
+        if kind not in {"source_curation", "screening"}:
+            raise WorkspaceError(
+                "Batch writes support only source_curation or screening", "invalid_request"
+            )
+        if not isinstance(items, list) or not (1 <= len(items) <= 50):
+            raise WorkspaceError(
+                "items must be a list of 1 to 50 records", "invalid_request"
+            )
+        self.project(project_id)
+        with self.db(write=True) as db:
+            self.assert_revision(project_id, expected_revision, _db=db)
+            sources = {
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM records WHERE project=? AND kind='source'", (project_id,)
+                ).fetchall()
+            }
+            validated: list[dict] = []
+            timestamp = now()
+            for raw_item in items:
+                if not isinstance(raw_item, dict):
+                    raise WorkspaceError("Each batch item must be an object", "invalid_request")
+                item = json.loads(encoded(raw_item))
+                if kind == "source_curation":
+                    cleaned = _validate_source_curation(item)
+                    if cleaned["source_id"] not in sources:
+                        raise WorkspaceError("Source curation references an unknown source", "invalid_request")
+                else:
+                    for req_field in RECORD_FIELDS["screening"]:
+                        val = item.get(req_field)
+                        if not isinstance(val, str) or not val.strip():
+                            raise WorkspaceError(f"screening requires nonempty {req_field}", "invalid_request")
+                    if item["decision"] not in {"include", "exclude", "unscreened"}:
+                        raise WorkspaceError(
+                            "Screening decision must be include, exclude, or unscreened", "invalid_request"
+                        )
+                    if item["source_id"] not in sources:
+                        raise WorkspaceError("Screening references an unknown source", "invalid_request")
+                    cleaned = item
+                cleaned["recorded_at"] = timestamp
+                validated.append(cleaned)
+
+            created: list[dict] = []
+            for cleaned in validated:
+                record_id = uuid.uuid4().hex
+                db.execute(
+                    "INSERT INTO records VALUES (?,?,?,?)",
+                    (record_id, project_id, kind, encoded(cleaned)),
+                )
+                created.append({"id": record_id, "kind": kind, "data": cleaned})
+            new_revision = self._project_revision_from_db(db, project_id)
+        return {
+            "ok": True,
+            "project_id": project_id,
+            "kind": kind,
+            "count": len(created),
+            "records": created,
+            "revision": new_revision,
+        }
 
     def list_dependencies(self, project_id: str) -> list[dict]:
         """Return all persisted upstream-to-downstream dependency edges for a project."""
@@ -1361,7 +1498,14 @@ class Workspace:
         )
         if paper_authority.get("warning"):
             warnings.append(paper_authority["warning"])
-        records = self.records(project_id)
+        from .actions import ActionService
+        with self.db() as db:
+            records = self._records_from_db(db, project_id)
+            revision = self._project_revision_from_db(db, project_id)
+            actions = [
+                ActionService.redact_action_for_read(json.loads(r[0]))
+                for r in db.execute("SELECT body FROM actions WHERE project=? ORDER BY rowid DESC", (project_id,))
+            ]
         stale_impact = self.compute_stale_impact(
             project_id,
             artifacts=artifacts,
@@ -1375,14 +1519,8 @@ class Workspace:
             )
         from .stage_gates import assess_project_gates
         stage_gates = assess_project_gates(self, project_id)
-        from .actions import ActionService
-        with self.db() as db:
-            actions = [
-                ActionService.redact_action_for_read(json.loads(r[0]))
-                for r in db.execute("SELECT body FROM actions WHERE project=? ORDER BY rowid DESC", (project_id,))
-            ]
         from .native_summary import snapshot_records
-        return {"ok": True, "project": project, "artifacts": artifacts, "records": snapshot_records(records), "actions": actions,
+        return {"ok": True, "project": project, "revision": revision, "artifacts": artifacts, "records": snapshot_records(records), "actions": actions,
                 "tasks": TaskService(self).list(project_id), "manuscript": state, "workflow": workflow,
                 "paper_authority": paper_authority,
                 "stale_impact": stale_impact,

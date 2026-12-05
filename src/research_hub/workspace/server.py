@@ -166,6 +166,16 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     raise WorkspaceError("Project dependencies accept no query parameters", "invalid_request")
                 return self._result(self.server._call("project", "dependencies-list", {"project_id": segments[3]}))
             if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "blind-spots"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Blind spots accept no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "blind-spots", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "flow-summary"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Flow summary accepts no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "flow-summary", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
                     and segments[4] == "working-summary"):
                 from urllib.parse import parse_qs
                 query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
@@ -212,7 +222,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "error": str(exc), "code": "invalid_request"})
 
     def _result(self, result):
-        self._reply(200 if result.get("ok") else (403 if result.get("code") == "human_required" else 400), result)
+        if result.get("ok"):
+            status = 200
+        elif result.get("code") == "human_required":
+            status = 403
+        elif result.get("code") == "revision_conflict":
+            status = 409
+        else:
+            status = 400
+        self._reply(status, result)
 
     def _require_human(self):
         if self.server.human and hmac.compare_digest(self.headers.get("X-Human-Token", ""), self.server.human):
@@ -378,6 +396,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         "ledger": "ledger", "triad": "triad", "scoped-pass": "scoped-pass",
                         "check": "check", "apply-pass": "apply-pass", "figure-style": "figure-style",
                         "paper-authority": "paper-authority", "delivery": "prepare",
+                        "curate-batch": "curate-batch", "screen-batch": "screen-batch",
                         "submission-readiness": "submission-readiness", "submission-waiver": "submission-waiver",
                         "dependencies": "dependencies-add", "direction-review": "direction-review-check",
                         "research-plan": "research-plan-check",
@@ -416,7 +435,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raise WorkspaceError("Unknown workspace route", "not_found")
             self._result(self.server._call(resource, operation, data, proof=proof, background=True))
         except WorkspaceError as exc:
-            status = 403 if exc.code == "human_required" else 400
+            status = 403 if exc.code == "human_required" else 409 if exc.code == "revision_conflict" else 400
             self._reply(status, {"ok": False, "error": str(exc), "code": exc.code})
         except (ValueError, OSError) as exc:
             self._reply(400, {"ok": False, "error": str(exc), "code": "invalid_request"})

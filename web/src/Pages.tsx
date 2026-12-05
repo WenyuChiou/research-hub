@@ -89,8 +89,13 @@ export interface PagesProps {
   locale?: Locale;
   externalPaperRequest?: {
     projectId: string;
-    sourceId: string;
+    sourceId?: string;
     archived?: boolean;
+    mode?: "split" | "table" | "matrix" | "timeline";
+    category?: string;
+    year?: string;
+    scope?: ScopeTone;
+    organization?: "all" | "included" | "excluded" | "unscreened";
     nonce: number;
   } | null;
   t: Translate;
@@ -236,8 +241,22 @@ export function ProjectPages({
     }
     lastExternalPaperNonce.current = externalPaperRequest.nonce;
     setLiteratureViewRequest((prev) => ({
-      mode: "split",
-      sourceId: externalPaperRequest.sourceId,
+      mode: externalPaperRequest.mode ?? "split",
+      ...(externalPaperRequest.category !== undefined
+        ? { category: externalPaperRequest.category }
+        : {}),
+      ...(externalPaperRequest.year !== undefined
+        ? { year: externalPaperRequest.year }
+        : {}),
+      ...(externalPaperRequest.scope !== undefined
+        ? { scope: externalPaperRequest.scope }
+        : {}),
+      ...(externalPaperRequest.organization !== undefined
+        ? { organization: externalPaperRequest.organization }
+        : {}),
+      ...(externalPaperRequest.sourceId !== undefined
+        ? { sourceId: externalPaperRequest.sourceId }
+        : {}),
       archived: externalPaperRequest.archived === true,
       nonce: prev.nonce + 1,
     }));

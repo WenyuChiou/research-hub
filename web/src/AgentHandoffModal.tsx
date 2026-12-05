@@ -23,6 +23,7 @@ import {
   resolveReadingScope,
 } from "./citations";
 import { ErrorMessage } from "./components";
+import { AgentConnectCard } from "./AgentConnectCard";
 import { zhTW, type Translate } from "./i18n";
 import type { IntegrationLiveState, Locale, ResearchRecord, Workspace } from "./types";
 import { workingSummary } from "./WorkingSummaryEditor";
@@ -1139,6 +1140,7 @@ export function AgentHandoffModal({
               {createError !== null && createError !== undefined && (
                 <ErrorMessage error={createError} t={t} />
               )}
+              <AgentConnectCard locale={locale} t={t} compact />
             </div>
           ) : tab === "sync" ? (
             <SyncHooksPanel

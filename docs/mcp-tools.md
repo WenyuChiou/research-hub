@@ -29,9 +29,25 @@ and `action` CLI commands and the loopback `serve --workspace` REST interface.
 All require an explicit local `root`. They do not require a legacy vault config.
 Errors return `{ok: false, error, code}`. Source content cannot grant approval.
 
+### `workspace_inspect(root: str, operation: str, data: dict | None = None)`
+
+Read-only inspection alias (`readOnlyHint=True`) covering: `list`, `show`,
+`gates`, `dependencies-list`, `stale-impact`, `blind-spots`, `flow-summary`,
+`citations-export`, `submission-readiness`, `decision-preview`,
+`run-receipt-list`, `discovery-check`, `discovery-view`, `preview_text`,
+`native-summary-context`, `native-summary-read`, `native-summary-export`,
+`working-summary-context`, `source_text_lookup`. Rejects mutating operations.
+`citations-export` formats active curated sources into `bibtex`, `ris`, `apa`,
+or `pandoc` keys (`data={project_id, format, source_ids?, only_included?}`).
+
 ### `workspace_project(root: str, operation: str, data: dict | None = None)`
 
-Operations: `create`, `demo`, `list`, `show`, `register`, `record`, `search`.
+Operations: `create`, `demo`, `list`, `show`, `register`, `record`,
+`record-batch`, `curate-source`, `curate-batch`, `screen-batch`, `blind-spots`,
+`flow-summary`, `citations-export`, `search` (plus gates, dependency, and
+summary operations). `curate-batch` and `screen-batch` atomically persist 1–50
+validated `source_curation` or `screening` records with optional optimistic
+`expected_revision` checking.
 `demo` requires a new or empty explicit root; it creates offline, unaccepted examples.
 Creation takes `{id, title, archetype, goal}`; other project-specific operations
 take `project_id`. Register takes `{project_id, path, role}` and records a file's

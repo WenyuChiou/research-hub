@@ -412,6 +412,7 @@ export interface ProjectDetail {
   decision_preview?: DecisionPreview | null;
   stage_gates?: StageGatesSummary | null;
   stale_impact?: StaleImpactSummary | null;
+  revision?: string;
   warnings: string[];
 }
 export interface SearchResult {

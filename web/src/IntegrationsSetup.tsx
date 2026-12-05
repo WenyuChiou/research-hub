@@ -16,6 +16,7 @@ import type { IntegrationLiveState, Locale, Workspace } from "./types";
 import { NotebookLmAuthControls } from "./NotebookLmAuthControls";
 import { ObsidianValidationForm } from "./ObsidianValidationForm";
 import { ZoteroLibraryForm } from "./ZoteroLibraryForm";
+import { AgentConnectCard } from "./AgentConnectCard";
 import "./settings.css";
 
 export type SettingsCategory =
@@ -1404,6 +1405,8 @@ export function IntegrationsSetup({
                         </span>
                       </span>
                     </div>
+
+                    <AgentConnectCard locale={locale ?? "en"} t={t} />
                   </>
                 )}
 
