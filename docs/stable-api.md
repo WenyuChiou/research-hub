@@ -61,15 +61,19 @@ text, internal flag defaults, and the per-command `report` payload
 shape are NOT yet frozen (per-Report `schema_version` is tracked for
 v0.92, G2 #8). Until then, branch on the envelope's `command` field.
 
-In `v1.6.0`–`v1.7.0`, the workspace `project` and `manuscript` surfaces
+In `v1.6.0`–`v1.8.0`, the workspace `project` and `manuscript` surfaces
 include `manuscript rebind`, `manuscript envelope`, `manuscript verify-numbers`,
 `manuscript ledger`, `manuscript triad`, `manuscript scoped-pass`,
 `manuscript audit --before/--prose-diff/--docx-mode`,
-`project submission-readiness`, and `project submission-waiver` (paired with
-loopback workspace REST endpoints `GET /api/v1/projects/{id}/submission-readiness`,
-`POST /api/v1/projects/{id}/submission-waiver`, and `POST /api/v1/projects/{id}/ledger|triad|scoped-pass|audit`).
-`submission-readiness` is strictly read-only (`publication_authorized: false`)
+`project submission-readiness`, `project submission-waiver`, `project gates`,
+`project dependencies-list|add|remove`, `project stale-impact`,
+`project blind-spots`, `project flow-summary`, `project citations-export`,
+`project curate-source|curate-batch`, and `project screen-batch` (paired with
+loopback workspace REST endpoints `GET /api/v1/projects/{id}/submission-readiness|blind-spots|flow-summary`,
+`POST /api/v1/projects/{id}/submission-waiver|curate-batch|screen-batch|ledger|triad|scoped-pass|audit`).
+Batch curation and screening support optimistic concurrency via `expected_revision` (returning HTTP `409` `revision_conflict` on stale revisions). `submission-readiness` is strictly read-only (`publication_authorized: false`)
 and `submission-waiver` enforces local human confirmation (`X-Human-Token` or interactive terminal).
+In `mcp_server.py`, all live MCP tools expose structured `ToolAnnotations`, and read-only project queries should prefer `workspace_inspect` (`readOnlyHint=True`).
 
 ## 3. MCP tools
 

@@ -76,8 +76,8 @@ Try your first 60-second walkthrough directly in the running demo:
 
 | Page | Role in your workflow |
 |---|---|
-| **Overview** | Pipeline stepper, publication timeline, scope donut, and **Evidence Blind-Spot Radar**. |
-| **Literature** | **Reader**, **Master table** (`Markdown` / `CSV`), **Matrix**, `#` labels, **APA / BibTeX / RIS**, and Obsidian snapshot browsing. |
+| **Overview** | Pipeline stepper, 4-tab **Smart Visual Studio** (**Overview & Coverage**, **Year × Category Bricks**, 5-stage **Research Flow Sankey**, **PRISMA & Topic Matrix**), and **Evidence Blind-Spot Radar**. |
+| **Literature** | **Reader**, **Master table** (`Markdown` / `CSV`), **Matrix**, **Timeline** bricks, right-hand **Context Inspector Rail** (`]`), keyboard triage (`j`/`k`/`i`/`x`/`p`/`c`), and **APA / BibTeX / RIS** export. |
 | **Evidence** | Bind claims to verified source IDs and catch abstract-only or single-source fragility early. |
 | **Design & results** | Track research methods, run receipts (`research-hub context record-run`), limitations, and SHA-256 artifacts. |
 | **Manuscript** | Track **Word**, **LaTeX**, or **Markdown** drafts, `.paper/` authority, **Writing 1.8.0** ledger, revision triad, and offline scoped passes. |
@@ -117,7 +117,7 @@ Try your first 60-second walkthrough directly in the running demo:
 | **Zotero** | Save `ZOTERO_LIBRARY_ID` + encrypted `ZOTERO_API_KEY` (overrides ambient env vars) | **Dry-run preview** → attach/create `[Research Hub] <Project>` collection |
 | **Obsidian (+ Bases)** | Pass `--obsidian-vault` or save Vault path in **Settings** (unified read-only validation + browsing) | Export `.md` notes + `.base` views under `.research/exports/` & open via `obsidian://` |
 | **NotebookLM** | Sign in via `notebooklm login --auto-detect` or import `state.json` | Build bounded source packs & click **`☁ Upload to NotebookLM`** (`upload_receipt.json`) |
-| **MCP & Export** | Connect [MCP / REST](docs/ai-integrations.md) or click **Export & Sync** | Propose bounded curations, tags, syncs, or **APA / BibTeX / RIS / CSL** export |
+| **MCP, WebMCP & Export** | Connect [Stdio MCP / W3C WebMCP](docs/ai-integrations.md) (`workspace_inspect`, `ToolAnnotations`, browser `modelContext`) or click **Agent Handoff & Export** | Query flows, run revision-checked batch curations (`expected_revision`), create tracked handoff tasks, or export **APA / BibTeX / RIS / CSL** |
 
 - **Honest evidence boundaries:** Resolvable DOIs never prove claim support; unparsed PDFs and parallel translations never count as full-text reading.
 - **Reproducible Stage 4–6 provenance:** Isolate delegate edits (`context check-scope`), record immutable run receipts (`context record-run`), and verify `.paper/claims.yml` ↔ `.paper/figures.yml` reciprocity (`--strict`).

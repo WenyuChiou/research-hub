@@ -4,9 +4,9 @@
 
 工作區將研究問題連結至文獻、證據、檔案與稿件提案。你決定 AI 可以提出什麼建議，並在接受之前檢視結果。
 
-## 工作台目前狀態
+## 工作站目前狀態
 
-本指南涵蓋升級版六頁視覺化研究工作台（`research-hub open --demo`），包含淺色／深色／跟隨系統主題、四分頁分類設定中心與同步中樞、支援結構化 `#` 標籤的文獻增刪修、**閱讀／總表／矩陣**三視圖、一鍵引文匯出（`.bib`、`.ris`、`CSL-JSON`、`APA 7th`）、**證據風險與研究盲點雷達**，以及 `Ctrl+K`（`⌘K`）命令面板。原始碼修訂版、已發布 wheel 與實機主機能力仍是三項獨立證據；請確認安裝後的指令說明，並參考[能力與設定基線](capability-baseline.md)。
+本指南涵蓋 `v1.8.0` 六頁視覺化研究工作站（`research-hub open --demo`），包含淺色／深色／跟隨系統主題、四分頁分類設定中心與同步中樞、支援 **閱讀／總表／矩陣／時間軸** 四視圖的文獻策展、四分頁**智慧研究圖表工作室**（總覽覆蓋率、**年份主題積木牆**、**研究流向 Sankey 圖**、**PRISMA 與空白矩陣**）、一鍵引文匯出（`.bib`、`.ris`、`CSL-JSON`、`APA 7th`）、右側**上下文檢視欄**（`]`／`?`）與單鍵快速篩選（附 5 秒復原）、`Ctrl+K` 命令面板，以及雙通道 **Stdio MCP ＋ 瀏覽器 W3C WebMCP**（`workspace_inspect`、受樂觀鎖保護的 `curate-batch`／`screen-batch` 與 **AI 代理人即時連線**卡片）。原始碼修訂版、已發布 wheel 與實機主機能力仍是三項獨立證據；請確認安裝後的指令說明，並參考[能力與設定基線](capability-baseline.md)。
 
 選用的寫作介接器已透過 [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) 合併，並更新至 v1.8.0。請使用介接器 `main` 上固定不變的 commit `e8bebcef31dcb646a1115b04e1148ef4e90c3469`。它需要明確設定，不會成為 research-hub 的永久安裝相依項目；介接器可取得不代表安裝或實機主機已就緒。
 
