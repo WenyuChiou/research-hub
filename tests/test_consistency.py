@@ -14,6 +14,7 @@ from tests._mcp_helpers import _list_mcp_tool_names
 
 
 EXPECTED_MAPPINGS = {
+    "workspace_inspect": "project",
     "workspace_project": "project",
     "workspace_manuscript": "manuscript",
     "workspace_task": "task",

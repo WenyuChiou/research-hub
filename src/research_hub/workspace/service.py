@@ -8,6 +8,11 @@ import uuid
 import sqlite3
 
 from .core import Workspace, WorkspaceError, encoded, now
+from .analytics import (
+    compute_project_blind_spots,
+    compute_project_flow_summary,
+    export_project_citations,
+)
 from .tasks import TaskService
 
 
@@ -116,6 +121,52 @@ class WorkspaceService:
                 return replay_profile(self.workspace, project_id, **values)
             if operation == "show":
                 return self.workspace.snapshot(project_id)
+            if operation == "blind-spots":
+                return compute_project_blind_spots(self.workspace, project_id)
+            if operation == "flow-summary":
+                return compute_project_flow_summary(self.workspace, project_id)
+            if operation == "citations-export":
+                allowed = {"format", "source_ids", "only_included"}
+                unknown = set(values) - allowed
+                if unknown:
+                    raise WorkspaceError(
+                        f"Unsupported citations-export option(s): {', '.join(sorted(unknown))}",
+                        "invalid_request",
+                    )
+                raw_only_included = values.get("only_included", False)
+                if not isinstance(raw_only_included, bool):
+                    raise WorkspaceError("only_included must be a boolean", "invalid_request")
+                return export_project_citations(
+                    self.workspace,
+                    project_id,
+                    fmt=values.get("format", "bibtex"),
+                    source_ids=values.get("source_ids"),
+                    only_included=raw_only_included,
+                )
+            if operation == "curate-source":
+                expected_rev = values.pop("expected_revision", None)
+                res = self.workspace.add_records_batch(
+                    project_id,
+                    kind="source_curation",
+                    items=[values],
+                    expected_revision=expected_rev,
+                )
+                return {"ok": True, "record": res["records"][0], "revision": res["revision"]}
+            if operation in {"curate-batch", "screen-batch"}:
+                allowed = {"items", "expected_revision"}
+                unknown = set(values) - allowed
+                if unknown:
+                    raise WorkspaceError(
+                        f"Unsupported batch option(s): {', '.join(sorted(unknown))}",
+                        "invalid_request",
+                    )
+                kind = "source_curation" if operation == "curate-batch" else "screening"
+                return self.workspace.add_records_batch(
+                    project_id,
+                    kind=kind,
+                    items=values.get("items"),
+                    expected_revision=values.get("expected_revision"),
+                )
             if operation == "paper-authority":
                 from .core import resolve_project_paper_authority
                 if "scope" in values and "paper_dir_scope" not in values:

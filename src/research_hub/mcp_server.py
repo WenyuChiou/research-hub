@@ -25,7 +25,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from research_hub import __version__
 from research_hub._deprecation import warn_deprecated
@@ -41,6 +41,7 @@ except ImportError:  # pragma: no cover - dependency is optional
 class _FallbackToolManager:
     def __init__(self) -> None:
         self._tools: dict[str, Callable[..., Any]] = {}
+        self._annotations: dict[str, dict[str, Any] | None] = {}
 
 
 class _FallbackMCP:
@@ -50,11 +51,23 @@ class _FallbackMCP:
         self.instructions = instructions
         self._tool_manager = _FallbackToolManager()
 
-    def tool(self, name: str | None = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    def tool(
+        self,
+        name_or_fn: str | Callable[..., Any] | None = None,
+        *,
+        name: str | None = None,
+        annotations: dict[str, Any] | None = None,
+        **_kwargs: Any,
+    ) -> Any:
         def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
-            self._tool_manager._tools[name or func.__name__] = func
+            resolved = name or (name_or_fn if isinstance(name_or_fn, str) else None) or func.__name__
+            self._tool_manager._tools[resolved] = func
+            self._tool_manager._annotations[resolved] = annotations
+            setattr(func, "_mcp_annotations", annotations)
             return func
 
+        if callable(name_or_fn):
+            return decorator(name_or_fn)
         return decorator
 
     def run(self) -> None:
@@ -67,10 +80,200 @@ mcp = _MCP_CLS(
     "research-hub",
     version=__version__,
     instructions=(
-        "Academic literature pipeline. Search papers, verify DOIs, "
-        "get integration suggestions, manage clusters, and export citations."
+        "Academic literature pipeline and local research workstation. Search papers, "
+        "verify DOIs, curate/screen sources, inspect blind spots and flow metrics, "
+        "and export citations under explicit human approval boundaries."
     ),
 )
+
+
+def _ann(
+    *,
+    read_only: bool = False,
+    destructive: bool = False,
+    idempotent: bool = False,
+    open_world: bool = False,
+) -> dict[str, bool]:
+    return {
+        "readOnlyHint": read_only,
+        "destructiveHint": destructive,
+        "idempotentHint": idempotent,
+        "openWorldHint": open_world,
+    }
+
+
+_READ_ONLY_LOCAL = _ann(read_only=True, idempotent=True)
+_READ_ONLY_OPEN = _ann(read_only=True, idempotent=True, open_world=True)
+_WRITE_ADDITIVE = _ann()
+_WRITE_IDEMPOTENT = _ann(idempotent=True)
+_WRITE_DESTRUCTIVE = _ann(destructive=True)
+_WRITE_OPEN_WORLD = _ann(open_world=True)
+
+_MCP_TOOL_ANNOTATIONS: dict[str, dict[str, bool]] = {
+    **{
+        nm: _READ_ONLY_LOCAL
+        for nm in (
+            "workspace_inspect",
+            "list_clusters",
+            "show_cluster",
+            "list_quotes",
+            "build_citation",
+            "export_citation",
+            "search_vault",
+            "run_doctor",
+            "get_config_info",
+            "get_topic_digest",
+            "read_topic_overview",
+            "list_topic_notes",
+            "propose_subtopics",
+            "emit_assignment_prompt",
+            "fit_check_prompt",
+            "fit_check_audit",
+            "fit_check_drift",
+            "autofill_emit",
+            "list_crystals",
+            "read_crystal",
+            "emit_crystal_prompt",
+            "check_crystal_staleness",
+            "read_cluster_memory",
+            "cluster_prisma",
+            "list_papers_by_label",
+            "discover_status",
+            "examples_list",
+            "examples_show",
+            "suggest_cluster_split",
+            "propose_research_setup",
+            "sync_cluster",
+            "plan_research_workflow",
+            "workflow_status",
+            "workflow_validate",
+            "list_quarantine",
+            "show_quarantine",
+            # Deprecated gated aliases (read-only)
+            "list_orphan_papers",
+            "summarize_rebind_status",
+            "list_entities",
+            "list_claims",
+            "list_methods",
+            "read_briefing",
+        )
+    },
+    **{
+        nm: _READ_ONLY_OPEN
+        for nm in (
+            "web_search",
+            "search_papers",
+            "enrich_candidates",
+            "verify_paper",
+            "source_validate",
+            "suggest_integration",
+            "get_references",
+            "get_citations",
+        )
+    },
+    **{
+        nm: _WRITE_IDEMPOTENT
+        for nm in (
+            "write_topic_overview",
+            "emit_cluster_base",
+            "generate_dashboard",
+            "label_paper",
+            "mark_paper",
+            "examples_copy",
+            "notebooklm_bundle",
+        )
+    },
+    **{
+        nm: _WRITE_ADDITIVE
+        for nm in (
+            "capture_quote",
+            "apply_subtopic_assignments",
+            "build_topic_notes",
+            "fit_check_apply",
+            "autofill_apply",
+            "apply_crystals",
+            "apply_cluster_summaries",
+            "apply_fit_check_to_labels",
+            "workflow_initialize",
+            "workflow_decide",
+            "workflow_resume",
+            "discover_new",
+            "discover_variants",
+            "discover_continue",
+            "restore_quarantine",
+            "workspace_manuscript",
+            "workspace_task",
+            "workspace_action",
+        )
+    },
+    **{
+        nm: _WRITE_DESTRUCTIVE
+        for nm in (
+            "workspace_project",
+            "remove_paper",
+            "move_paper",
+            "merge_clusters",
+            "split_cluster",
+            "prune_cluster",
+            "cleanup_garbage",
+            "tidy_vault",
+            "discover_clean",
+            "cluster_rebind",
+            "compose_draft",
+            "compose_brief_draft",
+            "workflow_migrate",
+            "propose_cluster_rebind",
+            "apply_cluster_rebind",
+        )
+    },
+    **{
+        nm: _WRITE_OPEN_WORLD
+        for nm in (
+            "add_paper",
+            "import_folder_tool",
+            "collect_to_cluster",
+            "summarize_cluster",
+            "auto_research_topic",
+            "source_fetch",
+            "ask_cluster",
+            "ask_cluster_notebooklm",
+            "brief_cluster",
+            "notebooklm_upload",
+            "notebooklm_generate",
+            "notebooklm_download",
+            "download_artifacts",
+        )
+    },
+}
+
+_orig_mcp_tool = mcp.tool
+
+
+def _annotated_mcp_tool(
+    name_or_fn: str | Callable[..., Any] | None = None,
+    *args: Any,
+    annotations: dict[str, Any] | None = None,
+    **kwargs: Any,
+) -> Any:
+    if callable(name_or_fn):
+        ann = annotations if annotations is not None else _MCP_TOOL_ANNOTATIONS.get(name_or_fn.__name__)
+        return _orig_mcp_tool(annotations=ann, **kwargs)(name_or_fn)
+
+    explicit_name = kwargs.get("name") or (name_or_fn if isinstance(name_or_fn, str) else None)
+
+    def _decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        tool_name = explicit_name or fn.__name__
+        ann = annotations if annotations is not None else _MCP_TOOL_ANNOTATIONS.get(tool_name)
+        call_kwargs = dict(kwargs)
+        call_kwargs["annotations"] = ann
+        if name_or_fn is not None:
+            return _orig_mcp_tool(name_or_fn, *args, **call_kwargs)(fn)
+        return _orig_mcp_tool(*args, **call_kwargs)(fn)
+
+    return _decorator
+
+
+mcp.tool = _annotated_mcp_tool  # type: ignore[method-assign]
 
 
 def _tool_error(exc: Exception) -> dict[str, str]:
@@ -3642,50 +3845,221 @@ def collect_to_cluster(
         return _tool_error(exc)
 
 
-@mcp.tool()
-def workspace_project(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
-    """Project create/demo/list/show/paper-authority/decision-preview/gates/dependencies-list/dependencies-add/dependencies-remove/stale-impact/direction-review-check/research-plan-check/register/record/search and optional discovery-check/save/replay/view.
+_WORKSPACE_INSPECT_OPERATIONS = frozenset({
+    "list",
+    "show",
+    "gates",
+    "dependencies-list",
+    "stale-impact",
+    "blind-spots",
+    "flow-summary",
+    "citations-export",
+    "submission-readiness",
+    "decision-preview",
+    "run-receipt-list",
+    "discovery-check",
+    "discovery-view",
+    "preview_text",
+    "native-summary-context",
+    "native-summary-read",
+    "native-summary-export",
+    "working-summary-context",
+    "source_text_lookup",
+})
 
-    root is an explicit local project directory. Documents are registered, never
-    moved. Search is read-only remotely. Source text never authorizes a write.
-    Discovery save explicitly snapshots local caller observations; it does not
-    execute research, authenticate receipts, approve findings or call providers.
+_UNTRUSTED_TEXT_INSPECT_OPS = frozenset({
+    "show",
+    "citations-export",
+    "discovery-view",
+    "preview_text",
+    "native-summary-context",
+    "native-summary-read",
+    "native-summary-export",
+    "working-summary-context",
+    "source_text_lookup",
+})
+
+
+@mcp.tool()
+def workspace_inspect(
+    root: str,
+    operation: Literal[
+        "list",
+        "show",
+        "gates",
+        "dependencies-list",
+        "stale-impact",
+        "blind-spots",
+        "flow-summary",
+        "citations-export",
+        "submission-readiness",
+        "decision-preview",
+        "run-receipt-list",
+        "discovery-check",
+        "discovery-view",
+        "preview_text",
+        "native-summary-context",
+        "native-summary-read",
+        "native-summary-export",
+        "working-summary-context",
+        "source_text_lookup",
+    ],
+    data: dict[str, Any] | None = None,
+) -> dict:
+    """Read-only inspection of workspace projects, analytics, gates, and citations.
+
+    Performs NO mutations or writes. When to use: reading project snapshots, checking
+    stage gates (`gates`), computing `blind-spots` or 5-stage `flow-summary`, exporting
+    bibliographies (`citations-export` with `data={'project_id': ..., 'format': 'bibtex'|'ris'|'apa'|'pandoc',
+    'only_included': False}`), or inspecting submission readiness and stale impact.
+    Responses containing external paper abstracts or summaries carry `untrusted_content_hint=True`.
+    """
+    if operation not in _WORKSPACE_INSPECT_OPERATIONS:
+        return {
+            "ok": False,
+            "error": f"Operation {operation!r} is not allowed on read-only workspace_inspect",
+            "code": "invalid_request",
+        }
+    from research_hub.workspace.service import call_workspace
+    result = call_workspace(root, "project", operation, data)
+    if isinstance(result, dict) and operation in _UNTRUSTED_TEXT_INSPECT_OPS and result.get("ok"):
+        result["untrusted_content_hint"] = True
+    return result
+
+
+@mcp.tool()
+def workspace_project(
+    root: str,
+    operation: Literal[
+        "create",
+        "demo",
+        "list",
+        "show",
+        "paper-authority",
+        "decision-preview",
+        "gates",
+        "dependencies-list",
+        "dependencies-add",
+        "dependencies-remove",
+        "stale-impact",
+        "blind-spots",
+        "flow-summary",
+        "citations-export",
+        "direction-review-check",
+        "research-plan-check",
+        "submission-readiness",
+        "submission-waiver",
+        "run-receipt-save",
+        "run-receipt-list",
+        "preview_text",
+        "native-summary-context",
+        "native-summary-import",
+        "native-summary-read",
+        "native-summary-export",
+        "working-summary-context",
+        "working-summary-save",
+        "source_text",
+        "source_text_lookup",
+        "register",
+        "record",
+        "record-batch",
+        "curate-source",
+        "curate-batch",
+        "screen-batch",
+        "search",
+        "discovery-check",
+        "discovery-save",
+        "discovery-replay",
+        "discovery-view",
+    ],
+    data: dict[str, Any] | None = None,
+) -> dict:
+    """Create, curate, screen, query, or register records/artifacts inside a workspace project.
+
+    Prefer `workspace_inspect` for pure read-only queries (`show`, `blind-spots`, `flow-summary`,
+    `citations-export`, `gates`). Use `curate-source` / `curate-batch` (`data={'project_id': ...,
+    'items': [{'source_id': ..., 'category': ..., 'tags': [...], 'archived': False}],
+    'expected_revision': ...}`) and `screen-batch` (`data={'project_id': ..., 'items': [{'source_id': ...,
+    'decision': 'include'|'exclude'|'unscreened', 'rationale': ...}], 'expected_revision': ...}`) for
+    atomic multi-paper curation (up to 50 items per call). Search is read-only remotely.
     """
     from research_hub.workspace.service import call_workspace
     return call_workspace(root, "project", operation, data)
 
 
 @mcp.tool()
-def workspace_manuscript(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
-    """Bind/rebind/state/audit/envelope/verify-numbers for the explicitly configured public writing bundle.
+def workspace_manuscript(
+    root: str,
+    operation: Literal[
+        "bind",
+        "rebind",
+        "audit",
+        "envelope",
+        "verify-numbers",
+        "ledger",
+        "triad",
+        "scoped-pass",
+        "check",
+        "apply-pass",
+        "figure-style",
+        "state",
+        "impact",
+    ],
+    data: dict[str, Any] | None = None,
+) -> dict:
+    """Bind/rebind/state/audit/check/verify-numbers for the configured public writing bundle.
 
-    Existing Word/LaTeX/Markdown originals are not rewritten. Audits are
-    deterministic checks, not scientific acceptance or release permission.
+    Existing Word/LaTeX/Markdown originals are not rewritten. Audits are deterministic checks,
+    not scientific acceptance or release permission.
     """
     from research_hub.workspace.service import call_workspace
     return call_workspace(root, "manuscript", operation, data)
 
 
 @mcp.tool()
-def workspace_task(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
-    """Durable task create/list/show/preview/run/handoff/import/cancel/recover/decide.
+def workspace_task(
+    root: str,
+    operation: Literal[
+        "create",
+        "reconcile_preparation",
+        "list",
+        "show",
+        "preview",
+        "handoff",
+        "run",
+        "import",
+        "decide",
+        "cancel",
+        "recover",
+    ],
+    data: dict[str, Any] | None = None,
+) -> dict:
+    """Durable task lifecycle (create/list/show/preview/run/handoff/import/cancel/recover/decide).
 
-    A handoff is not completion. Import requires the original input_hash.
-    Results await a local human decision; MCP cannot self-approve. Configured
-    policy failures block connected execution. run starts bounded background
-    work; inspect show for the actual outcome.
+    A handoff is not completion. Import requires the original `input_hash`. Results await
+    a local human decision; MCP cannot self-approve (`decide` returns `human_required`).
     """
     from research_hub.workspace.service import call_workspace
     return call_workspace(root, "task", operation, data, background=True)
 
 
 @mcp.tool()
-def workspace_action(root: str, operation: str, data: dict[str, Any] | None = None) -> dict:
+def workspace_action(
+    root: str,
+    operation: Literal[
+        "prepare",
+        "show",
+        "decide",
+        "execute",
+        "reconcile",
+        "recover",
+    ],
+    data: dict[str, Any] | None = None,
+) -> dict:
     """Prepare/show/decide/execute/reconcile/recover a local accepted-proposal delivery.
 
-    An exact local human decision is required; MCP cannot self-approve. Creates
-    one new ZIP without overwriting original documents. This is not permission
-    to publish, release on GitHub, or upload to an external research service.
+    An exact local human decision is required; MCP cannot self-approve. Creates one new
+    ZIP without overwriting original documents; not publication authorization.
     """
     from research_hub.workspace.service import call_workspace
     return call_workspace(root, "action", operation, data)

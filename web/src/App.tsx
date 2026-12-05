@@ -21,7 +21,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, refreshSessionTokens, segment } from "./api";
 import { ErrorMessage, MutationForm } from "./components";
-import { applySourceCurations, latestScreeningMap } from "./LiteratureLibrary";
+import { applySourceCurations, latestScreeningMap, type ScopeTone } from "./LiteratureLibrary";
+import { useWebMcpBridge, type WebMcpFilterRequest } from "./webmcp";
 import { ProjectPages, type RecoveredWork } from "./Pages";
 import { en, projectWarningLabel, translator, type MessageKey } from "./i18n";
 import type {
@@ -216,8 +217,13 @@ export default function App() {
   const externalPaperNonceRef = useRef(0);
   const [externalPaperRequest, setExternalPaperRequest] = useState<{
     projectId: string;
-    sourceId: string;
+    sourceId?: string;
     archived?: boolean;
+    mode?: "split" | "table" | "matrix" | "timeline";
+    category?: string;
+    year?: string;
+    scope?: ScopeTone;
+    organization?: "all" | "included" | "excluded" | "unscreened";
     nonce: number;
   } | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -868,6 +874,45 @@ export default function App() {
     },
     [projectId, activeCuratedSources, onSaved, t],
   );
+  const handleFilterLiteratureUi = (req: WebMcpFilterRequest) => {
+    const targetProject = selectedRef.current;
+    if (!targetProject) return;
+    const nonce = ++externalPaperNonceRef.current;
+    setExternalPaperRequest({
+      projectId: targetProject,
+      mode: req.mode ?? "split",
+      category: req.category,
+      year: req.year,
+      scope: req.scope,
+      organization: req.organization,
+      nonce,
+    });
+    navigate("literature");
+  };
+  const handleWebMcpSelectPaper = (sourceId: string, archived: boolean) => {
+    const targetProject = selectedRef.current;
+    if (!targetProject || !sourceId) return;
+    setFocusedSourceId(sourceId);
+    setLiteratureSelectionNone(false);
+    const nonce = ++externalPaperNonceRef.current;
+    setExternalPaperRequest({
+      projectId: targetProject,
+      sourceId,
+      archived,
+      mode: "split",
+      nonce,
+    });
+    navigate("literature");
+  };
+  useWebMcpBridge({
+    detail: activeDetail,
+    page,
+    selectedSourceId: effectiveFocusedSourceId,
+    navigate,
+    onFilterLiteratureUi: handleFilterLiteratureUi,
+    onSelectPaper: handleWebMcpSelectPaper,
+    onMutated: (message) => onSaved(message),
+  });
   const keyboardTriageRef = useRef({
     page,
     inspectorOpen,
