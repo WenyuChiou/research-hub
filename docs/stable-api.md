@@ -61,19 +61,17 @@ text, internal flag defaults, and the per-command `report` payload
 shape are NOT yet frozen (per-Report `schema_version` is tracked for
 v0.92, G2 #8). Until then, branch on the envelope's `command` field.
 
-In `v1.6.0`–`v1.8.0`, the workspace `project` and `manuscript` surfaces
+In `v1.6.0`–`v1.8.0`, registered CLI subcommands on `project` and `manuscript`
 include `manuscript rebind`, `manuscript envelope`, `manuscript verify-numbers`,
 `manuscript ledger`, `manuscript triad`, `manuscript scoped-pass`,
 `manuscript audit --before/--prose-diff/--docx-mode`,
-`project submission-readiness`, `project submission-waiver`, `project gates`,
-`project dependencies-list|add|remove`, `project stale-impact`,
-`project blind-spots`, `project flow-summary`, `project citations-export`,
-`project curate-source|curate-batch`, and `project screen-batch` (paired with
-loopback workspace REST endpoints `GET /api/v1/projects/{id}/submission-readiness|blind-spots|flow-summary`,
-`POST /api/v1/projects/{id}/submission-waiver|curate-batch|screen-batch|ledger|triad|scoped-pass|audit`).
-Batch curation and screening support optimistic concurrency via `expected_revision` (returning HTTP `409` `revision_conflict` on stale revisions). `submission-readiness` is strictly read-only (`publication_authorized: false`)
+`project gates`, `project dependencies --action list|add|remove`,
+`project direction-review`, `project research-plan`,
+`project submission-readiness`, and `project submission-waiver` (paired with
+loopback workspace REST endpoints `GET /api/v1/projects/{id}/submission-readiness`,
+`POST /api/v1/projects/{id}/submission-waiver`, and `POST /api/v1/projects/{id}/ledger|triad|scoped-pass|audit`).
+`submission-readiness` is strictly read-only (`publication_authorized: false`)
 and `submission-waiver` enforces local human confirmation (`X-Human-Token` or interactive terminal).
-In `mcp_server.py`, all live MCP tools expose structured `ToolAnnotations`, and read-only project queries should prefer `workspace_inspect` (`readOnlyHint=True`).
 
 ## 3. MCP tools
 
@@ -82,6 +80,17 @@ full list is introspectable via `research-hub describe --json`
 (`mcp_tools` key) or by starting the server. Tool consolidation
 (merging overlapping `ask_cluster*` / `*_rebind` / `list_*` tools)
 started in v0.91.0 with the deprecated aliases listed below.
+
+In `v1.8.0`, all live MCP tools expose structured `ToolAnnotations`. Read-only
+project queries should prefer `workspace_inspect` (`readOnlyHint=True`), which
+exposes analytics and inspection operations (`blind-spots`, `flow-summary`,
+`citations-export`, `stale-impact`, `dependencies-list`, `gates`,
+`submission-readiness`). Batch curation and screening via `workspace_project`
+(`curate-source`, `curate-batch`, `screen-batch`) and loopback REST endpoints
+(`GET /api/v1/projects/{id}/blind-spots|flow-summary`,
+`POST /api/v1/projects/{id}/curate-batch|screen-batch`) support optimistic
+concurrency via `expected_revision` (returning `revision_conflict` / HTTP `409`
+on stale revisions).
 
 ## Deprecation policy
 

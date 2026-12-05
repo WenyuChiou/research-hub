@@ -245,10 +245,14 @@ def run_journey(output_dir: Path | None = None) -> dict[str, object]:
                     _check_no_overflow(page, f"phase3_chart_{tab_label}", overflow_failures)
 
                 studio.get_by_role("tab", name="年份主題積木牆").click()
-                brick = studio.locator("button.yb-brick, .yb-year-btn, .yb-col button").first
-                if brick.count() > 0:
-                    brick.click()
-                    page.wait_for_timeout(200)
+                bricks = studio.locator("button.brick-cell[data-source-id]")
+                bricks.first.wait_for(state="visible", timeout=8000)
+                assert bricks.count() >= 1, "Expected clickable year brick cell"
+                brick_title = (bricks.first.get_attribute("title") or "").split("·", 1)[-1].strip()
+                bricks.first.click()
+                page.wait_for_selector(".catalog-view-switch", timeout=8000)
+                if brick_title:
+                    assert brick_title in page.locator("main").inner_text()
                 summary["phase3_charts_verified"] = 4
 
                 # Phase 4: WebMCP Live Mutations & 409 Conflict Guard
