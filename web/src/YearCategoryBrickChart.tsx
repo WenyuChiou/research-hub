@@ -17,6 +17,7 @@ import {
   screeningDisplayLabel,
   screeningGlyph,
 } from "./chartHelpers";
+import { pickLocale } from "./i18n";
 import type { Locale, ResearchRecord } from "./types";
 
 export type BrickColorMode = "category" | "scope" | "screening";
@@ -82,9 +83,12 @@ export function buildYearBrickColumns(
   } = {},
 ): BuiltYearBrickData {
   const locale = options.locale ?? "en";
-  const noYearLabel = options.noYearLabel ?? (locale === "zh-TW" ? "年份未詳" : "n.d.");
+  const noYearLabel =
+    options.noYearLabel ??
+    pickLocale(locale, { en: "n.d.", "zh-TW": "年份未詳", "zh-CN": "年份未详" });
   const uncategorizedLabel =
-    options.uncategorizedLabel ?? (locale === "zh-TW" ? "未分類" : "Unclassified");
+    options.uncategorizedLabel ??
+    pickLocale(locale, { en: "Unclassified", "zh-TW": "未分類", "zh-CN": "未分类" });
   const screeningMap = latestScreeningDecisionMap(screenings);
 
   const categoryCounts = new Map<string, number>();
@@ -261,7 +265,25 @@ export interface YearCategoryBrickChartProps {
   onSelectRecord: (record: ResearchRecord) => void;
 }
 
-const COPY = {
+interface BrickCopy {
+  colorByLabel: string;
+  modeCategory: string;
+  modeScope: string;
+  modeScreening: string;
+  exportSvg: string;
+  exportAria: string;
+  legendAria: string;
+  clearFilter: string;
+  hoverHint: string;
+  empty: string;
+  gapLabel: (years: number) => string;
+  papersLabel: (n: number) => string;
+  defaultTitle: string;
+  defaultSubtitle: string;
+  noYearFallback: string;
+}
+
+const COPY: Record<Locale, BrickCopy> = {
   "zh-TW": {
     colorByLabel: "著色維度",
     modeCategory: "研究主題",
@@ -275,6 +297,26 @@ const COPY = {
     empty: "尚無符合條件的文獻可供繪製年份積木圖。",
     gapLabel: (years: number) => `間隔 ${years} 年`,
     papersLabel: (n: number) => `${n} 篇`,
+    defaultTitle: "文獻發表時間軸",
+    defaultSubtitle: "依發表年份堆疊文獻積木；點選任一色塊檢視詳情。",
+    noYearFallback: "年份未詳",
+  },
+  "zh-CN": {
+    colorByLabel: "着色维度",
+    modeCategory: "研究主题",
+    modeScope: "阅读深度",
+    modeScreening: "筛选状态",
+    exportSvg: "导出 SVG",
+    exportAria: "导出年份分布积木图 SVG",
+    legendAria: "图例筛选",
+    clearFilter: "显示全部",
+    hoverHint: "点击或按方向键移动，Enter 查看文献详情",
+    empty: "暂无符合条件的文献可用于绘制年份积木图。",
+    gapLabel: (years: number) => `间隔 ${years} 年`,
+    papersLabel: (n: number) => `${n} 篇`,
+    defaultTitle: "文献发表时间轴",
+    defaultSubtitle: "按发表年份堆叠文献积木；点击任意色块查看详情。",
+    noYearFallback: "年份未详",
   },
   en: {
     colorByLabel: "Color by",
@@ -289,8 +331,11 @@ const COPY = {
     empty: "No matching sources available for the brick timeline.",
     gapLabel: (years: number) => `${years}y gap`,
     papersLabel: (n: number) => `${n}`,
+    defaultTitle: "Publication timeline",
+    defaultSubtitle: "Stacked by publication year — click any brick to inspect.",
+    noYearFallback: "n.d.",
   },
-} as const;
+};
 
 export function YearCategoryBrickChart({
   records,
@@ -306,8 +351,7 @@ export function YearCategoryBrickChart({
   onColorByChange,
   onSelectRecord,
 }: YearCategoryBrickChartProps) {
-  const lang = locale === "zh-TW" ? "zh-TW" : "en";
-  const c = COPY[lang];
+  const c = pickLocale(locale, COPY);
   const [internalColorBy, setInternalColorBy] = useState<BrickColorMode>("category");
   const colorBy = controlledColorBy ?? internalColorBy;
   const setColorBy = (next: BrickColorMode) => {
@@ -323,12 +367,12 @@ export function YearCategoryBrickChart({
   const { columns, legend } = useMemo(
     () =>
       buildYearBrickColumns(records, screenings, colorBy, {
-        locale: lang,
+        locale,
         noYearLabel,
         uncategorizedLabel,
         shortCiteKeyMap,
       }),
-    [records, screenings, colorBy, lang, noYearLabel, uncategorizedLabel, shortCiteKeyMap],
+    [records, screenings, colorBy, locale, noYearLabel, uncategorizedLabel, shortCiteKeyMap],
   );
 
   const previewItem = useMemo(() => {
@@ -374,12 +418,8 @@ export function YearCategoryBrickChart({
     }
   };
 
-  const resolvedTitle = title ?? (lang === "zh-TW" ? "文獻發表時間軸" : "Publication timeline");
-  const resolvedSubtitle =
-    subtitle ??
-    (lang === "zh-TW"
-      ? "依發表年份堆疊文獻積木；點選任一色塊檢視詳情。"
-      : "Stacked by publication year — click any brick to inspect.");
+  const resolvedTitle = title ?? c.defaultTitle;
+  const resolvedSubtitle = subtitle ?? c.defaultSubtitle;
 
   // Offscreen clean SVG mirror for high-fidelity vector export
   const svgColWidth = 58;
@@ -533,7 +573,7 @@ export function YearCategoryBrickChart({
                             title={`${item.citeKey} · ${paperTitle}`}
                             aria-label={`${item.citeKey} · ${col.label}: ${paperTitle} (${item.groupLabel}, ${scopeDisplayLabel(
                               item.scopeTone,
-                              lang,
+                              locale,
                             )})`}
                             onKeyDown={(ev) => handleBrickKeyDown(ev, colIdx, rowIdx)}
                             onMouseEnter={() => setPreviewRecordId(item.record.id)}
@@ -587,10 +627,10 @@ export function YearCategoryBrickChart({
                     recordAuthorsLabel(previewItem.record.data.authors),
                     recordNumericYear(previewItem.record) ??
                       noYearLabel ??
-                      (lang === "zh-TW" ? "年份未詳" : "n.d."),
+                      c.noYearFallback,
                     previewItem.groupLabel,
-                    `${previewItem.glyph} ${scopeDisplayLabel(previewItem.scopeTone, lang)}`,
-                    screeningDisplayLabel(previewItem.screeningState, lang),
+                    `${previewItem.glyph} ${scopeDisplayLabel(previewItem.scopeTone, locale)}`,
+                    screeningDisplayLabel(previewItem.screeningState, locale),
                   ]
                     .filter(Boolean)
                     .join(" · ")}

@@ -36,35 +36,35 @@ const TONE_PALETTE: Exclude<LabelTone, "slate">[] = [
 
 const KEYWORD_TONES: [RegExp, LabelTone][] = [
   [
-    /(bias|risk|limit|caveat|hallucinat|error|hazard|ethic|threat|fragil|偏誤|風險|限制|幻覺)/i,
+    /(bias|risk|limit|caveat|hallucinat|error|hazard|ethic|threat|fragil|偏誤|風險|限制|幻覺|偏误|风险|幻觉)/i,
     "coral",
   ],
   [
-    /(hydrolog|water|river|flood|drought|basin|climate|ecolog|environ|水文|水資源|河川|乾旱|氣候)/i,
+    /(hydrolog|water|river|flood|drought|basin|climate|ecolog|environ|水文|水資源|河川|乾旱|氣候|水资源|干旱|气候)/i,
     "cyan",
   ],
   [
-    /(benchmark|eval|metric|validat|calibrat|baseline|ablation|reproduc|基準|評測|驗證|校準)/i,
+    /(benchmark|eval|metric|validat|calibrat|baseline|ablation|reproduc|基準|評測|驗證|校準|基准|评测|验证|校准)/i,
     "indigo",
   ],
   [
-    /(human|cogniti|behavio|social|psycholog|persona|survey|interview|crowd|participant|人類|行為|社會|心理|受試)/i,
+    /(human|cogniti|behavio|social|psycholog|persona|survey|interview|crowd|participant|人類|行為|社會|心理|受試|人类|行为|社会|受试)/i,
     "plum",
   ],
   [
-    /(review|synthes|meta-analys|taxonomy|overview|policy|govern|econom|market|綜述|回顧|政策|治理|經濟)/i,
+    /(review|synthes|meta-analys|taxonomy|overview|policy|govern|econom|market|綜述|回顧|政策|治理|經濟|综述|回顾|经济)/i,
     "amber",
   ],
   [
-    /(empiric|experiment|dataset|corpus|field|observat|clinical|trial|open-source|實證|實驗|資料集)/i,
+    /(empiric|experiment|dataset|corpus|field|observat|clinical|trial|open-source|實證|實驗|資料集|实证|实验|数据集)/i,
     "emerald",
   ],
   [
-    /(simulat|abm|agent-based|model|system|workflow|pipeline|framework|twin|模擬|系統|框架)/i,
+    /(simulat|abm|agent-based|model|system|workflow|pipeline|framework|twin|模擬|系統|框架|模拟|系统)/i,
     "teal",
   ],
   [
-    /(llm|gpt|agent|multi-agent|prompt|rag|memory|reason|language-model|代理|多代理|推理|語言模型)/i,
+    /(llm|gpt|agent|multi-agent|prompt|rag|memory|reason|language-model|代理|多代理|推理|語言模型|语言模型)/i,
     "blue",
   ],
 ];

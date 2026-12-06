@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { pickLocale } from "./i18n";
 import { sourceTags } from "./LiteratureLibrary";
 import type { Locale, Page, Project, ResearchRecord } from "./types";
 
@@ -111,7 +112,32 @@ export function useCommandPaletteShortcut(onToggle: () => void): void {
   }, []);
 }
 
-const PALETTE_COPY = {
+const PALETTE_COPY: Record<
+  Locale,
+  {
+    dialogTitle: string;
+    placeholder: string;
+    groupQuick: string;
+    groupProjects: string;
+    groupPapers: string;
+    toggleDark: string;
+    toggleLight: string;
+    openSettings: string;
+    toggleInspector: string;
+    keyboardShortcuts: string;
+    navOverview: string;
+    navLiterature: string;
+    navEvidence: string;
+    navManuscript: string;
+    navReview: string;
+    activeBadge: string;
+    noMatches: string;
+    footerNav: string;
+    footerRun: string;
+    footerClose: string;
+    untitledPaper: string;
+  }
+> = {
   "zh-TW": {
     dialogTitle: "全域指令面板",
     placeholder: "搜尋指令、切換研究主題，或輸入標題 / 作者 / 年份 / DOI / #標籤…",
@@ -121,6 +147,8 @@ const PALETTE_COPY = {
     toggleDark: "切換為深色模式",
     toggleLight: "切換為淺色模式",
     openSettings: "開啟設定與軟體連線",
+    toggleInspector: "切換右側上下文檢視欄 (])",
+    keyboardShortcuts: "鍵盤快捷鍵一覽 (?)",
     navOverview: "前往：研究總覽 (Overview)",
     navLiterature: "前往：文獻庫 (Literature)",
     navEvidence: "前往：證據主張 (Evidence)",
@@ -133,6 +161,29 @@ const PALETTE_COPY = {
     footerClose: "Esc 關閉",
     untitledPaper: "未命名文獻",
   },
+  "zh-CN": {
+    dialogTitle: "全局命令面板",
+    placeholder: "搜索命令、切换研究项目，或输入标题 / 作者 / 年份 / DOI / #标签…",
+    groupQuick: "快捷操作",
+    groupProjects: "切换研究项目",
+    groupPapers: "跳转至文献阅读台",
+    toggleDark: "切换为深色模式",
+    toggleLight: "切换为浅色模式",
+    openSettings: "打开设置与软件连接",
+    toggleInspector: "切换右侧上下文检查栏 (])",
+    keyboardShortcuts: "键盘快捷键一览 (?)",
+    navOverview: "前往：研究总览 (Overview)",
+    navLiterature: "前往：文献库 (Literature)",
+    navEvidence: "前往：证据主张 (Evidence)",
+    navManuscript: "前往：文稿交付 (Manuscript)",
+    navReview: "前往：审阅与任务队列 (Review)",
+    activeBadge: "当前项目",
+    noMatches: "没有符合搜索条件的命令或文献",
+    footerNav: "↑↓ 选择",
+    footerRun: "↵ 执行",
+    footerClose: "Esc 关闭",
+    untitledPaper: "未命名文献",
+  },
   en: {
     dialogTitle: "Command Palette",
     placeholder: "Type a command, switch project, or search paper title / author / year / DOI / #tag…",
@@ -142,6 +193,8 @@ const PALETTE_COPY = {
     toggleDark: "Switch to Dark Mode",
     toggleLight: "Switch to Light Mode",
     openSettings: "Open Settings & Connections",
+    toggleInspector: "Toggle Context Inspector (])",
+    keyboardShortcuts: "Keyboard Shortcuts (?)",
     navOverview: "Go to Overview",
     navLiterature: "Go to Literature",
     navEvidence: "Go to Evidence",
@@ -154,7 +207,7 @@ const PALETTE_COPY = {
     footerClose: "Esc Close",
     untitledPaper: "Untitled source",
   },
-} as const;
+};
 
 type CommandGroupKey = "quick" | "projects" | "papers";
 
@@ -220,7 +273,7 @@ export function CommandPalette({
   resolvedTheme = "light",
   locale = "en",
 }: CommandPaletteProps) {
-  const c = PALETTE_COPY[locale === "zh-TW" ? "zh-TW" : "en"];
+  const c = pickLocale(locale, PALETTE_COPY);
   const titleId = useId();
   const listboxId = useId();
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -293,7 +346,7 @@ export function CommandPalette({
         group: "quick",
         label: toDark ? c.toggleDark : c.toggleLight,
         badge: toDark ? "Dark" : "Light",
-        searchText: `${c.toggleDark} ${c.toggleLight} theme dark light mode 深色 淺色 主題 外觀`.toLocaleLowerCase(),
+        searchText: `${c.toggleDark} ${c.toggleLight} theme dark light mode 深色 淺色 浅色 主題 主题 外觀 外观`.toLocaleLowerCase(),
         onSelect: () => {
           runSelectionAndClose(() => onToggleTheme());
         },
@@ -305,7 +358,7 @@ export function CommandPalette({
         id: "quick-settings",
         group: "quick",
         label: c.openSettings,
-        searchText: `${c.openSettings} settings integrations obsidian zotero notebooklm sync 設定 連線 同步`.toLocaleLowerCase(),
+        searchText: `${c.openSettings} settings integrations obsidian zotero notebooklm sync 設定 设置 連線 连接 同步`.toLocaleLowerCase(),
         onSelect: () => {
           runSelectionAndClose(() => onOpenSettings());
         },
@@ -313,12 +366,12 @@ export function CommandPalette({
     }
 
     if (onToggleInspector) {
-      const inspLabel = locale === "zh-TW" ? "切換右側上下文檢視欄 (])" : "Toggle Context Inspector (])";
+      const inspLabel = c.toggleInspector;
       items.push({
         id: "quick-inspector",
         group: "quick",
         label: inspLabel,
-        searchText: `${inspLabel} inspector rail pinboard pulse focus 檢視欄 釘選 盲點`.toLocaleLowerCase(),
+        searchText: `${inspLabel} inspector rail pinboard pulse focus 檢視欄 检查栏 检视栏 釘選 固定 盲點 盲点`.toLocaleLowerCase(),
         onSelect: () => {
           runSelectionAndClose(() => onToggleInspector());
         },
@@ -326,12 +379,12 @@ export function CommandPalette({
     }
 
     if (onOpenShortcuts) {
-      const scLabel = locale === "zh-TW" ? "鍵盤快捷鍵一覽 (?)" : "Keyboard Shortcuts (?)";
+      const scLabel = c.keyboardShortcuts;
       items.push({
         id: "quick-shortcuts",
         group: "quick",
         label: scLabel,
-        searchText: `${scLabel} keyboard hotkeys triage 快捷鍵`.toLocaleLowerCase(),
+        searchText: `${scLabel} keyboard hotkeys triage 快捷鍵 快捷键`.toLocaleLowerCase(),
         onSelect: () => {
           runSelectionAndClose(() => onOpenShortcuts());
         },
@@ -339,11 +392,11 @@ export function CommandPalette({
     }
 
     const navTargets: [Page, string, string][] = [
-      ["overview", c.navOverview, "overview dashboard stage radar 總覽 進度 雷達"],
-      ["literature", c.navLiterature, "literature papers library matrix 文獻 閱讀 總表 矩陣"],
-      ["evidence", c.navEvidence, "evidence claims citations 證據 主張 引用"],
-      ["manuscript", c.navManuscript, "manuscript outline draft 文稿 大綱 草稿"],
-      ["review", c.navReview, "review tasks approval delivery 審核 任務 交付"],
+      ["overview", c.navOverview, "overview dashboard stage radar 總覽 总览 進度 进度 雷達 雷达"],
+      ["literature", c.navLiterature, "literature papers library matrix 文獻 文献 閱讀 阅读 總表 总表 矩陣 矩阵"],
+      ["evidence", c.navEvidence, "evidence claims citations 證據 证据 主張 主张 引用"],
+      ["manuscript", c.navManuscript, "manuscript outline draft 文稿 大綱 大纲 草稿"],
+      ["review", c.navReview, "review tasks approval delivery 審核 审阅 任務 任务 交付"],
     ];
 
     for (const [page, label, extraKeywords] of navTargets) {
@@ -366,7 +419,7 @@ export function CommandPalette({
         label: proj.title || proj.id,
         sublabel: proj.goal || proj.id,
         badge: isCurrent ? c.activeBadge : undefined,
-        searchText: `${proj.title} ${proj.id} ${proj.goal} project 主題 專案`.toLocaleLowerCase(),
+        searchText: `${proj.title} ${proj.id} ${proj.goal} project 主題 主题 專案 项目`.toLocaleLowerCase(),
         onSelect: () => {
           runSelectionAndClose(() => onSelectProject(proj.id));
         },

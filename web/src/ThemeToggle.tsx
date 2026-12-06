@@ -1,8 +1,10 @@
+import { pickLocale } from "./i18n";
 import {
   persistAndApplyTheme,
   resolveThemeMode,
   type ThemeMode,
 } from "./theme";
+import type { Locale } from "./types";
 
 export interface ThemeQuickButtonLabels {
   light?: string;
@@ -17,7 +19,7 @@ export interface ThemeQuickButtonProps {
   mode: ThemeMode;
   onChange: (next: ThemeMode) => void;
   tLabels?: ThemeQuickButtonLabels;
-  locale?: "en" | "zh-TW";
+  locale?: Locale;
   tooltipPos?: "top" | "top-start" | "top-end" | "bottom-start" | "bottom-end";
 }
 
@@ -35,7 +37,7 @@ export interface ThemeModeCardsProps {
   mode: ThemeMode;
   onChange: (next: ThemeMode) => void;
   labels?: ThemeModeCardsLabels;
-  locale?: "en" | "zh-TW";
+  locale?: Locale;
 }
 
 function SunIcon() {
@@ -90,22 +92,25 @@ export function ThemeQuickButton({
 }: ThemeQuickButtonProps) {
   const resolved = resolveThemeMode(mode);
   const nextMode: ThemeMode = resolved === "dark" ? "light" : "dark";
-  const isZh = locale === "zh-TW";
 
   const actionLabel =
     resolved === "dark"
       ? (tLabels?.switchToLight ??
         (tLabels?.light
           ? `${tLabels.title ? `${tLabels.title}: ` : ""}${tLabels.light}`
-          : isZh
-            ? "切換至淺色主題"
-            : "Switch to light theme"))
+          : pickLocale(locale, {
+              en: "Switch to light theme",
+              "zh-TW": "切換至淺色主題",
+              "zh-CN": "切换至浅色主题",
+            })))
       : (tLabels?.switchToDark ??
         (tLabels?.dark
           ? `${tLabels.title ? `${tLabels.title}: ` : ""}${tLabels.dark}`
-          : isZh
-            ? "切換至深色主題"
-            : "Switch to dark theme"));
+          : pickLocale(locale, {
+              en: "Switch to dark theme",
+              "zh-TW": "切換至深色主題",
+              "zh-CN": "切换至深色主题",
+            })));
 
   return (
     <button
@@ -217,25 +222,52 @@ export function ThemeModeCards({
   labels,
   locale = "en",
 }: ThemeModeCardsProps) {
-  const isZh = locale === "zh-TW";
-  const groupLabel =
-    labels?.groupLabel ?? (isZh ? "外觀主題模式" : "Appearance theme");
+  const themeText = pickLocale(locale, {
+    en: {
+      groupLabel: "Appearance theme",
+      light: "Light",
+      lightDesc: "Archival daylight",
+      dark: "Dark",
+      darkDesc: "Deep slate",
+      system: "System",
+      systemDesc: "Match OS setting",
+    },
+    "zh-TW": {
+      groupLabel: "外觀主題模式",
+      light: "淺色",
+      lightDesc: "日間紙本對比",
+      dark: "深色",
+      darkDesc: "深色石板工作台",
+      system: "跟隨系統",
+      systemDesc: "自動同步系統外觀",
+    },
+    "zh-CN": {
+      groupLabel: "外观主题模式",
+      light: "浅色",
+      lightDesc: "日间纸感对比",
+      dark: "深色",
+      darkDesc: "深色石板工作台",
+      system: "跟随系统",
+      systemDesc: "自动同步系统外观",
+    },
+  });
+  const groupLabel = labels?.groupLabel ?? themeText.groupLabel;
 
   const options: { id: ThemeMode; title: string; desc: string }[] = [
     {
       id: "light",
-      title: labels?.light ?? (isZh ? "淺色" : "Light"),
-      desc: labels?.lightDesc ?? (isZh ? "日間紙本對比" : "Archival daylight"),
+      title: labels?.light ?? themeText.light,
+      desc: labels?.lightDesc ?? themeText.lightDesc,
     },
     {
       id: "dark",
-      title: labels?.dark ?? (isZh ? "深色" : "Dark"),
-      desc: labels?.darkDesc ?? (isZh ? "深色石板工作台" : "Deep slate"),
+      title: labels?.dark ?? themeText.dark,
+      desc: labels?.darkDesc ?? themeText.darkDesc,
     },
     {
       id: "system",
-      title: labels?.system ?? (isZh ? "跟隨系統" : "System"),
-      desc: labels?.systemDesc ?? (isZh ? "自動同步系統外觀" : "Match OS setting"),
+      title: labels?.system ?? themeText.system,
+      desc: labels?.systemDesc ?? themeText.systemDesc,
     },
   ];
 

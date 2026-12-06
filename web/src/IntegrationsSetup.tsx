@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { BrandMark, ResearchHubLogo, type BrandDestination } from "./BrandIcons";
 import { buildObsidianUri, resolveObsidianVaultName } from "./citations";
-import { obsidianStatusLabel, type Translate } from "./i18n";
+import { obsidianStatusLabel, pickLocale, type Translate } from "./i18n";
 import type { IntegrationLiveState, Locale, Workspace } from "./types";
 import { NotebookLmAuthControls } from "./NotebookLmAuthControls";
 import { ObsidianValidationForm } from "./ObsidianValidationForm";
@@ -209,9 +209,156 @@ export function IntegrationsSetup({
   const [internalTheme, setInternalTheme] = useState<SettingsThemeMode>("light");
   const [internalLocale, setInternalLocale] = useState<Locale | null>(null);
 
-  const inferredLocale: Locale = t("cancel") === "取消" ? "zh-TW" : "en";
+  const inferredLocale: Locale =
+    t("language") === "界面语言"
+      ? "zh-CN"
+      : t("language") === "介面語言"
+        ? "zh-TW"
+        : "en";
   const currentLocale: Locale = locale ?? internalLocale ?? inferredLocale;
-  const isZh = currentLocale === "zh-TW";
+  const copy = pickLocale(currentLocale, {
+    en: {
+      connections: "Connections & Sync",
+      appearance: "Appearance & Language",
+      aiRuntime: "AI & Review Gate",
+      privacy: "Diagnostics & Privacy",
+      settingsCategories: "Settings categories",
+      railFooter: "Local-first · Zero cloud",
+      scopedReadOnly: "Scoped read-only",
+      localStandby: "Local standby",
+      keySaved: "Key saved",
+      sessionSaved: "Session saved",
+      optional: "Optional",
+      quickSync: "Quick Sync to Connected Apps",
+      appearanceDesc:
+        "Customize workspace theme and interface language for long reading sessions.",
+      themeMode: "Theme Mode",
+      themeHint:
+        "Applies immediately across tables, reader desk, and visual charts.",
+      lightTitle: "Light",
+      lightDesc: "Archival daylight paper",
+      darkTitle: "Dark",
+      darkDesc: "Deep slate low-glare",
+      systemTitle: "System",
+      systemDesc: "Sync with OS setting",
+      langHint: "Switch navigation, evidence badges, and setup labels.",
+      aiDesc:
+        "All agent tasks produce proposals gated by explicit human review.",
+      codexAvailable: "Available",
+      codexHandoff: "Handoff mode",
+      codexFallback:
+        "Isolated no-tool local drafting or structured host handoff packets.",
+      writingAvailable: "Available",
+      writingUnavailable: "Unavailable",
+      writingFallback:
+        "Manuscript state binding, prose consistency, and DOCX checks.",
+      approvalEnabled: "UI gate enabled",
+      approvalCli: "CLI gate active",
+      approvalDesc:
+        "Candidate outputs never overwrite originals without an explicit human decision.",
+      detected: "Detected",
+      step1: "1. Grounded Proposal",
+      step2: "2. Human Review Gate",
+      step3: "3. Verified Bundle",
+      privacyDesc:
+        "Local security boundary guarantees and setup snapshot health matrix.",
+      csrfDesc: "Bound to 127.0.0.1 with strict Origin & CSRF token checks.",
+      aesDesc:
+        "API keys encrypted on local disk (0600); never in browser storage.",
+      vaultDesc:
+        "Authorized vault stays strictly read-only; exports stay in workspace.",
+      cliDiagnostics: "CLI Diagnostics:",
+    },
+    "zh-TW": {
+      connections: "連線與同步",
+      appearance: "外觀與語言",
+      aiRuntime: "AI 執行與審核",
+      privacy: "安全與系統診斷",
+      settingsCategories: "設定分類",
+      railFooter: "本機加密 · 零雲端追蹤",
+      scopedReadOnly: "已授權唯讀",
+      localStandby: "本機待命",
+      keySaved: "金鑰已加密",
+      sessionSaved: "階段已儲存",
+      optional: "選用登入",
+      quickSync: "一鍵匯入與同步至已連接軟體",
+      appearanceDesc: "切換工作區視覺主題與介面語言，長時間閱讀文獻更舒適。",
+      themeMode: "色彩主題",
+      themeHint: "即時套用至文獻總表、閱讀台與圖表。",
+      lightTitle: "淺色 Light",
+      lightDesc: "典藏紙感日間閱讀",
+      darkTitle: "深色 Dark",
+      darkDesc: "深色低眩光夜間護眼",
+      systemTitle: "系統自動 System",
+      systemDesc: "跟隨作業系統外觀",
+      langHint: "切換導覽列、證據標籤與匯出介面語系。",
+      aiDesc: "所有 AI 任務皆採提案制，須經人工審核後才會納入研究成果。",
+      codexAvailable: "已連線",
+      codexHandoff: "交接封包模式",
+      codexFallback: "本機無工具隔離草擬，或匯出交接封包由外部代理執行。",
+      writingAvailable: "已就緒",
+      writingUnavailable: "尚未設定",
+      writingFallback: "執行文稿一致性、文風與 DOCX 結構檢查。",
+      approvalEnabled: "瀏覽器核准已啟用",
+      approvalCli: "終端機 CLI 核准",
+      approvalDesc:
+        "候選產出絕不自動覆寫原稿；須由研究者明確記錄接受或退回。",
+      detected: "已偵測",
+      step1: "1. 證據綁定草稿",
+      step2: "2. 研究者人工審核",
+      step3: "3. SHA-256 驗證封裝",
+      privacyDesc: "本機安全邊界狀態與歷史設定診斷矩陣。",
+      csrfDesc: "僅綁定 127.0.0.1，驗證 Origin 與 X-CSRF-Token。",
+      aesDesc: "API 金鑰於本機磁碟加密保存，絕不寫入瀏覽器儲存區。",
+      vaultDesc:
+        "Obsidian Vault 維持純唯讀；匯出僅寫入 .research/exports/。",
+      cliDiagnostics: "終端機診斷指令：",
+    },
+    "zh-CN": {
+      connections: "连接与同步",
+      appearance: "外观与语言",
+      aiRuntime: "AI 运行与审阅",
+      privacy: "安全与系统诊断",
+      settingsCategories: "设置分类",
+      railFooter: "本地加密 · 零云端追踪",
+      scopedReadOnly: "已授权只读",
+      localStandby: "本地待命",
+      keySaved: "密钥已加密",
+      sessionSaved: "会话已保存",
+      optional: "可选登录",
+      quickSync: "一键导入与同步至已连接应用",
+      appearanceDesc: "切换工作区视觉主题与界面语言，让长时间文献阅读更舒适。",
+      themeMode: "色彩主题",
+      themeHint: "即时应用至文献总表、阅读台与图表。",
+      lightTitle: "浅色 Light",
+      lightDesc: "典藏纸感日间阅读",
+      darkTitle: "深色 Dark",
+      darkDesc: "深色低眩光夜间护眼",
+      systemTitle: "跟随系统 System",
+      systemDesc: "跟随操作系统外观",
+      langHint: "切换导航栏、证据标签与导出界面语言。",
+      aiDesc: "所有 AI 任务均采用提案制，须经人工审阅后方可纳入研究成果。",
+      codexAvailable: "已连接",
+      codexHandoff: "交接包模式",
+      codexFallback: "本地无工具隔离起草，或导出交接包由外部代理执行。",
+      writingAvailable: "已就绪",
+      writingUnavailable: "尚未配置",
+      writingFallback: "执行文稿一致性、文风与 DOCX 结构检查。",
+      approvalEnabled: "浏览器审批已启用",
+      approvalCli: "命令行 CLI 审批",
+      approvalDesc:
+        "候选产出绝不自动覆盖原稿；须由研究者明确记录采纳或退回。",
+      detected: "已检测",
+      step1: "1. 证据绑定草稿",
+      step2: "2. 研究者人工审阅",
+      step3: "3. SHA-256 验证封装",
+      privacyDesc: "本地安全边界状态与历史配置诊断矩阵。",
+      csrfDesc: "仅绑定 127.0.0.1，校验 Origin 与 X-CSRF-Token。",
+      aesDesc: "API 密钥在本地磁盘加密保存，绝不写入浏览器存储区。",
+      vaultDesc: "Obsidian 知识库保持纯只读；导出仅写入 .research/exports/。",
+      cliDiagnostics: "命令行诊断指令：",
+    },
+  });
   const currentTheme: SettingsThemeMode = themeMode ?? internalTheme;
 
   const trigger = useRef<HTMLButtonElement>(null);
@@ -472,22 +619,22 @@ export function IntegrationsSetup({
   }[] = [
     {
       id: "connections",
-      label: isZh ? "連線與同步" : "Connections & Sync",
+      label: copy.connections,
       led: connectionsLed,
     },
     {
       id: "appearance",
-      label: isZh ? "外觀與語言" : "Appearance & Language",
+      label: copy.appearance,
       led: currentTheme === "light" ? "idle" : "configured",
     },
     {
       id: "ai-runtime",
-      label: isZh ? "AI 執行與審核" : "AI & Review Gate",
+      label: copy.aiRuntime,
       led: aiRuntimeLed,
     },
     {
       id: "privacy",
-      label: isZh ? "安全與系統診斷" : "Diagnostics & Privacy",
+      label: copy.privacy,
       led: privacyLed,
     },
   ];
@@ -548,12 +695,8 @@ export function IntegrationsSetup({
               : "integrationSummaryObsidianIssue",
           )
         : selectedVault || localCap?.obsidian_vault_configured
-          ? isZh
-            ? "已授權唯讀"
-            : "Scoped read-only"
-          : isZh
-            ? "本機待命"
-            : "Local standby",
+          ? copy.scopedReadOnly
+          : copy.localStandby,
     },
     {
       brand: "zotero",
@@ -572,12 +715,8 @@ export function IntegrationsSetup({
               : "integrationSummaryZoteroIssue",
           )
         : localCap?.zotero_configured
-          ? isZh
-            ? "金鑰已加密"
-            : "Key saved"
-          : isZh
-            ? "本機待命"
-            : "Local standby",
+          ? copy.keySaved
+          : copy.localStandby,
     },
     {
       brand: "notebooklm",
@@ -592,12 +731,8 @@ export function IntegrationsSetup({
       text: liveState?.notebooklm
         ? t(nlmLiveOk ? "integrationSummaryNlmOk" : "integrationSummaryNlmIssue")
         : localCap?.nlm_state_present
-          ? isZh
-            ? "階段已儲存"
-            : "Session saved"
-          : isZh
-            ? "選用登入"
-            : "Optional",
+          ? copy.sessionSaved
+          : copy.optional,
     },
   ];
 
@@ -705,7 +840,7 @@ export function IntegrationsSetup({
             <div className="settings-center-body">
               <nav
                 className="settings-nav-rail"
-                aria-label={isZh ? "設定分類" : "Settings categories"}
+                aria-label={copy.settingsCategories}
               >
                 <div
                   role="tablist"
@@ -744,9 +879,7 @@ export function IntegrationsSetup({
                 </div>
                 <div className="settings-rail-footer">
                   <span className="settings-led is-ok" aria-hidden="true" />
-                  <span>
-                    {isZh ? "本機加密 · 零雲端追蹤" : "Local-first · Zero cloud"}
-                  </span>
+                  <span>{copy.railFooter}</span>
                 </div>
               </nav>
 
@@ -761,7 +894,7 @@ export function IntegrationsSetup({
                     <div className="settings-pane-header">
                       <div>
                         <h3 className="settings-pane-title">
-                          {isZh ? "連線與同步" : "Connections & Sync"}
+                          {copy.connections}
                         </h3>
                         <p className="settings-pane-desc">
                           {t("integrationsOptional")}
@@ -802,11 +935,7 @@ export function IntegrationsSetup({
                               className="settings-led is-configured"
                               aria-hidden="true"
                             />
-                            <span>
-                              {isZh
-                                ? "一鍵匯入與同步至已連接軟體"
-                                : "Quick Sync to Connected Apps"}
-                            </span>
+                            <span>{copy.quickSync}</span>
                           </span>
                           <span
                             className="settings-sync-chevron"
@@ -1093,12 +1222,10 @@ export function IntegrationsSetup({
                     <div className="settings-pane-header">
                       <div>
                         <h3 className="settings-pane-title">
-                          {isZh ? "外觀與語言" : "Appearance & Language"}
+                          {copy.appearance}
                         </h3>
                         <p className="settings-pane-desc">
-                          {isZh
-                            ? "切換工作區視覺主題與介面語言，長時間閱讀文獻更舒適。"
-                            : "Customize workspace theme and interface language for long reading sessions."}
+                          {copy.appearanceDesc}
                         </p>
                       </div>
                     </div>
@@ -1106,41 +1233,33 @@ export function IntegrationsSetup({
                     <div className="settings-section-block">
                       <div>
                         <h4 className="settings-section-label">
-                          {isZh ? "色彩主題" : "Theme Mode"}
+                          {copy.themeMode}
                         </h4>
                         <p className="settings-section-hint">
-                          {isZh
-                            ? "即時套用至文獻總表、閱讀台與圖表。"
-                            : "Applies immediately across tables, reader desk, and visual charts."}
+                          {copy.themeHint}
                         </p>
                       </div>
                       <div
                         role="radiogroup"
-                        aria-label={isZh ? "色彩主題" : "Theme Mode"}
+                        aria-label={copy.themeMode}
                         className="settings-theme-grid"
                       >
                         {(
                           [
                             {
                               mode: "light",
-                              title: isZh ? "淺色 Light" : "Light",
-                              desc: isZh
-                                ? "典藏紙感日間閱讀"
-                                : "Archival daylight paper",
+                              title: copy.lightTitle,
+                              desc: copy.lightDesc,
                             },
                             {
                               mode: "dark",
-                              title: isZh ? "深色 Dark" : "Dark",
-                              desc: isZh
-                                ? "深色低眩光夜間護眼"
-                                : "Deep slate low-glare",
+                              title: copy.darkTitle,
+                              desc: copy.darkDesc,
                             },
                             {
                               mode: "system",
-                              title: isZh ? "系統自動 System" : "System",
-                              desc: isZh
-                                ? "跟隨作業系統外觀"
-                                : "Sync with OS setting",
+                              title: copy.systemTitle,
+                              desc: copy.systemDesc,
                             },
                           ] as const
                         ).map((opt) => {
@@ -1177,9 +1296,7 @@ export function IntegrationsSetup({
                           {t("language")}
                         </h4>
                         <p className="settings-section-hint">
-                          {isZh
-                            ? "切換導覽列、證據標籤與匯出介面語系。"
-                            : "Switch navigation, evidence badges, and setup labels."}
+                          {copy.langHint}
                         </p>
                       </div>
                       <div
@@ -1187,6 +1304,33 @@ export function IntegrationsSetup({
                         aria-label={t("language")}
                         className="settings-locale-grid"
                       >
+                        <button
+                          type="button"
+                          role="radio"
+                          lang="en"
+                          aria-checked={currentLocale === "en"}
+                          className={`settings-locale-card${currentLocale === "en" ? " is-selected" : ""}`}
+                          onClick={() => handleLocaleChange("en")}
+                        >
+                          <span
+                            className="settings-locale-monogram"
+                            aria-hidden="true"
+                          >
+                            EN
+                          </span>
+                          <span className="settings-locale-copy">
+                            <span className="settings-locale-name">
+                              English
+                            </span>
+                            <span className="settings-card-sub">
+                              International Academic (en)
+                            </span>
+                          </span>
+                          <span
+                            className="settings-radio-dot"
+                            aria-hidden="true"
+                          />
+                        </button>
                         <button
                           type="button"
                           role="radio"
@@ -1217,23 +1361,23 @@ export function IntegrationsSetup({
                         <button
                           type="button"
                           role="radio"
-                          lang="en"
-                          aria-checked={currentLocale === "en"}
-                          className={`settings-locale-card${currentLocale === "en" ? " is-selected" : ""}`}
-                          onClick={() => handleLocaleChange("en")}
+                          lang="zh-CN"
+                          aria-checked={currentLocale === "zh-CN"}
+                          className={`settings-locale-card${currentLocale === "zh-CN" ? " is-selected" : ""}`}
+                          onClick={() => handleLocaleChange("zh-CN")}
                         >
                           <span
                             className="settings-locale-monogram"
                             aria-hidden="true"
                           >
-                            EN
+                            简
                           </span>
                           <span className="settings-locale-copy">
                             <span className="settings-locale-name">
-                              English
+                              简体中文
                             </span>
                             <span className="settings-card-sub">
-                              International Academic (en)
+                              Simplified Chinese (zh-CN)
                             </span>
                           </span>
                           <span
@@ -1251,13 +1395,9 @@ export function IntegrationsSetup({
                     <div className="settings-pane-header">
                       <div>
                         <h3 className="settings-pane-title">
-                          {isZh ? "AI 執行與審核" : "AI & Review Gate"}
+                          {copy.aiRuntime}
                         </h3>
-                        <p className="settings-pane-desc">
-                          {isZh
-                            ? "所有 AI 任務皆採提案制，須經人工審核後才會納入研究成果。"
-                            : "All agent tasks produce proposals gated by explicit human review."}
-                        </p>
+                        <p className="settings-pane-desc">{copy.aiDesc}</p>
                       </div>
                     </div>
 
@@ -1274,17 +1414,9 @@ export function IntegrationsSetup({
                               codexCap?.status === "available" ? "good" : "warn",
                             badgeText:
                               codexCap?.status === "available"
-                                ? isZh
-                                  ? "已連線"
-                                  : "Available"
-                                : isZh
-                                  ? "交接封包模式"
-                                  : "Handoff mode",
-                            desc:
-                              codexCap?.message ||
-                              (isZh
-                                ? "本機無工具隔離草擬，或匯出交接封包由外部代理執行。"
-                                : "Isolated no-tool local drafting or structured host handoff packets."),
+                                ? copy.codexAvailable
+                                : copy.codexHandoff,
+                            desc: codexCap?.message || copy.codexFallback,
                           },
                           {
                             id: "writing",
@@ -1298,17 +1430,9 @@ export function IntegrationsSetup({
                                 : "warn",
                             badgeText:
                               writingCap?.status === "available"
-                                ? isZh
-                                  ? "已就緒"
-                                  : "Available"
-                                : isZh
-                                  ? "尚未設定"
-                                  : "Unavailable",
-                            desc:
-                              writingCap?.message ||
-                              (isZh
-                                ? "執行文稿一致性、文風與 DOCX 結構檢查。"
-                                : "Manuscript state binding, prose consistency, and DOCX checks."),
+                                ? copy.writingAvailable
+                                : copy.writingUnavailable,
+                            desc: writingCap?.message || copy.writingFallback,
                           },
                           {
                             id: "approval",
@@ -1322,15 +1446,9 @@ export function IntegrationsSetup({
                                 : "warn",
                             badgeText:
                               approvalCap?.status === "available"
-                                ? isZh
-                                  ? "瀏覽器核准已啟用"
-                                  : "UI gate enabled"
-                                : isZh
-                                  ? "終端機 CLI 核准"
-                                  : "CLI gate active",
-                            desc: isZh
-                              ? "候選產出絕不自動覆寫原稿；須由研究者明確記錄接受或退回。"
-                              : "Candidate outputs never overwrite originals without an explicit human decision.",
+                                ? copy.approvalEnabled
+                                : copy.approvalCli,
+                            desc: copy.approvalDesc,
                           },
                           {
                             id: "obsidian-cli",
@@ -1342,12 +1460,8 @@ export function IntegrationsSetup({
                               ? "good"
                               : "neutral",
                             badgeText: localCap?.obsidian_cli_present
-                              ? isZh
-                                ? "已偵測"
-                                : "Detected"
-                              : isZh
-                                ? "選用"
-                                : "Optional",
+                              ? copy.detected
+                              : copy.optional,
                             desc: t(
                               localCap?.obsidian_cli_present
                                 ? "obsidianCliDetected"
@@ -1380,9 +1494,7 @@ export function IntegrationsSetup({
                           className="settings-led is-configured"
                           aria-hidden="true"
                         />
-                        <span>
-                          {isZh ? "1. 證據綁定草稿" : "1. Grounded Proposal"}
-                        </span>
+                        <span>{copy.step1}</span>
                       </span>
                       <span aria-hidden="true">→</span>
                       <span className="settings-pipeline-step">
@@ -1390,9 +1502,7 @@ export function IntegrationsSetup({
                           className="settings-led is-warn"
                           aria-hidden="true"
                         />
-                        <span>
-                          {isZh ? "2. 研究者人工審核" : "2. Human Review Gate"}
-                        </span>
+                        <span>{copy.step2}</span>
                       </span>
                       <span aria-hidden="true">→</span>
                       <span className="settings-pipeline-step">
@@ -1400,13 +1510,11 @@ export function IntegrationsSetup({
                           className="settings-led is-ok"
                           aria-hidden="true"
                         />
-                        <span>
-                          {isZh ? "3. SHA-256 驗證封裝" : "3. Verified Bundle"}
-                        </span>
+                        <span>{copy.step3}</span>
                       </span>
                     </div>
 
-                    <AgentConnectCard locale={locale ?? "en"} t={t} />
+                    <AgentConnectCard locale={currentLocale} t={t} />
                   </>
                 )}
 
@@ -1415,13 +1523,9 @@ export function IntegrationsSetup({
                     <div className="settings-pane-header">
                       <div>
                         <h3 className="settings-pane-title">
-                          {isZh ? "安全與系統診斷" : "Diagnostics & Privacy"}
+                          {copy.privacy}
                         </h3>
-                        <p className="settings-pane-desc">
-                          {isZh
-                            ? "本機安全邊界狀態與歷史設定診斷矩陣。"
-                            : "Local security boundary guarantees and setup snapshot health matrix."}
-                        </p>
+                        <p className="settings-pane-desc">{copy.privacyDesc}</p>
                       </div>
                       <a
                         className="settings-guide-chip"
@@ -1444,9 +1548,7 @@ export function IntegrationsSetup({
                           <span>Loopback CSRF</span>
                         </span>
                         <span className="settings-security-sub">
-                          {isZh
-                            ? "僅綁定 127.0.0.1，驗證 Origin 與 X-CSRF-Token。"
-                            : "Bound to 127.0.0.1 with strict Origin & CSRF token checks."}
+                          {copy.csrfDesc}
                         </span>
                       </div>
                       <div className="settings-security-card">
@@ -1458,9 +1560,7 @@ export function IntegrationsSetup({
                           <span>AES-GCM (0600)</span>
                         </span>
                         <span className="settings-security-sub">
-                          {isZh
-                            ? "API 金鑰於本機磁碟加密保存，絕不寫入瀏覽器儲存區。"
-                            : "API keys encrypted on local disk (0600); never in browser storage."}
+                          {copy.aesDesc}
                         </span>
                       </div>
                       <div className="settings-security-card">
@@ -1472,9 +1572,7 @@ export function IntegrationsSetup({
                           <span>Read-Only Vault</span>
                         </span>
                         <span className="settings-security-sub">
-                          {isZh
-                            ? "Obsidian Vault 維持純唯讀；匯出僅寫入 .research/exports/。"
-                            : "Authorized vault stays strictly read-only; exports stay in workspace."}
+                          {copy.vaultDesc}
                         </span>
                       </div>
                     </div>
@@ -1544,9 +1642,7 @@ export function IntegrationsSetup({
                     </div>
 
                     <div className="settings-cli-row">
-                      <span className="muted">
-                        {isZh ? "終端機診斷指令：" : "CLI Diagnostics:"}
-                      </span>
+                      <span className="muted">{copy.cliDiagnostics}</span>
                       <span className="setup-status-cluster">
                         <code className="settings-cli-chip">
                           python -m research_hub setup

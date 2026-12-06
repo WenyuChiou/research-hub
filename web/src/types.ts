@@ -1,4 +1,4 @@
-export type Locale = "en" | "zh-TW";
+export type Locale = "en" | "zh-TW" | "zh-CN";
 export type Page =
   | "overview"
   | "literature"

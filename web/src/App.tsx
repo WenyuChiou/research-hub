@@ -123,9 +123,11 @@ const LOCALE_STORAGE_KEY = "research-hub:locale";
 
 function readSavedLocale(): Locale {
   try {
-    return window.localStorage?.getItem(LOCALE_STORAGE_KEY) === "zh-TW"
-      ? "zh-TW"
-      : "en";
+    const saved = window.localStorage?.getItem(LOCALE_STORAGE_KEY);
+    if (saved === "zh-TW" || saved === "zh-CN" || saved === "en") {
+      return saved;
+    }
+    return "en";
   } catch {
     return "en";
   }
@@ -1211,13 +1213,23 @@ export default function App() {
               aria-pressed={locale === "zh-TW"}
               onClick={() => setLocale("zh-TW")}
               lang="zh-TW"
+              title="繁體中文"
             >
-              中
+              繁
+            </button>
+            <button
+              aria-pressed={locale === "zh-CN"}
+              onClick={() => setLocale("zh-CN")}
+              lang="zh-CN"
+              title="简体中文"
+            >
+              简
             </button>
             <button
               aria-pressed={locale === "en"}
               onClick={() => setLocale("en")}
               lang="en"
+              title="English"
             >
               EN
             </button>

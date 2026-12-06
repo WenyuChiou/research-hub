@@ -70,7 +70,7 @@ describe("localized readiness and writing-authority warning", () => {
     await user.click(summary);
     expect(screen.getByText(writingWarning, { exact: true })).toBeVisible();
     const sidebar = screen.getByText("EN", { selector: "button" }).closest("aside");
-    await user.click(within(sidebar!).getByRole("button", { name: "中" }));
+    await user.click(within(sidebar!).getByRole("button", { name: "繁" }));
     expect(screen.getByText(translatedWarning, { exact: true })).toBeVisible();
     expect(screen.getByText(unknownWarning)).toBeVisible();
     await user.click(within(sidebar!).getByRole("link", { name: "研究總覽" }));
@@ -121,7 +121,7 @@ describe("localized readiness and writing-authority warning", () => {
     const languages = within(
       within(sidebar!).getByRole("group", { name: "Interface language" }),
     );
-    await user.click(languages.getByRole("button", { name: "中" }));
+    await user.click(languages.getByRole("button", { name: "繁" }));
     expect(
       screen.getByText(translatedWarning, { exact: true }),
     ).toBeInTheDocument();
@@ -158,13 +158,33 @@ describe("localized readiness and writing-authority warning", () => {
     await screen.findByText(writingWarning, { exact: true });
     expect(window.localStorage.length).toBe(0);
     const sidebar = screen.getByText("EN", { selector: "button" }).closest("aside")!;
-    await user.click(within(sidebar).getByRole("button", { name: "中" }));
+    await user.click(within(sidebar).getByRole("button", { name: "繁" }));
     expect(window.localStorage.getItem("research-hub:locale")).toBe("zh-TW");
     unmount();
 
     render(<App />);
     expect(await screen.findByText(translatedWarning, { exact: true })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "研究總覽" })).toBeVisible();
+  });
+
+  it("switches to Simplified Chinese via 简, persists zh-CN, updates documentElement.lang, and survives reload", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => response(url.endsWith("/workspace") ? workspace : detail)));
+    const { unmount } = render(<App />);
+    await screen.findByText(writingWarning, { exact: true });
+    expect(window.localStorage.length).toBe(0);
+    const sidebar = screen.getByText("EN", { selector: "button" }).closest("aside")!;
+    const zhCnBtn = within(sidebar).getByRole("button", { name: "简" });
+    await user.click(zhCnBtn);
+    expect(window.localStorage.getItem("research-hub:locale")).toBe("zh-CN");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(zhCnBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: "研究总览" })).toBeVisible();
+    unmount();
+
+    render(<App />);
+    expect(await screen.findByRole("link", { name: "研究总览" })).toBeVisible();
+    expect(document.documentElement.lang).toBe("zh-CN");
   });
 
   it("supports 1-click sample project loading and optional auto-generated project ID on empty workspace", async () => {

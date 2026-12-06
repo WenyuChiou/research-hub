@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { pickLocale } from "./i18n";
 import {
   latestScreeningMap,
   readingScopeTone,
@@ -162,7 +163,65 @@ export function computeResearchBlindSpots(
   };
 }
 
-const COPY = {
+interface VisualInsightsCopy {
+  stepperAria: string;
+  stage1: string;
+  stage1Sub: string;
+  stage2: string;
+  stage2Sub: string;
+  stage3: string;
+  stage3Sub: string;
+  stage4: string;
+  stage4Sub: string;
+  papersUnit: (n: number) => string;
+  fullTextSub: (n: number) => string;
+  includedRatio: (inc: number, total: number) => string;
+  claimsRatio: (grounded: number, total: number) => string;
+  manuscriptReady: string;
+  manuscriptDraftBound: string;
+  manuscriptAuthorityBound: string;
+  manuscriptNeedsReview: string;
+  manuscriptStaleAfterDelivery: string;
+  manuscriptSections: (n: number) => string;
+  manuscriptPending: string;
+  chartsAria: string;
+  yearChartTitle: string;
+  yearChartHint: string;
+  legendFull: string;
+  legendPartial: string;
+  undatedBadge: (n: number) => string;
+  noYearData: string;
+  yearBarAria: (year: string, total: number, full: number) => string;
+  donutTitle: string;
+  donutCenterLabel: string;
+  scopeFull: string;
+  scopeAbstract: string;
+  scopeMeta: string;
+  scopeUnknown: string;
+  triageIncluded: string;
+  triagePending: string;
+  triageExcluded: string;
+  noSourcesYet: string;
+  radarTitle: string;
+  radarSub: string;
+  robustnessLabel: string;
+  statusHealthy: string;
+  statusCaution: (n: number) => string;
+  statusHighRisk: (n: number) => string;
+  qAbstractTitle: string;
+  qAbstractDesc: string;
+  qSingleTitle: string;
+  qSingleDesc: string;
+  qUncitedTitle: string;
+  qUncitedDesc: string;
+  qMetaTitle: string;
+  qMetaDesc: string;
+  jumpEvidence: string;
+  jumpLiterature: string;
+  allClearItem: string;
+}
+
+const COPY: Record<Locale, VisualInsightsCopy> = {
   "zh-TW": {
     stepperAria: "研究工作流階段進度",
     stage1: "1. 文獻蒐集",
@@ -220,6 +279,64 @@ const COPY = {
     jumpEvidence: "檢視證據",
     jumpLiterature: "開啟文獻",
     allClearItem: "目前無此類風險項目",
+  },
+  "zh-CN": {
+    stepperAria: "研究工作流阶段进度",
+    stage1: "1. 文献收集",
+    stage1Sub: "Literature",
+    stage2: "2. 筛选纳入",
+    stage2Sub: "Screening",
+    stage3: "3. 证据主张",
+    stage3Sub: "Evidence",
+    stage4: "4. 文稿交付",
+    stage4Sub: "Manuscript",
+    papersUnit: (n: number) => `${n} 篇`,
+    fullTextSub: (n: number) => `全文 ${n}`,
+    includedRatio: (inc: number, total: number) => `纳入 ${inc}/${total}`,
+    claimsRatio: (grounded: number, total: number) => `${grounded}/${total} 条`,
+    manuscriptReady: "已就绪",
+    manuscriptDraftBound: "已绑定文稿",
+    manuscriptAuthorityBound: "已绑定权威状态",
+    manuscriptNeedsReview: "权威状态待核查",
+    manuscriptStaleAfterDelivery: "交付后已有变更",
+    manuscriptSections: (n: number) => `${n} 节大纲`,
+    manuscriptPending: "待起草",
+    chartsAria: "文献年份与覆盖率可视化分析",
+    yearChartTitle: "出版年份分布",
+    yearChartHint: "点击年份柱可筛选文献库",
+    legendFull: "全文",
+    legendPartial: "仅摘要/元数据",
+    undatedBadge: (n: number) => `年份未详 ${n}`,
+    noYearData: "暂无年份数据",
+    yearBarAria: (year: string, total: number, full: number) =>
+      `${year} 年：共 ${total} 篇（全文 ${full} 篇），点击筛选`,
+    donutTitle: "阅读范围与筛选覆盖率",
+    donutCenterLabel: "已纳入",
+    scopeFull: "全文",
+    scopeAbstract: "仅摘要",
+    scopeMeta: "仅元数据",
+    scopeUnknown: "未知范围",
+    triageIncluded: "纳入",
+    triagePending: "待审",
+    triageExcluded: "排除",
+    noSourcesYet: "暂无文献可用于绘制可视化图表",
+    radarTitle: "证据风险与研究盲点雷达",
+    radarSub: "实时交叉比对阅读深度、单一来源依赖与未引用核心文献",
+    robustnessLabel: "证据稳健度",
+    statusHealthy: "0 项",
+    statusCaution: (n: number) => `${n} 项需留意`,
+    statusHighRisk: (n: number) => `${n} 项高风险`,
+    qAbstractTitle: "仅摘要支撑主张",
+    qAbstractDesc: "主张关联的文献均非全文，引用具体数据的风险较高",
+    qSingleTitle: "单一文献脆弱主张",
+    qSingleDesc: "仅依赖 1 篇文献支撑，建议补充交叉证据",
+    qUncitedTitle: "已纳入却未引用文献",
+    qUncitedDesc: "已筛选纳入但尚未关联到任何证据主张的孤立文献",
+    qMetaTitle: "核心文献缺摘要或 DOI",
+    qMetaDesc: "已纳入文献缺少摘要或 DOI，影响引用与核验完整性",
+    jumpEvidence: "查看证据",
+    jumpLiterature: "打开文献",
+    allClearItem: "当前无此类风险项目",
   },
   en: {
     stepperAria: "Research workflow stage progress",
@@ -279,7 +396,7 @@ const COPY = {
     jumpLiterature: "Open Literature",
     allClearItem: "No blind spots detected in this quadrant",
   },
-} as const;
+};
 
 export interface ResearchStageStepperProps {
   sources: ResearchRecord[];
@@ -317,7 +434,7 @@ export function ResearchStageStepper({
   locale = "en",
   onNavigate,
 }: ResearchStageStepperProps) {
-  const c = COPY[locale === "zh-TW" ? "zh-TW" : "en"];
+  const c = pickLocale(locale, COPY);
   const activeSources = sources.filter((s) => s.data.archived !== true);
   const screeningMap = resolveScreeningMap(screenings);
 
@@ -651,7 +768,7 @@ export function LiteratureVisualCharts({
   onSelectScope,
   onNavigateLiterature,
 }: LiteratureVisualChartsProps) {
-  const c = COPY[locale === "zh-TW" ? "zh-TW" : "en"];
+  const c = pickLocale(locale, COPY);
   const [activeScopeSlice, setActiveScopeSlice] = useState<ScopeTone | null>(
     null,
   );
@@ -935,7 +1052,7 @@ export function EvidenceBlindSpotRadar({
   onNavigate,
   onOpenPaper,
 }: EvidenceBlindSpotRadarProps) {
-  const c = COPY[locale === "zh-TW" ? "zh-TW" : "en"];
+  const c = pickLocale(locale, COPY);
   const report = computeResearchBlindSpots(sources, screenings, claims);
 
   const scoreState: RiskSeverity =
