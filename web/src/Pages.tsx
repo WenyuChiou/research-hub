@@ -632,7 +632,7 @@ export function ProjectPages({
                     : t("prepareTask")}
               </button>
             </div>
-            {page === "overview" && needSources && !pending && (
+            {page === "overview" && curatedActiveSources.length === 0 && !pending && (
               <form
                 className="bootstrap-starter"
                 onSubmit={(event) => {

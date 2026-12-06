@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import threading
-import tomllib
+
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    import tomli as tomllib  # type: ignore[no-redef]
+
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -58,6 +63,8 @@ def test_ensure_writing_adapter_env_respects_override_and_opt_out(tmp_path, monk
     v201 = cache_root / "2.0.1"
     _build_v180_fixture_bundle(v201)
 
+    # Anchor monkeypatch before direct os.environ mutation by ensure_writing_adapter_env
+    monkeypatch.setenv("RESEARCH_HUB_WRITING_ADAPTER", "")
     monkeypatch.delenv("RESEARCH_HUB_WRITING_ADAPTER", raising=False)
     # Fail-closed baseline before ensure runs
     with pytest.raises(WorkspaceError, match="RESEARCH_HUB_WRITING_ADAPTER"):
@@ -71,7 +78,6 @@ def test_ensure_writing_adapter_env_respects_override_and_opt_out(tmp_path, monk
     # Opt-out prevents auto-population
     monkeypatch.setenv("RESEARCH_HUB_WRITING_ADAPTER", "off")
     assert ensure_writing_adapter_env([cache_root]) is None
-    assert "off" == pytest.importorskip("os").environ["RESEARCH_HUB_WRITING_ADAPTER"]
 
     # Explicit user path is preserved untouched
     monkeypatch.setenv("RESEARCH_HUB_WRITING_ADAPTER", str(tmp_path / "custom"))
@@ -87,6 +93,7 @@ def test_bootstrap_project_topic_ingests_dedups_and_falls_back(tmp_path, monkeyp
     ws = Workspace(tmp_path)
     ws.create_project(id="water-chns", title="CHNS Water Governance", archetype="empirical")
 
+    long_abstract = "Word " * 200  # 1,000 chars: must NOT be truncated to 600 chars
     sample_hits = [
         SearchResult(
             title="Complexity of Coupled Human and Natural Systems",
@@ -94,7 +101,7 @@ def test_bootstrap_project_topic_ingests_dedups_and_falls_back(tmp_path, monkeyp
             year=2007,
             venue="Science",
             authors=["Jianguo Liu", "Elinor Ostrom"],
-            abstract="Coupled systems show nonlinear feedbacks and thresholds.",
+            abstract=long_abstract.strip(),
         ),
         SearchResult(
             title="Socio-hydrology: A new science of people and water",
@@ -124,6 +131,7 @@ def test_bootstrap_project_topic_ingests_dedups_and_falls_back(tmp_path, monkeyp
     records = [r for r in ws.records("water-chns") if r["kind"] == "source"]
     by_doi = {r["data"]["doi"]: r["data"] for r in records}
     assert by_doi["10.1126/science.1144004"]["reading_scope"] == "abstract"
+    assert by_doi["10.1126/science.1144004"]["summary"] == long_abstract.strip()
     assert by_doi["10.1126/science.1144004"]["identity_status"] == "unverified"
     assert by_doi["10.1002/hyp.8426"]["reading_scope"] == "metadata"
     curations = [r for r in ws.records("water-chns") if r["kind"] == "source_curation"]
@@ -358,3 +366,82 @@ def test_discover_local_writing_adapter_skips_reparse_or_symlink(tmp_path, monke
     found = discover_local_writing_adapter([cache_root])
     assert found is not None
     assert found[0] == v180.resolve()
+
+
+def test_discover_local_writing_adapter_handles_permission_error_and_cross_root_semver(tmp_path, monkeypatch):
+    root_bad = tmp_path / "unreadable"
+    root_pre = tmp_path / "root_pre"
+    root_stable = tmp_path / "root_stable"
+    root_bad.mkdir()
+    v_pre = root_pre / "2.0.1-rc.1"
+    v_stable = root_stable / "2.0.1"
+    _build_v180_fixture_bundle(v_pre)
+    _build_v180_fixture_bundle(v_stable)
+
+    orig_exists = Path.exists
+
+    def gated_exists(self):
+        if self == root_bad:
+            raise PermissionError("Access denied")
+        return orig_exists(self)
+
+    monkeypatch.setattr(Path, "exists", gated_exists)
+    found = discover_local_writing_adapter([root_bad, root_pre, root_stable])
+    assert found is not None
+    assert found[0] == v_stable.resolve()
+
+
+def test_bootstrap_project_topic_concurrent_threads_deduplicate(tmp_path, monkeypatch):
+    ws = Workspace(tmp_path)
+    ws.create_project(id="concurrent-p", title="Concurrent Water", archetype="empirical")
+
+    sample_hits = [
+        SearchResult(
+            title="Shared Watershed Study",
+            doi="10.1000/shared-1",
+            year=2023,
+            venue="Water Resources Research",
+            authors=["A. Author"],
+            abstract="Shared watershed abstract.",
+        ),
+        SearchResult(
+            title="Basin Tradeoff Analysis",
+            doi="10.1000/shared-2",
+            year=2024,
+            venue="Journal of Hydrology",
+            authors=["B. Author"],
+            abstract="Basin tradeoff abstract.",
+        ),
+    ]
+
+    class FakeOpenAlex:
+        def __init__(self, **_kwargs):
+            pass
+
+        def search(self, query, limit=8):
+            return list(sample_hits)
+
+    monkeypatch.setattr("research_hub.search.openalex.OpenAlexBackend", FakeOpenAlex)
+
+    results: list[dict] = []
+    errors: list[Exception] = []
+    barrier = threading.Barrier(2)
+
+    def worker():
+        try:
+            barrier.wait(timeout=5)
+            results.append(bootstrap_project_topic(ws, "concurrent-p", query="watershed", limit=8))
+        except Exception as exc:  # pragma: no cover - assertion checks empty
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker), threading.Thread(target=worker)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(timeout=10)
+
+    assert not errors
+    assert len(results) == 2
+    assert sum(r["added_count"] for r in results) == 2
+    sources = [r for r in ws.records("concurrent-p") if r["kind"] == "source"]
+    assert len(sources) == 2

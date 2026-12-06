@@ -5,7 +5,9 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from .core import Workspace, WorkspaceError, encoded, now
+from research_hub.locks import file_lock
+
+from .core import Workspace, WorkspaceError, encoded, now, safe_path
 
 
 _MAX_QUERY_CHARS = 500
@@ -88,92 +90,99 @@ def bootstrap_project_topic(
             break
         warnings.append(f"{provider} returned 0 matching records.")
 
-    existing_sources = [r for r in workspace.records(project_id) if r.get("kind") == "source"]
-    seen_dois = {
-        norm
-        for r in existing_sources
-        if (norm := _normalize_doi((r.get("data") or {}).get("doi")))
-    }
-    seen_titles = {
-        norm
-        for r in existing_sources
-        if (norm := _normalize_title((r.get("data") or {}).get("title")))
-    }
-
+    lock_target = safe_path(workspace.root, f".research/projects/{project_id}/bootstrap")
+    lock_target.parent.mkdir(parents=True, exist_ok=True)
     added_sources: list[dict[str, Any]] = []
-    curations: list[dict[str, Any]] = []
     skipped_duplicates = 0
 
-    for idx, paper in enumerate(papers):
-        title = " ".join(str(getattr(paper, "title", "") or "").split())
-        if not title:
-            continue
-        doi = _normalize_doi(getattr(paper, "doi", ""))
-        norm_title = _normalize_title(title)
-        if (doi and doi in seen_dois) or (norm_title in seen_titles):
-            skipped_duplicates += 1
-            continue
-
-        raw_url = str(getattr(paper, "url", "") or getattr(paper, "pdf_url", "") or "").strip()
-        locator = f"https://doi.org/{doi}" if doi else (raw_url or f"urn:bootstrap:{project_id}:{idx}")
-        raw_year = getattr(paper, "year", None)
-        year_str = str(raw_year) if isinstance(raw_year, int) and 1000 <= raw_year <= 9999 else ""
-        venue = str(getattr(paper, "venue", "") or "").strip()
-        raw_authors = getattr(paper, "authors", None) or []
-        authors = [a.strip() for a in raw_authors[:25] if isinstance(a, str) and a.strip()]
-        abstract = " ".join(str(getattr(paper, "abstract", "") or "").split())
-        reading_scope = "abstract" if abstract else "metadata"
-        summary = (
-            (abstract[:597] + "...") if len(abstract) > 600 else abstract
-            if abstract
-            else f"{venue or 'Indexed scholarly work'} ({year_str or 'n.d.'})."
-        )
-        source_payload: dict[str, Any] = {
-            "title": title,
-            "locator": locator,
-            "tags": ["topic-bootstrap", provider_used or "search"],
-            "reading_scope": reading_scope,
-            "summary": summary,
+    with file_lock(lock_target):
+        existing_sources = [r for r in workspace.records(project_id) if r.get("kind") == "source"]
+        seen_dois = {
+            norm
+            for r in existing_sources
+            if (norm := _normalize_doi((r.get("data") or {}).get("doi")))
         }
-        if doi:
-            source_payload["doi"] = doi
-        if year_str:
-            source_payload["year"] = year_str
-        if venue:
-            source_payload["venue"] = venue
-        if authors:
-            source_payload["authors"] = authors
+        seen_titles = {
+            norm
+            for r in existing_sources
+            if (norm := _normalize_title((r.get("data") or {}).get("title")))
+        }
 
-        saved = workspace.add_record(project_id, kind="source", data=source_payload)
-        added_sources.append(saved)
-        curations.append(
-            {
-                "source_id": saved["id"],
-                "category": _derive_category(venue, cleaned_query),
+        curations: list[dict[str, Any]] = []
+        for idx, paper in enumerate(papers):
+            title = " ".join(str(getattr(paper, "title", "") or "").split())
+            if not title:
+                continue
+            doi = _normalize_doi(getattr(paper, "doi", ""))
+            norm_title = _normalize_title(title)
+            if (doi and doi in seen_dois) or (norm_title in seen_titles):
+                skipped_duplicates += 1
+                continue
+
+            raw_url = str(getattr(paper, "url", "") or getattr(paper, "pdf_url", "") or "").strip()
+            locator = f"https://doi.org/{doi}" if doi else (raw_url or f"urn:bootstrap:{project_id}:{idx}")
+            raw_year = getattr(paper, "year", None)
+            year_str = str(raw_year) if isinstance(raw_year, int) and 1000 <= raw_year <= 9999 else ""
+            venue = str(getattr(paper, "venue", "") or "").strip()
+            raw_authors = getattr(paper, "authors", None) or []
+            authors = [a.strip() for a in raw_authors[:25] if isinstance(a, str) and a.strip()]
+            abstract = " ".join(str(getattr(paper, "abstract", "") or "").split())
+            if not abstract:
+                reading_scope = "metadata"
+                summary = f"{venue or 'Indexed scholarly work'} ({year_str or 'n.d.'})."
+            elif len(abstract) <= 8000:
+                reading_scope = "abstract"
+                summary = abstract
+            else:
+                reading_scope = "abstract-snippet"
+                summary = abstract[:7997] + "..."
+            source_payload: dict[str, Any] = {
+                "title": title,
+                "locator": locator,
+                "tags": ["topic-bootstrap", provider_used or "search"],
+                "reading_scope": reading_scope,
+                "summary": summary,
             }
-        )
-        if doi:
-            seen_dois.add(doi)
-        seen_titles.add(norm_title)
+            if doi:
+                source_payload["doi"] = doi
+            if year_str:
+                source_payload["year"] = year_str
+            if venue:
+                source_payload["venue"] = venue
+            if authors:
+                source_payload["authors"] = authors
 
-    if curations:
-        workspace.add_records_batch(project_id, kind="source_curation", items=curations)
+            saved = workspace.add_record(project_id, kind="source", data=source_payload)
+            added_sources.append(saved)
+            curations.append(
+                {
+                    "source_id": saved["id"],
+                    "category": _derive_category(venue, cleaned_query),
+                }
+            )
+            if doi:
+                seen_dois.add(doi)
+            seen_titles.add(norm_title)
 
-    audit_record = {
-        "query": cleaned_query,
-        "provider": provider_used or ",".join(providers),
-        "limit": limit,
-        "retrieved_at": now(),
-        "status": "completed" if added_sources or skipped_duplicates else "degraded",
-        "added_count": len(added_sources),
-        "skipped_duplicates": skipped_duplicates,
-        "warnings": warnings,
-    }
-    with workspace.db(write=True) as db:
-        db.execute(
-            "INSERT INTO records VALUES (?,?,?,?)",
-            (uuid.uuid4().hex, project_id, "search", encoded(audit_record)),
-        )
+        if curations:
+            workspace.add_records_batch(project_id, kind="source_curation", items=curations)
+
+        audit_record = {
+            "query": cleaned_query,
+            "provider": provider_used or ",".join(providers),
+            "limit": limit,
+            "retrieved_at": now(),
+            "status": "completed" if added_sources or skipped_duplicates else "degraded",
+            "added_count": len(added_sources),
+            "skipped_duplicates": skipped_duplicates,
+            "warnings": warnings,
+        }
+        with workspace.db(write=True) as db:
+            db.execute(
+                "INSERT INTO records VALUES (?,?,?,?)",
+                (uuid.uuid4().hex, project_id, "search", encoded(audit_record)),
+            )
+        revision = workspace.project_revision(project_id)
 
     ok = bool(added_sources or skipped_duplicates or not warnings)
     response: dict[str, Any] = {
@@ -184,7 +193,7 @@ def bootstrap_project_topic(
         "added_count": len(added_sources),
         "skipped_duplicates": skipped_duplicates,
         "sources": added_sources,
-        "revision": workspace.project_revision(project_id),
+        "revision": revision,
         "warnings": warnings,
         "untrusted_content_hint": True,
     }

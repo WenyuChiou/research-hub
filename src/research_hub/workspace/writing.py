@@ -1246,9 +1246,19 @@ def _is_reparse_or_symlink(path: Path) -> bool:
     )
 
 
-def _version_sort_key(path: Path) -> tuple[tuple[int, ...], str]:
-    nums = tuple(int(part) for part in re.findall(r"\d+", path.name))
-    return (nums, path.name)
+_SEMVER_RE = re.compile(r"^v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", re.IGNORECASE)
+
+
+def _version_sort_key(raw: str | Path) -> tuple[tuple[int, ...], int, str, str]:
+    text = raw.name if isinstance(raw, Path) else str(raw).strip()
+    match = _SEMVER_RE.match(text)
+    if match:
+        nums = tuple(int(part) for part in match.group(1).split("."))
+        pre = match.group(2) or ""
+        is_stable = 1 if not pre else 0
+        return (nums, is_stable, pre, text)
+    nums = tuple(int(part) for part in re.findall(r"\d+", text))
+    return (nums, 0 if "-" in text else 1, text, text)
 
 
 def default_writing_adapter_search_roots() -> list[Path]:
@@ -1266,30 +1276,44 @@ def discover_local_writing_adapter(
 ) -> tuple[Path, "WritingAdapter"] | None:
     """Return the newest locally installed writing adapter passing full SHA-256 verification."""
     roots = list(search_roots) if search_roots is not None else default_writing_adapter_search_roots()
-    candidates: list[Path] = []
-    for root in roots:
-        if not root.exists() or not root.is_dir() or _is_reparse_or_symlink(root):
-            continue
-        if (root / "adapter.json").is_file():
-            candidates.append(root)
+    candidates: list[tuple[int, Path]] = []
+    for root_idx, root in enumerate(roots):
         try:
-            children = sorted(
-                (child for child in root.iterdir() if child.is_dir()),
-                key=_version_sort_key,
-                reverse=True,
-            )
+            if not root.exists() or not root.is_dir() or _is_reparse_or_symlink(root):
+                continue
+            if (root / "adapter.json").is_file():
+                candidates.append((root_idx, root))
+            children = sorted(root.iterdir(), key=_version_sort_key, reverse=True)
         except OSError:
             continue
         for child in children:
-            if not _is_reparse_or_symlink(child) and (child / "adapter.json").is_file():
-                candidates.append(child)
-    for candidate in candidates:
+            try:
+                if (
+                    child.is_dir()
+                    and not _is_reparse_or_symlink(child)
+                    and (child / "adapter.json").is_file()
+                ):
+                    candidates.append((root_idx, child))
+            except OSError:
+                continue
+
+    verified: list[tuple[tuple[tuple[int, ...], int, str, str], int, Path, "WritingAdapter"]] = []
+    for root_idx, candidate in candidates:
         try:
             adapter = WritingAdapter(candidate)
-            return candidate.resolve(), adapter
+            resolved = candidate.resolve()
         except (WorkspaceError, OSError, ValueError, TypeError):
             continue
-    return None
+        if re.match(r"^v?\d+", candidate.name, re.IGNORECASE):
+            version_key = _version_sort_key(candidate.name)
+        else:
+            version_key = _version_sort_key(str(adapter.manifest.get("skill_version") or ""))
+        verified.append((version_key, -root_idx, resolved, adapter))
+
+    if not verified:
+        return None
+    _, _, best_path, best_adapter = max(verified, key=lambda item: (item[0], item[1]))
+    return best_path, best_adapter
 
 
 def ensure_writing_adapter_env(search_roots: list[Path] | None = None) -> dict[str, str] | None:
