@@ -33,6 +33,7 @@ import {
 import {
   nextOperation,
   operationLabel,
+  pickLocale,
   statusLabel,
   type Translate,
   type MessageKey,
@@ -648,7 +649,11 @@ export function ProjectPages({
                     .then(async (res) => {
                       if (!res.ok) {
                         setBootstrapError(
-                          locale === "zh-TW" ? t("bootstrapFailedNotice") : res.error || t("bootstrapFailedNotice"),
+                          pickLocale(locale ?? "en", {
+                            en: res.error || t("bootstrapFailedNotice"),
+                            "zh-TW": t("bootstrapFailedNotice"),
+                            "zh-CN": t("bootstrapFailedNotice"),
+                          }),
                         );
                         return;
                       }

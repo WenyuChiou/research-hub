@@ -1,5 +1,31 @@
 @import url("./tokens.css");
 
+:root {
+  --body-font:
+    "Inter Variable", "Inter", "Segoe UI Variable Text", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC",
+    "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang SC",
+    "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --display-font:
+    "Inter Variable", "Inter", "Segoe UI Variable Display", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC",
+    "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang SC",
+    "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+
+:lang(zh-CN) {
+  --body-font:
+    "Inter Variable", "Inter", "Segoe UI Variable Text", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", "PingFang TC", "Noto Sans TC",
+    "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+  --display-font:
+    "Inter Variable", "Inter", "Segoe UI Variable Display", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", "PingFang TC", "Noto Sans TC",
+    "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -139,8 +165,17 @@ pre {
 }
 .app-shell {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   min-height: 100vh;
+}
+/* library.css loads after styles.css and sets .app-shell to 224px; bump specificity here without touching library.css. */
+html .app-shell {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+@media (min-width: 1320px) {
+  html .app-shell.has-inspector-rail {
+    grid-template-columns: 240px minmax(0, 1fr) clamp(320px, 25vw, 380px);
+  }
 }
 .sidebar {
   background: var(--sidebar-surface);
@@ -283,11 +318,14 @@ pre {
 }
 .language-switch {
   display: inline-flex;
-  gap: 2px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 1px;
   padding: 2px;
   border: 1px solid var(--sidebar-border);
   border-radius: 5px;
   flex-shrink: 0;
+  max-width: 100%;
 }
 .language-switch button {
   background: none;
@@ -295,14 +333,23 @@ pre {
   color: var(--sidebar-muted);
   font-size: var(--text-meta);
   font-weight: 500;
-  padding: 2px 8px;
+  padding: 2px 4px;
+  min-width: 22px;
   min-height: 24px;
   border-radius: 4px;
   line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .language-switch button[aria-pressed="true"] {
   background: var(--white);
   color: var(--sidebar-ink);
+}
+@media (min-width: 761px) {
+  .sidebar .language-switch button {
+    padding: 2px 4px;
+    min-width: 22px;
+  }
 }
 .main-shell {
   min-width: 0;
@@ -1402,7 +1449,7 @@ select option {
 }
 @media (max-width: 1180px) {
   .app-shell {
-    grid-template-columns: 213px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr);
   }
   .sidebar {
     padding-inline: 13px;
@@ -1526,7 +1573,7 @@ select option {
   }
   .language-switch button {
     min-height: 44px;
-    padding: 4px 12px;
+    padding: 4px 10px;
     font-size: var(--text-control);
   }
   .integration-entry .button {
@@ -1942,6 +1989,7 @@ select option {
   }
   .language-switch button {
     min-height: 44px;
+    padding: 4px 10px;
   }
 }
 @keyframes setup-popover-in {

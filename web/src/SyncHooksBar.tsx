@@ -11,6 +11,7 @@ import {
   resolveObsidianVaultName,
   resolveReadingScope,
 } from "./citations";
+import { pickLocale } from "./i18n";
 import type { IntegrationLiveState, Locale, ResearchRecord, Workspace } from "./types";
 
 export interface NotebookLmBundleResponse {
@@ -105,7 +106,63 @@ export interface SyncHooksPanelProps {
 
 type LedTone = "ok" | "configured" | "warn" | "error" | "idle";
 
-const LABELS = {
+interface SyncLabels {
+  hubTitle: string;
+  selectedCount: (n: number) => string;
+  totalCount: (n: number) => string;
+  scopeSplit: (full: number, rest: number) => string;
+  openSetup: string;
+  noSources: string;
+  nlmSignedIn: string;
+  nlmNeedSignIn: string;
+  nlmLocalReady: string;
+  nlmBuildBtn: string;
+  nlmBuilding: string;
+  nlmUploadBtn: string;
+  nlmUploading: string;
+  nlmUploadReceipt: (uploaded: number, skipped: number) => string;
+  nlmPartialReceipt: (uploaded: number, failed: number) => string;
+  nlmFailedReceipt: (failed: number) => string;
+  nlmReceipt: (total: number, full: number, rest: number) => string;
+  nlmOpenBtn: string;
+  nlmOpenNotebookBtn: string;
+  nlmOfflineMdBtn: string;
+  zotConnected: string;
+  zotConfigured: string;
+  zotAuthFailed: string;
+  zotUnconfigured: string;
+  zotDryRunBtn: string;
+  zotPreviewing: string;
+  zotDiffPill: (add: number, dup: number, attach?: number) => string;
+  zotConfirmBtn: string;
+  zotSyncing: string;
+  zotSyncedReceipt: (created: number, skipped: number, attached?: number) => string;
+  zotPartialReceipt: (created: number, failed: number) => string;
+  zotFailedReceipt: (failed: number) => string;
+  zotAllDuplicates: string;
+  zotOpenCollectionBtn: string;
+  zotMissingCredsHint: string;
+  zotRisFallbackBtn: string;
+  obsVerified: string;
+  obsVaultReady: (name: string) => string;
+  obsPackReady: string;
+  obsPackBtn: string;
+  obsPacking: string;
+  obsReceipt: (count: number) => string;
+  obsOpenBtn: string;
+  refCardTitle: string;
+  refReadyPill: string;
+  refBibBtn: string;
+  refRisBtn: string;
+  refCslBtn: string;
+  refApaBtn: string;
+  refDownloaded: (fmt: string) => string;
+  refApaCopied: string;
+  localDisabledHint: string;
+  priorReceiptSelectionChanged: string;
+}
+
+const LABELS: Record<Locale, SyncLabels> = {
   "zh-TW": {
     hubTitle: "已連接軟體同步與匯出中樞",
     selectedCount: (n: number) => `已選 ${n} 篇`,
@@ -184,6 +241,85 @@ const LABELS = {
     refApaCopied: "✓ 已複製 APA 7th 引文",
     localDisabledHint: "目前伺服器未啟用本機整合路由，可使用右側標準書目匯出",
     priorReceiptSelectionChanged: "先前選取之同步結果（目前選取已變更）",
+  },
+  "zh-CN": {
+    hubTitle: "已连接软件同步与导出中心",
+    selectedCount: (n: number) => `已选 ${n} 篇`,
+    totalCount: (n: number) => `项目 ${n} 篇`,
+    scopeSplit: (full: number, rest: number) => `全文 ${full} · 摘要/书目 ${rest}`,
+    openSetup: "配置密钥",
+    noSources: "暂无可同步的文献",
+    nlmSignedIn: "已登录",
+    nlmNeedSignIn: "需登录",
+    nlmLocalReady: "本地打包就绪",
+    nlmBuildBtn: "生成 NLM 导入包",
+    nlmBuilding: "打包中…",
+    nlmUploadBtn: "☁ 上传至 NotebookLM",
+    nlmUploading: "上传中…",
+    nlmUploadReceipt: (uploaded: number, skipped: number) =>
+      skipped > 0
+        ? `✓ 已上传 ${uploaded} 篇至 NotebookLM（跳过 ${skipped} 篇重复）`
+        : `✓ 已上传 ${uploaded} 篇至 NotebookLM`,
+    nlmPartialReceipt: (uploaded: number, failed: number) =>
+      `⚠ 已上传 ${uploaded} 篇至 NotebookLM，另有 ${failed} 篇上传失败`,
+    nlmFailedReceipt: (failed: number) =>
+      `✕ NotebookLM 上传失败（${failed} 篇未能上传）`,
+    nlmReceipt: (total: number, full: number, rest: number) =>
+      `✓ ${total} 篇已打包 · 全文 ${full} / 摘要 ${rest}`,
+    nlmOpenBtn: "打开 NotebookLM ↗",
+    nlmOpenNotebookBtn: "打开此笔记本 ↗",
+    nlmOfflineMdBtn: "下载 .md 来源包",
+    zotConnected: "已连接",
+    zotConfigured: "密钥就绪",
+    zotAuthFailed: "验证失败",
+    zotUnconfigured: "未配置 API",
+    zotDryRunBtn: "预览同步 (Dry-run)",
+    zotPreviewing: "比对中…",
+    zotDiffPill: (add: number, dup: number, attach = 0) =>
+      attach > 0
+        ? `新增 ${add} 篇 · 加入分类 ${attach} 篇 · 跳过重复 ${Math.max(0, dup - attach)} 篇`
+        : `新增 ${add} 篇 · 跳过重复 ${dup} 篇`,
+    zotConfirmBtn: "确认写入 Zotero",
+    zotSyncing: "写入中…",
+    zotSyncedReceipt: (created: number, skipped: number, attached = 0) => {
+      if (attached > 0 && created === 0) {
+        const restSkipped = Math.max(0, skipped - attached);
+        return restSkipped > 0
+          ? `✓ 已将 ${attached} 篇已有文献加入 Zotero 分类 · 跳过 ${restSkipped} 篇`
+          : `✓ 已将 ${attached} 篇已有文献加入 Zotero 分类`;
+      }
+      if (attached > 0 && created > 0) {
+        return `✓ 已同步 ${created} 篇并将 ${attached} 篇加入分类`;
+      }
+      return skipped > 0
+        ? `✓ 已同步 ${created} 篇至 Zotero · 跳过 ${skipped} 篇`
+        : `✓ 已同步 ${created} 篇至 Zotero`;
+    },
+    zotPartialReceipt: (created: number, failed: number) =>
+      `⚠ 已同步 ${created} 篇 · ${failed} 篇被 Zotero 拒绝（请重试）`,
+    zotFailedReceipt: (failed: number) =>
+      `✕ Zotero 同步失败（${failed} 篇被拒绝，未写入任何条目）`,
+    zotAllDuplicates: "所选文献均已存在于 Zotero",
+    zotOpenCollectionBtn: "打开 Collection ↗",
+    zotMissingCredsHint: "尚未配置 Zotero API 密钥，可直接下载 .ris 导入文件",
+    zotRisFallbackBtn: "下载 .ris 导入文件",
+    obsVerified: "Vault 已验证",
+    obsVaultReady: (name: string) => `Vault · ${name}`,
+    obsPackReady: "工作区打包就绪",
+    obsPackBtn: "生成笔记与 .base 数据库",
+    obsPacking: "生成中…",
+    obsReceipt: (count: number) => `✓ 已生成 ${count} 篇笔记 + .base`,
+    obsOpenBtn: "在 Obsidian 打开 ↗",
+    refCardTitle: "书目与写作软件",
+    refReadyPill: "4 种格式即点即用",
+    refBibBtn: "Overleaf .bib",
+    refRisBtn: "EndNote .ris",
+    refCslBtn: "Quarto CSL-JSON",
+    refApaBtn: "APA 7th",
+    refDownloaded: (fmt: string) => `✓ 已导出 ${fmt}`,
+    refApaCopied: "✓ 已复制 APA 7th 引文",
+    localDisabledHint: "当前服务器未启用本地集成路由，可使用右侧标准书目导出",
+    priorReceiptSelectionChanged: "先前选取的同步结果（当前选择已变更）",
   },
   en: {
     hubTitle: "Connected Software Sync & Export Hub",
@@ -264,7 +400,7 @@ const LABELS = {
     localDisabledHint: "Local integration routes disabled in this mode; direct exports remain ready",
     priorReceiptSelectionChanged: "Prior receipt (selection changed)",
   },
-} as const;
+};
 
 function safeExternalHref(raw: string | undefined | null, fallback = ""): string {
   if (!raw || typeof raw !== "string") return fallback;
@@ -367,10 +503,11 @@ export function SyncHooksPanel({
   onOpenSetup,
   compact = false,
 }: SyncHooksPanelProps) {
+  const docLang = typeof document !== "undefined" ? document.documentElement.lang : "";
   const resolvedLocale: Locale =
     locale ??
-    (typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "zh-TW");
-  const copy = LABELS[resolvedLocale];
+    (docLang === "zh-CN" ? "zh-CN" : docLang === "zh-TW" ? "zh-TW" : "en");
+  const copy = pickLocale(resolvedLocale, LABELS);
 
   const selectedSet = useMemo(() => {
     if (!selectedIds) return new Set<string>();

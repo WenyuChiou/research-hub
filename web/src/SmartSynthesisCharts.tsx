@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { buildShortCiteKeyMap } from "./citations";
+import { pickLocale } from "./i18n";
 import {
   asChartText,
   effectiveDecision,
@@ -22,7 +23,28 @@ export interface PrismaFlowDiagramProps {
   locale?: Locale;
 }
 
-const PRISMA_COPY = {
+interface PrismaCopy {
+  title: string;
+  sub: string;
+  exportSvg: string;
+  exportAria: string;
+  copyMd: string;
+  copied: string;
+  copyFailed: string;
+  recordsIdentified: (n: number) => string;
+  notesSeparated: (n: number) => string;
+  curatedSources: (n: number) => string;
+  screenedTotal: (n: number, pending: number) => string;
+  excludedTotal: (n: number) => string;
+  includedTotal: (n: number, full: number) => string;
+  citedTotal: (n: number) => string;
+  topReasonsLabel: string;
+  archivedNote: (n: number) => string;
+  mdStage: string;
+  mdCount: string;
+}
+
+const PRISMA_COPY: Record<Locale, PrismaCopy> = {
   "zh-TW": {
     title: "PRISMA 系統性篩選流程自動統計",
     sub: "依工作區收錄文獻與篩選紀錄即時計算各階段數量。",
@@ -42,6 +64,26 @@ const PRISMA_COPY = {
     archivedNote: (n: number) => `已封存：${n}`,
     mdStage: "階段",
     mdCount: "篇數",
+  },
+  "zh-CN": {
+    title: "PRISMA 系统筛选流程自动统计",
+    sub: "根据工作区收录文献与筛选记录实时计算各阶段数量。",
+    exportSvg: "导出 SVG",
+    exportAria: "导出 PRISMA 筛选流程图 SVG",
+    copyMd: "复制 Markdown",
+    copied: "已复制！",
+    copyFailed: "复制失败",
+    recordsIdentified: (n: number) => `工作区收录总数：${n}`,
+    notesSeparated: (n: number) => `阅读笔记：${n}`,
+    curatedSources: (n: number) => `待审精选文献：${n}`,
+    screenedTotal: (n: number, pending: number) => `已完成筛选：${n}（待审 ${pending}）`,
+    excludedTotal: (n: number) => `已排除：${n}`,
+    includedTotal: (n: number, full: number) => `纳入合成：${n}（全文 ${full}）`,
+    citedTotal: (n: number) => `关联证据主张：${n}`,
+    topReasonsLabel: "主要排除原因",
+    archivedNote: (n: number) => `已归档：${n}`,
+    mdStage: "阶段",
+    mdCount: "篇数",
   },
   en: {
     title: "PRISMA Screening & Synthesis Flow",
@@ -63,7 +105,7 @@ const PRISMA_COPY = {
     mdStage: "Stage",
     mdCount: "Count",
   },
-} as const;
+};
 
 export function PrismaFlowDiagram({
   allSources,
@@ -71,8 +113,7 @@ export function PrismaFlowDiagram({
   claims,
   locale = "en",
 }: PrismaFlowDiagramProps) {
-  const lang = locale === "zh-TW" ? "zh-TW" : "en";
-  const c = PRISMA_COPY[lang];
+  const c = pickLocale(locale, PRISMA_COPY);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
 
@@ -263,7 +304,20 @@ export interface TopicLandscapeChartProps {
   onSelectCategory?: (category: string) => void;
 }
 
-const LANDSCAPE_COPY = {
+interface LandscapeCopy {
+  title: string;
+  sub: string;
+  colTopic: string;
+  colTotal: string;
+  colFull: string;
+  colCited: string;
+  colStatus: string;
+  gapTag: string;
+  healthyTag: string;
+  empty: string;
+}
+
+const LANDSCAPE_COPY: Record<Locale, LandscapeCopy> = {
   "zh-TW": {
     title: "主題涵蓋矩陣與證據空白偵測",
     sub: "圓點大小反映該主題文獻數；醒目標註「證據空白區」代表文獻已收錄 2 篇以上，卻尚無全文解讀或證據主張引用。",
@@ -275,6 +329,18 @@ const LANDSCAPE_COPY = {
     gapTag: "證據空白區",
     healthyTag: "支撐完整",
     empty: "尚無主題資料可供繪製矩陣。",
+  },
+  "zh-CN": {
+    title: "主题覆盖矩阵与证据空白检测",
+    sub: "圆点大小反映该主题文献数量；高亮标注「证据空白区」表示已收录至少 2 篇文献，但尚无全文精读或证据主张引用。",
+    colTopic: "研究主题",
+    colTotal: "收录总数",
+    colFull: "全文精读",
+    colCited: "已关联主张",
+    colStatus: "状态",
+    gapTag: "证据空白区",
+    healthyTag: "支撑完整",
+    empty: "暂无主题数据可用于绘制覆盖矩阵。",
   },
   en: {
     title: "Topic Coverage & Evidence White-Space Matrix",
@@ -288,7 +354,7 @@ const LANDSCAPE_COPY = {
     healthyTag: "Grounded",
     empty: "Add sources to inspect topic coverage gaps.",
   },
-} as const;
+};
 
 export function TopicLandscapeChart({
   allSources,
@@ -297,8 +363,7 @@ export function TopicLandscapeChart({
   locale = "en",
   onSelectCategory,
 }: TopicLandscapeChartProps) {
-  const lang = locale === "zh-TW" ? "zh-TW" : "en";
-  const c = LANDSCAPE_COPY[lang];
+  const c = pickLocale(locale, LANDSCAPE_COPY);
 
   const rows = useMemo(() => {
     const active = allSources.filter((s) => s.data.archived !== true);
@@ -323,7 +388,7 @@ export function TopicLandscapeChart({
       if (!entry) {
         entry = {
           key: rawCat,
-          label: localizedCategoryLabel(rawCat, lang),
+          label: localizedCategoryLabel(rawCat, locale),
           total: 0,
           full: 0,
           cited: 0,
@@ -344,7 +409,7 @@ export function TopicLandscapeChart({
         return b.total - a.total || a.label.localeCompare(b.label);
       })
       .slice(0, 8);
-  }, [allSources, screenings, claims, lang]);
+  }, [allSources, screenings, claims, locale]);
 
   const maxCount = Math.max(1, ...rows.map((r) => r.total));
 
@@ -465,13 +530,28 @@ export interface SmartVisualStudioProps {
 
 type StudioTab = "overview" | "bricks" | "sankey" | "prisma";
 
-const STUDIO_COPY = {
+interface StudioCopy {
+  studioLabel: string;
+  tabOverview: string;
+  tabBricks: string;
+  tabSankey: string;
+  tabPrisma: string;
+}
+
+const STUDIO_COPY: Record<Locale, StudioCopy> = {
   "zh-TW": {
     studioLabel: "智慧研究圖表工作室",
     tabOverview: "年份與篩選總覽",
     tabBricks: "年份主題積木牆",
     tabSankey: "證據流向圖 (Sankey)",
     tabPrisma: "PRISMA 與空白矩陣",
+  },
+  "zh-CN": {
+    studioLabel: "智能研究图表工作台",
+    tabOverview: "年份与筛选总览",
+    tabBricks: "年份主题积木墙",
+    tabSankey: "研究流向图 (Sankey)",
+    tabPrisma: "PRISMA 与空白矩阵",
   },
   en: {
     studioLabel: "Smart Research Visual Studio",
@@ -480,7 +560,7 @@ const STUDIO_COPY = {
     tabSankey: "Evidence Flow (Sankey)",
     tabPrisma: "PRISMA & Topic Matrix",
   },
-} as const;
+};
 
 export function SmartVisualStudio({
   sources,
@@ -497,8 +577,7 @@ export function SmartVisualStudio({
   onNavigate,
   onSelectPaper,
 }: SmartVisualStudioProps) {
-  const lang = locale === "zh-TW" ? "zh-TW" : "en";
-  const c = STUDIO_COPY[lang];
+  const c = pickLocale(locale, STUDIO_COPY);
   const [activeTab, setActiveTab] = useState<StudioTab>("overview");
   const baseId = useId();
   const tabOrder: readonly StudioTab[] = ["overview", "bricks", "sankey", "prisma"];

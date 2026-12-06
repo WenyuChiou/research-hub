@@ -11,6 +11,7 @@ import {
   recordScopeTone,
 } from "./chartHelpers";
 import { buildCiteKeyMap, buildShortCiteKeyMap, formatShortCiteKey } from "./citations";
+import { pickLocale } from "./i18n";
 import type { ScopeTone } from "./LiteratureLibrary";
 import type { Locale, Page, ResearchRecord } from "./types";
 
@@ -138,6 +139,31 @@ function computeOutlinedSourceIds(
   return outlined;
 }
 
+const SANKEY_STAGES: Record<Locale, string[]> = {
+  en: ["Cohort", "Topics", "Screening", "Evidence", "Outline"],
+  "zh-TW": ["文獻收錄", "研究主題", "篩選與深度", "證據主張", "論文大綱"],
+  "zh-CN": ["文献收录", "研究主题", "筛选与深度", "证据主张", "论文大纲"],
+};
+
+const SANKEY_NODE_LABELS = {
+  cohortSource: { en: "Curated sources", "zh-TW": "精選文獻", "zh-CN": "精选文献" },
+  cohortNote: { en: "Library notes", "zh-TW": "閱讀筆記", "zh-CN": "阅读笔记" },
+  catOther: { en: "Other topics", "zh-TW": "其他主題", "zh-CN": "其他主题" },
+  catUnclassified: { en: "Unclassified", "zh-TW": "未分類", "zh-CN": "未分类" },
+  screenFull: { en: "Included · Full-text", "zh-TW": "納入 · 全文", "zh-CN": "纳入 · 全文" },
+  screenAbstract: { en: "Included · Abstract", "zh-TW": "納入 · 僅摘要", "zh-CN": "纳入 · 仅摘要" },
+  screenMetadata: { en: "Included · Metadata", "zh-TW": "納入 · 僅書目", "zh-CN": "纳入 · 仅元数据" },
+  screenUnknown: { en: "Included · Unspecified", "zh-TW": "納入 · 未知範圍", "zh-CN": "纳入 · 未知范围" },
+  screenUnscreened: { en: "Unscreened", "zh-TW": "待篩選", "zh-CN": "待筛选" },
+  screenExclude: { en: "Excluded", "zh-TW": "已排除", "zh-CN": "已排除" },
+  evCited: { en: "Cited in claims", "zh-TW": "已連結主張", "zh-CN": "已关联主张" },
+  evUncited: { en: "Included · Uncited", "zh-TW": "納入未引用", "zh-CN": "纳入未引用" },
+  evPending: { en: "Outside evidence", "zh-TW": "未納入證據主張", "zh-CN": "未纳入证据" },
+  outMapped: { en: "Mapped to outline", "zh-TW": "已對應大綱", "zh-CN": "已对应大纲" },
+  outPending: { en: "Pending outline", "zh-TW": "待對應大綱", "zh-CN": "待对应大纲" },
+  outNone: { en: "Not in draft flow", "zh-TW": "未進入寫作流程", "zh-CN": "未进入写作流" },
+} satisfies Record<string, Record<Locale, string>>;
+
 /**
  * Pure deterministic layout engine for the 5-stage Research Hub Sankey / Alluvial flow diagram.
  * Stage conservation: sum(stage k) === total active records across all 5 stages.
@@ -149,11 +175,8 @@ export function computeResearchSankey({
   outlines,
   locale = "en",
 }: ComputeResearchSankeyInput): SankeyGraph {
-  const isZh = locale === "zh-TW";
   const active = allSources.filter((s) => s.data.archived !== true);
-  const stages = isZh
-    ? ["文獻收錄", "研究主題", "篩選與深度", "證據主張", "論文大綱"]
-    : ["Cohort", "Topics", "Screening", "Evidence", "Outline"];
+  const stages = pickLocale(locale, SANKEY_STAGES);
 
   if (active.length === 0) {
     return {
@@ -209,7 +232,7 @@ export function computeResearchSankey({
   registerNode({
     id: "cohort-source",
     stage: 0,
-    label: isZh ? "精選文獻" : "Curated sources",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.cohortSource),
     color: "#0072B2",
     order: 0,
     targetPage: "literature",
@@ -217,7 +240,7 @@ export function computeResearchSankey({
   registerNode({
     id: "cohort-note",
     stage: 0,
-    label: isZh ? "閱讀筆記" : "Library notes",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.cohortNote),
     color: "#56B4E9",
     order: 1,
     targetPage: "literature",
@@ -237,7 +260,7 @@ export function computeResearchSankey({
   registerNode({
     id: "cat:__other__",
     stage: 1,
-    label: isZh ? "其他主題" : "Other topics",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.catOther),
     color: "#CC79A7",
     order: 90,
     targetPage: "literature",
@@ -245,7 +268,7 @@ export function computeResearchSankey({
   registerNode({
     id: "cat:__unclassified__",
     stage: 1,
-    label: isZh ? "未分類" : "Unclassified",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.catUnclassified),
     color: NEUTRAL_SERIES_COLOR,
     order: 99,
     filterCategory: "__unclassified__",
@@ -254,7 +277,7 @@ export function computeResearchSankey({
   registerNode({
     id: "screen-full",
     stage: 2,
-    label: isZh ? "納入 · 全文" : "Included · Full-text",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.screenFull),
     color: "#009E73",
     order: 0,
     filterScope: "full",
@@ -263,7 +286,7 @@ export function computeResearchSankey({
   registerNode({
     id: "screen-abstract",
     stage: 2,
-    label: isZh ? "納入 · 僅摘要" : "Included · Abstract",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.screenAbstract),
     color: "#56B4E9",
     order: 1,
     filterScope: "abstract",
@@ -272,7 +295,7 @@ export function computeResearchSankey({
   registerNode({
     id: "screen-metadata",
     stage: 2,
-    label: isZh ? "納入 · 僅書目" : "Included · Metadata",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.screenMetadata),
     color: "#0072B2",
     order: 2,
     filterScope: "metadata",
@@ -281,7 +304,7 @@ export function computeResearchSankey({
   registerNode({
     id: "screen-unknown",
     stage: 2,
-    label: isZh ? "納入 · 未知範圍" : "Included · Unspecified",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.screenUnknown),
     color: "#CC79A7",
     order: 3,
     filterScope: "unknown",
@@ -290,7 +313,7 @@ export function computeResearchSankey({
   registerNode({
     id: "screen-unscreened",
     stage: 2,
-    label: isZh ? "待篩選" : "Unscreened",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.screenUnscreened),
     color: "#E69F00",
     order: 4,
     filterOrganization: "unscreened",
@@ -298,7 +321,7 @@ export function computeResearchSankey({
   registerNode({
     id: "screen-exclude",
     stage: 2,
-    label: isZh ? "已排除" : "Excluded",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.screenExclude),
     color: "#D55E00",
     order: 5,
     filterOrganization: "excluded",
@@ -307,7 +330,7 @@ export function computeResearchSankey({
   registerNode({
     id: "ev-cited",
     stage: 3,
-    label: isZh ? "已連結主張" : "Cited in claims",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.evCited),
     color: "#009E73",
     order: 0,
     targetPage: "evidence",
@@ -315,7 +338,7 @@ export function computeResearchSankey({
   registerNode({
     id: "ev-uncited",
     stage: 3,
-    label: isZh ? "納入未引用" : "Included · Uncited",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.evUncited),
     color: "#E69F00",
     order: 1,
     targetPage: "evidence",
@@ -323,7 +346,7 @@ export function computeResearchSankey({
   registerNode({
     id: "ev-pending",
     stage: 3,
-    label: isZh ? "未納入證據主張" : "Outside evidence",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.evPending),
     color: NEUTRAL_SERIES_COLOR,
     order: 2,
     targetPage: "literature",
@@ -332,7 +355,7 @@ export function computeResearchSankey({
   registerNode({
     id: "out-mapped",
     stage: 4,
-    label: isZh ? "已對應大綱" : "Mapped to outline",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.outMapped),
     color: "#6366F1",
     order: 0,
     targetPage: "manuscript",
@@ -340,7 +363,7 @@ export function computeResearchSankey({
   registerNode({
     id: "out-pending",
     stage: 4,
-    label: isZh ? "待對應大綱" : "Pending outline",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.outPending),
     color: "#56B4E9",
     order: 1,
     targetPage: "manuscript",
@@ -348,7 +371,7 @@ export function computeResearchSankey({
   registerNode({
     id: "out-none",
     stage: 4,
-    label: isZh ? "未進入寫作流程" : "Not in draft flow",
+    label: pickLocale(locale, SANKEY_NODE_LABELS.outNone),
     color: NEUTRAL_SERIES_COLOR,
     order: 2,
   });
@@ -535,7 +558,22 @@ export interface ResearchFlowSankeyProps {
   onNavigate?: (page: Page) => void;
 }
 
-const COPY = {
+interface SankeyCopy {
+  title: string;
+  sub: string;
+  modeChart: string;
+  modeTable: string;
+  exportSvg: string;
+  exportAria: string;
+  empty: string;
+  hoverDefault: string;
+  colFrom: string;
+  colTo: string;
+  colCount: string;
+  colShare: string;
+}
+
+const COPY: Record<Locale, SankeyCopy> = {
   "zh-TW": {
     title: "文獻至論文證據流向圖 (Sankey)",
     sub: "追蹤每篇文獻從收錄、主題分佈、篩選深度、證據主張到論文大綱的完整流向；點選節點即可立即前往篩選。",
@@ -549,6 +587,20 @@ const COPY = {
     colTo: "目標階段節點",
     colCount: "篇數",
     colShare: "佔總量比例",
+  },
+  "zh-CN": {
+    title: "文献到论文研究流向图 (Sankey)",
+    sub: "追踪每篇文献从收录、主题分布、筛选深度、证据主张到论文大纲的完整流向；点击节点即可立即筛选或跳转。",
+    modeChart: "流向图",
+    modeTable: "数据表",
+    exportSvg: "导出 SVG",
+    exportAria: "导出研究流向图 SVG",
+    empty: "暂无文献可用于绘制研究流向图。",
+    hoverDefault: "将鼠标悬停在节点或流向带上可查看数量与占比，点击节点即可跳转或筛选。",
+    colFrom: "来源阶段",
+    colTo: "目标阶段",
+    colCount: "篇数",
+    colShare: "占总量比例",
   },
   en: {
     title: "Literature-to-Manuscript Evidence Flow (Sankey)",
@@ -564,7 +616,7 @@ const COPY = {
     colCount: "Papers",
     colShare: "Share",
   },
-} as const;
+};
 
 export function ResearchFlowSankey({
   allSources,
@@ -576,8 +628,7 @@ export function ResearchFlowSankey({
   onSelectScope,
   onNavigate,
 }: ResearchFlowSankeyProps) {
-  const lang = locale === "zh-TW" ? "zh-TW" : "en";
-  const c = COPY[lang];
+  const c = pickLocale(locale, COPY);
   const [view, setView] = useState<"chart" | "table">("chart");
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredLinkId, setHoveredLinkId] = useState<string | null>(null);
@@ -590,9 +641,9 @@ export function ResearchFlowSankey({
         screenings,
         claims,
         outlines,
-        locale: lang,
+        locale,
       }),
-    [allSources, screenings, claims, outlines, lang],
+    [allSources, screenings, claims, outlines, locale],
   );
 
   const activeLinkSummary = useMemo(() => {

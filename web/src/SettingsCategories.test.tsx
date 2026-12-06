@@ -208,7 +208,10 @@ describe("Categorized Modern Settings Center", () => {
     expect(themeChanges).toEqual(["dark", "system"]);
     expect(systemRadio).toHaveAttribute("aria-checked", "true");
 
-    // Toggle language to zh-TW and verify live bilingual switch
+    // Toggle language to zh-TW, zh-CN, and back to en; verify all 3 radio cards render
+    const localeGroup = within(dialog).getByRole("radiogroup", { name: translator("en")("language") });
+    expect(within(localeGroup).getAllByRole("radio")).toHaveLength(3);
+
     const zhRadio = within(dialog).getByRole("radio", { name: /繁體中文/ });
     await user.click(zhRadio);
     expect(localeChanges).toEqual(["zh-TW"]);
@@ -220,9 +223,20 @@ describe("Categorized Modern Settings Center", () => {
       within(dialog).getByRole("tab", { name: /外觀與語言/ }),
     ).toHaveAttribute("aria-selected", "true");
 
+    const zhCnRadio = within(dialog).getByRole("radio", { name: /简体中文.*\(zh-CN\)/ });
+    await user.click(zhCnRadio);
+    expect(localeChanges).toEqual(["zh-TW", "zh-CN"]);
+    expect(zhCnRadio).toHaveAttribute("aria-checked", "true");
+    expect(
+      within(dialog).getByRole("tab", { name: /连接与同步/ }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("tab", { name: /外观与语言/ }),
+    ).toHaveAttribute("aria-selected", "true");
+
     const enRadio = within(dialog).getByRole("radio", { name: /English/i });
     await user.click(enRadio);
-    expect(localeChanges).toEqual(["zh-TW", "en"]);
+    expect(localeChanges).toEqual(["zh-TW", "zh-CN", "en"]);
     expect(enRadio).toHaveAttribute("aria-checked", "true");
 
     storageSpy.mockRestore();

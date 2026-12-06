@@ -1,4 +1,5 @@
 import { resolveReadingScope } from "./citations";
+import { pickLocale } from "./i18n";
 import type { Locale, ResearchRecord } from "./types";
 
 export type ChartScopeTone = "full" | "abstract" | "metadata" | "unknown";
@@ -108,27 +109,45 @@ export function recordScopeTone(record: ResearchRecord): ChartScopeTone {
   return "unknown";
 }
 
+const CATEGORY_LABELS: Record<string, Record<Locale, string>> = {
+  human: { en: "Human", "zh-TW": "人工檢索", "zh-CN": "人工检索" },
+  "human-review": { en: "Human review", "zh-TW": "人工審閱", "zh-CN": "人工审阅" },
+  llm: { en: "LLM", "zh-TW": "AI 檢索", "zh-CN": "AI 检索" },
+};
+
+const SCOPE_LABELS: Record<ChartScopeTone, Record<Locale, string>> = {
+  full: { en: "Full-text", "zh-TW": "全文", "zh-CN": "全文" },
+  abstract: { en: "Abstract", "zh-TW": "僅摘要", "zh-CN": "仅摘要" },
+  metadata: { en: "Metadata", "zh-TW": "僅書目", "zh-CN": "仅元数据" },
+  unknown: { en: "Unknown", "zh-TW": "未知範圍", "zh-CN": "未知范围" },
+};
+
+const SCREENING_LABELS: Record<ChartScreeningState, Record<Locale, string>> = {
+  include: { en: "Included", "zh-TW": "已納入", "zh-CN": "已纳入" },
+  exclude: { en: "Excluded", "zh-TW": "已排除", "zh-CN": "已排除" },
+  unscreened: { en: "Unscreened", "zh-TW": "待篩選", "zh-CN": "待筛选" },
+};
+
 export function localizedCategoryLabel(
   rawKey: string,
   locale: Locale = "en",
   unclassifiedLabel?: string,
 ): string {
-  const isZh = locale === "zh-TW";
   if (!rawKey || rawKey === "__unclassified__") {
-    return unclassifiedLabel ?? (isZh ? "未分類" : "Unclassified");
+    return (
+      unclassifiedLabel ??
+      pickLocale(locale, { en: "Unclassified", "zh-TW": "未分類", "zh-CN": "未分类" })
+    );
   }
-  if (rawKey === "human") return isZh ? "人工檢索" : "Human";
-  if (rawKey === "human-review") return isZh ? "人工審閱" : "Human review";
-  if (rawKey === "llm") return isZh ? "AI 檢索" : "LLM";
-  return rawKey;
+  const localized = Object.hasOwn(CATEGORY_LABELS, rawKey)
+    ? CATEGORY_LABELS[rawKey]
+    : undefined;
+  return localized ? pickLocale(locale, localized) : rawKey;
 }
 
 export function scopeDisplayLabel(tone: ChartScopeTone, locale: Locale = "en"): string {
-  const isZh = locale === "zh-TW";
-  if (tone === "full") return isZh ? "全文" : "Full-text";
-  if (tone === "abstract") return isZh ? "僅摘要" : "Abstract";
-  if (tone === "metadata") return isZh ? "僅書目" : "Metadata";
-  return isZh ? "未知範圍" : "Unknown";
+  const entry = Object.hasOwn(SCOPE_LABELS, tone) ? SCOPE_LABELS[tone] : SCOPE_LABELS.unknown;
+  return pickLocale(locale, entry);
 }
 
 export function scopeGlyph(tone: ChartScopeTone): string {
@@ -141,10 +160,10 @@ export function screeningDisplayLabel(
   decision: ChartScreeningState,
   locale: Locale = "en",
 ): string {
-  const isZh = locale === "zh-TW";
-  if (decision === "include") return isZh ? "已納入" : "Included";
-  if (decision === "exclude") return isZh ? "已排除" : "Excluded";
-  return isZh ? "待篩選" : "Unscreened";
+  const entry = Object.hasOwn(SCREENING_LABELS, decision)
+    ? SCREENING_LABELS[decision]
+    : SCREENING_LABELS.unscreened;
+  return pickLocale(locale, entry);
 }
 
 export function screeningGlyph(decision: ChartScreeningState): string {

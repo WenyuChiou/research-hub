@@ -1,4 +1,5 @@
 import type { Locale, ObsidianValidationResult, Operation, PaperAuthority, ProjectDetail } from "./types";
+import { zhCN } from "./i18n.zhCN";
 
 export const en = {
   nativeDeclaredScope: "Scope",
@@ -2703,7 +2704,10 @@ export const zhTW: Record<MessageKey, string> = {
   waiverHumanUnavailable: "人工豁免控制需要啟用本機人工授權權杖 (research-hub-human-token)。",
   noReadinessChecks: "未回報任何整備檢查項目。",
 };
-export const dictionaries = { en, "zh-TW": zhTW };
+export function pickLocale<T>(locale: Locale, map: Record<Locale, T>): T {
+  return map[locale];
+}
+export const dictionaries: Record<Locale, Record<MessageKey, string>> = { en, "zh-TW": zhTW, "zh-CN": zhCN };
 export type Translate = (key: MessageKey) => string;
 export const translator =
   (locale: Locale): Translate =>

@@ -1,4 +1,5 @@
 import { classifyLabelTone, GitHubLabelText } from "./BrandIcons";
+import { pickLocale } from "./i18n";
 import {
   latestScreeningMap,
   readingScopeTone,
@@ -40,7 +41,29 @@ function firstAuthorShort(value: unknown): string {
   return value.length > 1 ? `${name} et al.` : name;
 }
 
-const MATRIX_COPY = {
+interface MatrixCopy {
+  ariaLabel: string;
+  summaryCohort: (n: number) => string;
+  summaryCited: (cited: number, total: number) => string;
+  colPaper: string;
+  colScope: string;
+  colScreening: string;
+  colCitations: string;
+  colNoTags: string;
+  scopeFull: string;
+  scopeAbstract: string;
+  scopeMeta: string;
+  scopeUnknown: string;
+  screenInclude: string;
+  screenExclude: string;
+  screenPending: string;
+  citationsAria: (n: number) => string;
+  hasTagAria: (paperTitle: string, tag: string) => string;
+  emptyState: string;
+  untitled: string;
+}
+
+const MATRIX_COPY: Record<Locale, MatrixCopy> = {
   "zh-TW": {
     ariaLabel: "文獻 × 主題標籤與證據交叉矩陣",
     summaryCohort: (n: number) => `共 ${n} 篇文獻`,
@@ -61,6 +84,27 @@ const MATRIX_COPY = {
     hasTagAria: (paperTitle: string, tag: string) => `${paperTitle} 標記有 #${tag}`,
     emptyState: "目前篩選條件下無文獻可顯示交叉矩陣",
     untitled: "未命名文獻",
+  },
+  "zh-CN": {
+    ariaLabel: "文献 × 主题标签与证据交叉矩阵",
+    summaryCohort: (n: number) => `共 ${n} 篇文献`,
+    summaryCited: (cited: number, total: number) => `证据已引用 ${cited}/${total} 篇`,
+    colPaper: "文献与年份",
+    colScope: "阅读范围",
+    colScreening: "筛选",
+    colCitations: "证据引用数",
+    colNoTags: "主题标签",
+    scopeFull: "全文",
+    scopeAbstract: "摘要",
+    scopeMeta: "元数据",
+    scopeUnknown: "未知",
+    screenInclude: "已纳入",
+    screenExclude: "已排除",
+    screenPending: "待筛选",
+    citationsAria: (n: number) => `被 ${n} 条证据主张引用`,
+    hasTagAria: (paperTitle: string, tag: string) => `${paperTitle} 标记有 #${tag}`,
+    emptyState: "当前筛选条件下无文献可显示交叉矩阵",
+    untitled: "未命名文献",
   },
   en: {
     ariaLabel: "Literature × Theme Labels & Evidence Synthesis Matrix",
@@ -83,7 +127,7 @@ const MATRIX_COPY = {
     emptyState: "No papers match the current filter to build the synthesis matrix",
     untitled: "Untitled source",
   },
-} as const;
+};
 
 export interface SynthesisMatrixProps {
   sources: ResearchRecord[];
@@ -106,7 +150,7 @@ export function SynthesisMatrix({
   onToggleTag,
   selectedTags = [],
 }: SynthesisMatrixProps) {
-  const c = MATRIX_COPY[locale === "zh-TW" ? "zh-TW" : "en"];
+  const c = pickLocale(locale, MATRIX_COPY);
 
   if (sources.length === 0) {
     return (
