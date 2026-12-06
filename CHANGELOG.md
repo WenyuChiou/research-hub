@@ -12,6 +12,16 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-06
+
+### Highlights
+- **Verified Writing Adapter Auto-Discovery (`workspace/writing.py`, `workspace/open_cli.py`, `workspace/cli.py`, `cli.py`, `cli_maintenance.py`):** Auto-discovers SHA-256-verified local `academic-writing-skills` bundles across user-local cache, plugin, and skill directories (`~/.claude/plugins/cache/...`, `~/.gemini/config/plugins/...`, `~/.agents/skills/...`) with SemVer + prerelease precedence and `OSError` resilience, while preserving fail-closed `WritingAdapter.__init__` and `RESEARCH_HUB_WRITING_ADAPTER=/path|off`.
+- **One-Shot Topic Bootstrap (`workspace/bootstrap.py`, `workspace/service.py`, `workspace/server.py`, `mcp_server.py`, `web/src/App.tsx`, `web/src/Pages.tsx`):** Added `POST /api/v1/projects/{id}/bootstrap`, MCP `workspace_project(..., operation="bootstrap")`, and optional Web UI topic seeding during New Project creation and on empty Project Overview (`curatedActiveSources.length === 0`), with OpenAlex + Crossref fallback, `file_lock`-serialized DOI/title deduplication, honest `identity_status: "unverified"` and `abstract` / `abstract-snippet` / `metadata` scopes, and atomic starter categorization to immediately populate the Year × Category Brick Chart.
+- **Cross-Host One-Shot MCP Installer & Antigravity Support (`cli_maintenance.py`, `skill_installer.py`, `setup_command.py`, `README*.md`, `docs/`):** Added `research-hub install --mcp --platform {claude-desktop,claude-code,cursor,antigravity,codex} [--dry-run] [--mcp-target]` with atomic fail-closed JSON/TOML writes, registered the `antigravity` platform (`~/.agents/skills`), and added `uvx` quickstart documentation.
+
+### Changed
+- Bumped package version to `1.9.0` (paired with `.claude-plugin/plugin.json` `0.5.51`).
+
 ## [1.8.0] - 2026-12-04
 
 ### Highlights
