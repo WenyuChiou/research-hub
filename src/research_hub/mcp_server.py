@@ -3967,6 +3967,7 @@ def workspace_project(
         "curate-batch",
         "screen-batch",
         "search",
+        "bootstrap",
         "discovery-check",
         "discovery-save",
         "discovery-replay",
@@ -3981,7 +3982,9 @@ def workspace_project(
     'items': [{'source_id': ..., 'category': ..., 'tags': [...], 'archived': False}],
     'expected_revision': ...}`) and `screen-batch` (`data={'project_id': ..., 'items': [{'source_id': ...,
     'decision': 'include'|'exclude'|'unscreened', 'rationale': ...}], 'expected_revision': ...}`) for
-    atomic multi-paper curation (up to 50 items per call). Search is read-only remotely.
+    atomic multi-paper curation (up to 50 items per call). Use `bootstrap` (`data={'project_id': ...,
+    'query': ..., 'limit': 8}`) to retrieve initial OpenAlex/CrossRef records, deduplicate, and assign
+    starter categories in one call. Search is read-only remotely.
     """
     from research_hub.workspace.service import call_workspace
     return call_workspace(root, "project", operation, data)

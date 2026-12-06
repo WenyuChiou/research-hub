@@ -1235,6 +1235,105 @@ class WritingAdapter:
         }
 
 
+def _is_reparse_or_symlink(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return True
+    return bool(
+        stat.S_ISLNK(getattr(info, "st_mode", 0))
+        or (getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    )
+
+
+_SEMVER_RE = re.compile(r"^v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", re.IGNORECASE)
+
+
+def _version_sort_key(raw: str | Path) -> tuple[tuple[int, ...], int, str, str]:
+    text = raw.name if isinstance(raw, Path) else str(raw).strip()
+    match = _SEMVER_RE.match(text)
+    if match:
+        nums = tuple(int(part) for part in match.group(1).split("."))
+        pre = match.group(2) or ""
+        is_stable = 1 if not pre else 0
+        return (nums, is_stable, pre, text)
+    nums = tuple(int(part) for part in re.findall(r"\d+", text))
+    return (nums, 0 if "-" in text else 1, text, text)
+
+
+def default_writing_adapter_search_roots() -> list[Path]:
+    """Standard user-local installation directories scanned for verified writing adapters."""
+    home = Path.home()
+    return [
+        home / ".claude" / "plugins" / "cache" / "ai-research-skills" / "academic-writing-skills",
+        home / ".gemini" / "config" / "plugins" / "academic-writing-skills",
+        home / ".agents" / "skills" / "academic-writing-skills",
+    ]
+
+
+def discover_local_writing_adapter(
+    search_roots: list[Path] | None = None,
+) -> tuple[Path, "WritingAdapter"] | None:
+    """Return the newest locally installed writing adapter passing full SHA-256 verification."""
+    roots = list(search_roots) if search_roots is not None else default_writing_adapter_search_roots()
+    candidates: list[tuple[int, Path]] = []
+    for root_idx, root in enumerate(roots):
+        try:
+            if not root.exists() or not root.is_dir() or _is_reparse_or_symlink(root):
+                continue
+            if (root / "adapter.json").is_file():
+                candidates.append((root_idx, root))
+            children = sorted(root.iterdir(), key=_version_sort_key, reverse=True)
+        except OSError:
+            continue
+        for child in children:
+            try:
+                if (
+                    child.is_dir()
+                    and not _is_reparse_or_symlink(child)
+                    and (child / "adapter.json").is_file()
+                ):
+                    candidates.append((root_idx, child))
+            except OSError:
+                continue
+
+    verified: list[tuple[tuple[tuple[int, ...], int, str, str], int, Path, "WritingAdapter"]] = []
+    for root_idx, candidate in candidates:
+        try:
+            adapter = WritingAdapter(candidate)
+            resolved = candidate.resolve()
+        except (WorkspaceError, OSError, ValueError, TypeError):
+            continue
+        if re.match(r"^v?\d+", candidate.name, re.IGNORECASE):
+            version_key = _version_sort_key(candidate.name)
+        else:
+            version_key = _version_sort_key(str(adapter.manifest.get("skill_version") or ""))
+        verified.append((version_key, -root_idx, resolved, adapter))
+
+    if not verified:
+        return None
+    _, _, best_path, best_adapter = max(verified, key=lambda item: (item[0], item[1]))
+    return best_path, best_adapter
+
+
+def ensure_writing_adapter_env(search_roots: list[Path] | None = None) -> dict[str, str] | None:
+    """Auto-populate RESEARCH_HUB_WRITING_ADAPTER when unset and a verified bundle is present."""
+    configured = os.environ.get("RESEARCH_HUB_WRITING_ADAPTER", "").strip()
+    if configured.lower() in {"off", "none", "disabled"} or configured:
+        return None
+    found = discover_local_writing_adapter(search_roots)
+    if found is None:
+        return None
+    path, adapter = found
+    os.environ["RESEARCH_HUB_WRITING_ADAPTER"] = str(path)
+    return {
+        "path": str(path),
+        "adapter_version": str(adapter.manifest.get("adapter_version") or ""),
+        "skill_version": str(adapter.manifest.get("skill_version") or ""),
+        "sha256": adapter.sha256,
+    }
+
+
 def writing_capability() -> dict:
     try:
         adapter = WritingAdapter()

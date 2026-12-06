@@ -555,7 +555,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     install_parser.add_argument(
         "--platform",
-        choices=["claude-code", "codex", "cursor", "gemini"],
+        choices=["claude-code", "codex", "cursor", "gemini", "antigravity", "claude-desktop"],
         default=None,
         help="Target platform",
     )
@@ -568,7 +568,18 @@ def build_parser() -> argparse.ArgumentParser:
     install_parser.add_argument(
         "--mcp",
         action="store_true",
-        help="Auto-configure Claude Desktop MCP server connection",
+        help="Auto-configure MCP server connection (defaults to claude-desktop; combine with --platform for claude-code, codex, cursor, antigravity)",
+    )
+    install_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview MCP configuration changes without writing to disk",
+    )
+    install_parser.add_argument(
+        "--mcp-target",
+        type=Path,
+        default=None,
+        help="Explicit MCP config file path override",
     )
 
     subparsers.add_parser(
@@ -2959,6 +2970,9 @@ def _main_dispatch(args, parser) -> int:
                 return 1
             human = True
         from research_hub.workspace.server import serve_workspace
+        from research_hub.workspace.writing import ensure_writing_adapter_env
+
+        ensure_writing_adapter_env()
         serve_workspace(args.root, port=args.port, open_browser=not args.no_browser, human=human,
                         obsidian_vault=args.obsidian_vault, library_snapshot=args.library_snapshot,
                         integrations_config="auto")

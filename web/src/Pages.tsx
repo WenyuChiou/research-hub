@@ -180,6 +180,9 @@ export function ProjectPages({
   const [depLoading, setDepLoading] = useState(false);
   const [depBusy, setDepBusy] = useState(false);
   const [depError, setDepError] = useState<string | null>(null);
+  const [bootstrapQuery, setBootstrapQuery] = useState(detail.project.title);
+  const [bootstrapBusy, setBootstrapBusy] = useState(false);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [depForm, setDepForm] = useState({
     upstream_kind: "artifact",
     upstream_id: "",
@@ -188,6 +191,11 @@ export function ProjectPages({
     relation: "derived_from",
     note: "",
   });
+
+  useEffect(() => {
+    setBootstrapQuery(detail.project.title);
+    setBootstrapError(null);
+  }, [detail.project.id]);
 
   useEffect(() => {
     setDependencies([]);
@@ -605,23 +613,75 @@ export function ProjectPages({
                   ? t("noSources")
                   : t(next.hint)}
             </p>
-            <button
-              className="button primary"
-              onClick={() => {
-                if (pending) navigate("review");
-                else if (needSources) navigate("literature");
-                else {
-                  setOperation(next.operation);
-                  navigate("review");
-                }
-              }}
-            >
-              {pending
-                ? t("viewReview")
-                : needSources
-                  ? t("viewLiterature")
-                  : t("prepareTask")}
-            </button>
+            <div className="next-step-actions">
+              <button
+                className="button primary"
+                onClick={() => {
+                  if (pending) navigate("review");
+                  else if (needSources) navigate("literature");
+                  else {
+                    setOperation(next.operation);
+                    navigate("review");
+                  }
+                }}
+              >
+                {pending
+                  ? t("viewReview")
+                  : needSources
+                    ? t("viewLiterature")
+                    : t("prepareTask")}
+              </button>
+            </div>
+            {page === "overview" && curatedActiveSources.length === 0 && !pending && (
+              <form
+                className="bootstrap-starter"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const q = bootstrapQuery.trim();
+                  if (!q || bootstrapBusy) return;
+                  setBootstrapBusy(true);
+                  setBootstrapError(null);
+                  void api<{ ok: boolean; added_count?: number; error?: string }>(
+                    `/projects/${encodeURIComponent(detail.project.id)}/bootstrap`,
+                    { query: q, limit: 8 },
+                  )
+                    .then(async (res) => {
+                      if (!res.ok) {
+                        setBootstrapError(
+                          locale === "zh-TW" ? t("bootstrapFailedNotice") : res.error || t("bootstrapFailedNotice"),
+                        );
+                        return;
+                      }
+                      await onSaved(
+                        t("bootstrapAddedSummary").replace(
+                          "{count}",
+                          String(res.added_count ?? 0),
+                        ),
+                      );
+                    })
+                    .catch(() => setBootstrapError(t("bootstrapFailedNotice")))
+                    .finally(() => setBootstrapBusy(false));
+                }}
+              >
+                <input
+                  type="text"
+                  value={bootstrapQuery}
+                  onChange={(e) => setBootstrapQuery(e.target.value)}
+                  placeholder={t("bootstrapTopicLabel")}
+                  aria-label={t("bootstrapTopicLabel")}
+                  maxLength={500}
+                  disabled={bootstrapBusy}
+                />
+                <button
+                  type="submit"
+                  className="button secondary"
+                  disabled={bootstrapBusy || !bootstrapQuery.trim()}
+                >
+                  {bootstrapBusy ? t("bootstrapRunning") : t("bootstrapEmptyAction")}
+                </button>
+                {bootstrapError && <p className="small muted">{bootstrapError}</p>}
+              </form>
+            )}
           </div>
         </section>
         {page === "overview" && curatedActiveSources.length > 0 && (

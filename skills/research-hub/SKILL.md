@@ -129,7 +129,7 @@ research-hub ingest --input ./handoff.json --cluster project-topic
 
 ### 3. Secondary CLI, Maintenance & MCP Reference
 
-See [cli-workflows.md](references/cli-workflows.md) for `auto`, `discover`/`fit-check`, `import-folder`, `crystal`, `memory`, `tidy`/`cleanup`, `research-hub install --platform {claude-code,codex,cursor,gemini}`, and STDIO MCP configuration (`research-hub serve`).
+See [cli-workflows.md](references/cli-workflows.md) for `auto`, `discover`/`fit-check`, `import-folder`, `crystal`, `memory`, `tidy`/`cleanup`, `research-hub install --platform {claude-code,codex,cursor,gemini,antigravity}`, `research-hub install --mcp --platform {claude-desktop,claude-code,cursor,antigravity,codex} [--dry-run]`, STDIO MCP (`research-hub serve`), and One-Shot topic seeding (`workspace_project(..., operation="bootstrap")`).
 
 ## Guardrails
 

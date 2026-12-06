@@ -22,7 +22,7 @@ pip install -U research-hub-pipeline
 research-hub open --demo
 ```
 
-執行 `open --demo` 會自動開啟 [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) 並建立 `~/research-hub-workspace`（絕不覆蓋既有資料；可搭配 `--root`、`--port` 或 `--obsidian-vault`）。
+執行 `open --demo` 會自動開啟 [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) 並建立 `~/research-hub-workspace`（絕不覆蓋既有資料；可搭配 `--root`、`--port` 或 `--obsidian-vault`），亦可使用 `uvx research-hub-pipeline open --demo` 免事先安裝環境啟動。互動啟動時系統會以 `adapter.json` 完整 SHA-256 雜湊自動偵測本機 `academic-writing-skills` 外掛或 `~/.agents/skills`（可用 `RESEARCH_HUB_WRITING_ADAPTER=/path|off` 覆寫或停用），並可用 `research-hub install --mcp --platform {claude-desktop,claude-code,cursor,antigravity,codex} --dry-run` 預覽 AI 主機 MCP 設定。
 
 - **路線 A — 直接在 AI 主機使用（零安裝）：** 載入[可攜式技能](skills/research-hub/)（[技能載入方式](docs/setup.md#installed-skill-files) · [主機支援表](docs/ai-host-support.md)）。不需要安裝 Hub，也不需要 Zotero、Obsidian 或 NotebookLM；Codex MCP 尚未通過版本發布驗證。請試說：「*第一個請求：幫我找 LLM 模擬人類決策的文獻，列出來源連結、相關性、版本與實際讀取範圍。*」預期在主機中取得來源清單並誠實標明未知項目。
 - **路線 B — 視覺化 Research Hub 工作站：** 需 Python 3.10+、Git 及本機瀏覽器。立即體驗上方[工作臺預覽](#workspace-preview)，探索範例書目、總表、交叉矩陣與盲點雷達；選用的[成果保存](docs/contracts/native-discovery-view.md)與[任務交接](docs/workspace-guide.zh-TW.md#writing-adapter-preview)僅寫入選定目的地與授權範圍。

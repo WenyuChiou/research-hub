@@ -22,7 +22,7 @@ pip install -U research-hub-pipeline
 research-hub open --demo
 ```
 
-`open --demo` starts a local server at [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) on `~/research-hub-workspace` (never overwriting existing data; pass `--root`, `--port`, or `--obsidian-vault`).
+`open --demo` starts a local server at [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) on `~/research-hub-workspace` (never overwriting existing data; pass `--root`, `--port`, or `--obsidian-vault`), or run ephemerally via `uvx research-hub-pipeline open --demo`. Interactive entrypoints auto-discover any SHA-256-verified local `academic-writing-skills` bundle (`RESEARCH_HUB_WRITING_ADAPTER=/path|off`), and `research-hub install --mcp --platform {claude-desktop,claude-code,cursor,antigravity,codex} --dry-run` previews host MCP wiring.
 
 - **Path A — Use inside your AI host (zero install):** Load the [portable skill](skills/research-hub/) ([skill loading](docs/setup.md#installed-skill-files) · [host support](docs/ai-host-support.md)). No Hub installation, Zotero, Obsidian, or NotebookLM is required; Codex MCP is not release-verified. Ask: *“First request: Find papers on LLMs simulating human decisions. Include links, relevance, versions, and reading limits.”* Expect a source list in your host stating unknowns cleanly without claiming full text.
 - **Path B — Visual Research Hub workstation:** Requires Python 3.10+, Git, and a local browser. Launch the [visual preview](#workspace-preview) above to inspect offline sample papers, Master Table, Matrix, and Evidence Radar; optional [result saving](docs/contracts/native-discovery-view.md) and [task handoff](docs/workspace-guide.md#writing-adapter-preview) write only to a selected destination and authorization.

@@ -44,7 +44,7 @@ or `pandoc` keys (`data={project_id, format, source_ids?, only_included?}`).
 
 Operations: `create`, `demo`, `list`, `show`, `register`, `record`,
 `record-batch`, `curate-source`, `curate-batch`, `screen-batch`, `blind-spots`,
-`flow-summary`, `citations-export`, `search` (plus gates, dependency, and
+`flow-summary`, `citations-export`, `search`, `bootstrap` (plus gates, dependency, and
 summary operations). `curate-batch` and `screen-batch` atomically persist 1–50
 validated `source_curation` or `screening` records with optional optimistic
 `expected_revision` checking.
@@ -53,14 +53,19 @@ Creation takes `{id, title, archetype, goal}`; other project-specific operations
 take `project_id`. Register takes `{project_id, path, role}` and records a file's
 hash without moving or rewriting it. Record takes `{project_id, kind, data}`.
 Search takes `{project_id, query, limit}` and saves the query and any provider
-degradation; metadata retrieval is not claim-support verification.
+degradation; metadata retrieval is not claim-support verification. Bootstrap takes
+`{project_id, query, limit}` (`query` 1–500 chars, optional integer `limit`
+1–15, default 8), tries OpenAlex then falls back to Crossref (`provider_unavailable`
+if both fail or return empty), deduplicates by DOI/title, records unverified
+candidate sources with truthful `abstract` or `metadata` `reading_scope`, and
+sets starter categories (`untrusted_content_hint: true`).
 
 ### `workspace_manuscript(root: str, operation: str, data: dict | None = None)`
 
 Operations: `bind`, `state`, `audit`, `impact`, with `project_id`.
-Bind requires an explicitly configured trusted public bundle via
-`RESEARCH_HUB_WRITING_ADAPTER`; it initializes `manuscript_state.json` only when
-absent. Audit accepts `operation: state|consistency|prose|candidate|docx|regression`
+Bind auto-discovers a verified local `academic-writing-skills` bundle when installed
+or uses an explicitly configured bundle via `RESEARCH_HUB_WRITING_ADAPTER`; it
+initializes `manuscript_state.json` only when absent. Audit accepts `operation: state|consistency|prose|candidate|docx|regression`
 inside `data`, plus `candidate` for a candidate check. It invokes the existing
 public scripts and returns their report, exit code and adapter hash. Audit
 findings are not scientific acceptance. Impact conservatively lists changed

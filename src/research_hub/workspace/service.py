@@ -323,6 +323,17 @@ class WorkspaceService:
                 return self.workspace.save_source_batch(project_id, **values)
             if operation == "search":
                 return self.search(project_id, **values)
+            if operation == "bootstrap":
+                allowed = {"query", "limit"}
+                unknown = set(values) - allowed
+                if unknown:
+                    raise WorkspaceError(
+                        f"Unsupported bootstrap option(s): {', '.join(sorted(unknown))}",
+                        "invalid_request",
+                    )
+                from .bootstrap import bootstrap_project_topic
+
+                return bootstrap_project_topic(self.workspace, project_id, **values)
         elif resource == "task":
             if operation == "create":
                 project_id = values.pop("project_id")

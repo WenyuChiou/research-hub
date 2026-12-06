@@ -88,9 +88,11 @@ exposes analytics and inspection operations (`blind-spots`, `flow-summary`,
 `submission-readiness`). Batch curation and screening via `workspace_project`
 (`curate-source`, `curate-batch`, `screen-batch`) and loopback REST endpoints
 (`GET /api/v1/projects/{id}/blind-spots|flow-summary`,
-`POST /api/v1/projects/{id}/curate-batch|screen-batch`) support optimistic
-concurrency via `expected_revision` (returning `revision_conflict` / HTTP `409`
-on stale revisions).
+`POST /api/v1/projects/{id}/curate-batch|screen-batch|bootstrap`) support optimistic
+concurrency (`curate-batch`/`screen-batch` via `expected_revision` returning
+`revision_conflict` / HTTP `409` on stale revisions; `bootstrap` validates
+`query` 1–500 chars and `limit` 1–15, falls back OpenAlex → Crossref, deduplicates
+by DOI/title, and stores unverified candidate leads).
 
 ## Deprecation policy
 

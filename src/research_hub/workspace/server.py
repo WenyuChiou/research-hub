@@ -390,7 +390,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 if parts[2] == "projects":
                     data["project_id"] = parts[3]
                     operation = {
-                        "artifacts": "register", "records": "record", "search": "search", "tasks": "create",
+                        "artifacts": "register", "records": "record", "search": "search", "bootstrap": "bootstrap", "tasks": "create",
                         "bind": "bind", "rebind": "rebind", "audit": "audit", "impact": "impact",
                         "envelope": "envelope", "verify-numbers": "verify-numbers",
                         "ledger": "ledger", "triad": "triad", "scoped-pass": "scoped-pass",
