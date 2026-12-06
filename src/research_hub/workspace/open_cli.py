@@ -151,6 +151,13 @@ def run_open_workspace(args, parser) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
+    from .writing import ensure_writing_adapter_env
+
+    discovered = ensure_writing_adapter_env()
+    if discovered:
+        ver = discovered.get("skill_version") or discovered.get("adapter_version") or "verified"
+        print(f"Writing adapter: auto-discovered academic-writing-skills {ver} ({discovered['path']})", flush=True)
+
     print(f"Workspace directory: {target}", flush=True)
     try:
         serve_workspace(

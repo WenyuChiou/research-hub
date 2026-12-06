@@ -15,11 +15,13 @@
 <a id="start-here"></a>
 <a id="workspace-preview"></a>
 
-從 [PyPI](https://pypi.org/project/research-hub-pipeline/) 安裝並啟動離線示範工作站，只需兩行指令：
+從 [PyPI](https://pypi.org/project/research-hub-pipeline/) 安裝並啟動離線示範工作站（亦可使用 `uvx research-hub-pipeline open --demo` 免事先建立環境單行啟動；互動啟動時系統會自動以 `adapter.json` SHA-256 雜湊驗證並偵測本機 `academic-writing-skills` 外掛或 `~/.agents/skills`，可用 `RESEARCH_HUB_WRITING_ADAPTER=/path` 覆寫或設為 `off` 停用）：
 
 ```sh
 pip install -U research-hub-pipeline
 research-hub open --demo
+# 選用一鍵設定 AI 主機技能與 MCP 連線（支援 claude-desktop / claude-code / cursor / antigravity / codex）：
+research-hub install --mcp --platform claude-code --dry-run
 ```
 
 執行 `open --demo` 會自動開啟 [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) 並建立 `~/research-hub-workspace`（絕不覆蓋既有資料；可搭配 `--root`、`--port` 或 `--obsidian-vault`）。

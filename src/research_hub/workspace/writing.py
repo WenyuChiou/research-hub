@@ -1235,6 +1235,81 @@ class WritingAdapter:
         }
 
 
+def _is_reparse_or_symlink(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return True
+    return bool(
+        stat.S_ISLNK(getattr(info, "st_mode", 0))
+        or (getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    )
+
+
+def _version_sort_key(path: Path) -> tuple[tuple[int, ...], str]:
+    nums = tuple(int(part) for part in re.findall(r"\d+", path.name))
+    return (nums, path.name)
+
+
+def default_writing_adapter_search_roots() -> list[Path]:
+    """Standard user-local installation directories scanned for verified writing adapters."""
+    home = Path.home()
+    return [
+        home / ".claude" / "plugins" / "cache" / "ai-research-skills" / "academic-writing-skills",
+        home / ".gemini" / "config" / "plugins" / "academic-writing-skills",
+        home / ".agents" / "skills" / "academic-writing-skills",
+    ]
+
+
+def discover_local_writing_adapter(
+    search_roots: list[Path] | None = None,
+) -> tuple[Path, "WritingAdapter"] | None:
+    """Return the newest locally installed writing adapter passing full SHA-256 verification."""
+    roots = list(search_roots) if search_roots is not None else default_writing_adapter_search_roots()
+    candidates: list[Path] = []
+    for root in roots:
+        if not root.exists() or not root.is_dir() or _is_reparse_or_symlink(root):
+            continue
+        if (root / "adapter.json").is_file():
+            candidates.append(root)
+        try:
+            children = sorted(
+                (child for child in root.iterdir() if child.is_dir()),
+                key=_version_sort_key,
+                reverse=True,
+            )
+        except OSError:
+            continue
+        for child in children:
+            if not _is_reparse_or_symlink(child) and (child / "adapter.json").is_file():
+                candidates.append(child)
+    for candidate in candidates:
+        try:
+            adapter = WritingAdapter(candidate)
+            return candidate.resolve(), adapter
+        except (WorkspaceError, OSError, ValueError, TypeError):
+            continue
+    return None
+
+
+def ensure_writing_adapter_env(search_roots: list[Path] | None = None) -> dict[str, str] | None:
+    """Auto-populate RESEARCH_HUB_WRITING_ADAPTER when unset and a verified bundle is present."""
+    configured = os.environ.get("RESEARCH_HUB_WRITING_ADAPTER", "").strip()
+    if configured.lower() in {"off", "none", "disabled"} or configured:
+        return None
+    found = discover_local_writing_adapter(search_roots)
+    if found is None:
+        return None
+    path, adapter = found
+    os.environ["RESEARCH_HUB_WRITING_ADAPTER"] = str(path)
+    return {
+        "path": str(path),
+        "adapter_version": str(adapter.manifest.get("adapter_version") or ""),
+        "skill_version": str(adapter.manifest.get("skill_version") or ""),
+        "sha256": adapter.sha256,
+    }
+
+
 def writing_capability() -> dict:
     try:
         adapter = WritingAdapter()

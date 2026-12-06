@@ -109,6 +109,10 @@ PLATFORMS: dict[str, PlatformConfig] = {
         name="Gemini CLI",
         skills_root=Path.home() / ".gemini" / "skills",
     ),
+    "antigravity": PlatformConfig(
+        name="Antigravity",
+        skills_root=Path.home() / ".agents" / "skills",
+    ),
 }
 
 

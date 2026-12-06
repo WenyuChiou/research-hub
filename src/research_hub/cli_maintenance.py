@@ -5,8 +5,17 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
+
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    try:
+        import tomli as tomllib  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        tomllib = None  # type: ignore[assignment]
 
 from research_hub.clusters import ClusterRegistry
 from research_hub.config import get_config, require_config
@@ -450,6 +459,10 @@ def _cmd_serve(args, cfg) -> int:
         )
         return 0
 
+    from research_hub.workspace.writing import ensure_writing_adapter_env
+
+    ensure_writing_adapter_env()
+
     transport = getattr(args, "mcp_transport", "stdio") or "stdio"
     if transport != "stdio":
         if args.host not in {"127.0.0.1", "localhost", "::1"}:
@@ -477,24 +490,127 @@ def _get_claude_desktop_config_path() -> Path:
     return config_dir / "claude_desktop_config.json"
 
 
-def _install_mcp(config_path: Path | None = None) -> int:
-    """Auto-write research-hub MCP server entry to Claude Desktop config."""
-    config_path = config_path or _get_claude_desktop_config_path()
+def _get_mcp_config_path(platform: str = "claude-desktop") -> tuple[Path, str]:
+    """Return (config_path, format) for supported AI host MCP configurations."""
+    normalized = (platform or "claude-desktop").strip().lower()
+    if normalized == "claude-desktop":
+        return _get_claude_desktop_config_path(), "json"
+    if normalized == "claude-code":
+        return Path.home() / ".claude.json", "json"
+    if normalized == "cursor":
+        return Path.home() / ".cursor" / "mcp.json", "json"
+    if normalized == "antigravity":
+        return Path.home() / ".gemini" / "antigravity" / "mcp_config.json", "json"
+    if normalized == "codex":
+        return Path.home() / ".codex" / "config.toml", "toml"
+    raise ValueError(
+        f"MCP auto-configuration is not supported for '{platform}'. "
+        "Supported MCP hosts: claude-desktop, claude-code, cursor, antigravity, codex."
+    )
 
-    config: dict = {}
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    if path.exists() and path.is_symlink():
+        raise OSError(f"Refusing to overwrite symlinked config file: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def _install_mcp_toml(config_path: Path, *, platform: str, dry_run: bool) -> int:
+    if tomllib is None:
+        print("Error: TOML parsing requires Python 3.11+.", file=sys.stderr)
+        return 1
+
+    existing_text = ""
     if config_path.exists():
         try:
-            config = json.loads(config_path.read_text(encoding="utf-8"))
-        except Exception:
-            config = {}
+            existing_text = config_path.read_text(encoding="utf-8")
+            parsed = tomllib.loads(existing_text)
+        except Exception as exc:
+            print(f"Error: Cannot parse existing TOML config at {config_path}: {exc}", file=sys.stderr)
+            return 1
+        mcp_servers = parsed.get("mcp_servers")
+        if mcp_servers is not None and not isinstance(mcp_servers, dict):
+            print(f"Error: Invalid [mcp_servers] table in {config_path}.", file=sys.stderr)
+            return 1
+        if isinstance(mcp_servers, dict) and "research-hub" in mcp_servers:
+            print(f"research-hub already configured in {config_path}")
+            print("  No changes made.")
+            return 0
 
-    servers = config.setdefault("mcpServers", {})
-    if not isinstance(servers, dict):
+    snippet = '[mcp_servers.research-hub]\ncommand = "research-hub"\nargs = ["serve"]\n'
+    sep = "\n\n" if existing_text.strip() else ""
+    new_text = (existing_text.rstrip() + sep + snippet) if existing_text.strip() else snippet
+    try:
+        tomllib.loads(new_text)
+    except Exception as exc:
+        print(f"Error: Generated TOML validation failed for {config_path}: {exc}", file=sys.stderr)
+        return 1
+
+    if dry_run:
+        print(f"[dry-run] Would configure research-hub MCP ({platform}) at {config_path}:")
+        print(snippet.rstrip())
+        return 0
+
+    try:
+        _atomic_write_text(config_path, new_text)
+    except OSError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(f"MCP server added to {config_path} ({platform})")
+    return 0
+
+
+def _install_mcp(
+    config_path: Path | None = None,
+    *,
+    platform: str = "claude-desktop",
+    dry_run: bool = False,
+) -> int:
+    """Auto-write research-hub MCP server entry for the requested host (fail-closed on corrupt files)."""
+    if config_path is None:
+        try:
+            target_path, fmt = _get_mcp_config_path(platform)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+    else:
+        target_path = Path(config_path)
+        fmt = "toml" if target_path.suffix.lower() == ".toml" or platform.lower() == "codex" else "json"
+
+    if fmt == "toml":
+        return _install_mcp_toml(target_path, platform=platform, dry_run=dry_run)
+
+    config: dict = {}
+    if target_path.exists():
+        try:
+            loaded = json.loads(target_path.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            print(f"Error: Cannot parse existing JSON config at {target_path}: {exc}", file=sys.stderr)
+            return 1
+        if not isinstance(loaded, dict):
+            print(f"Error: Expected JSON object at root of {target_path}.", file=sys.stderr)
+            return 1
+        config = loaded
+
+    servers = config.get("mcpServers")
+    if servers is None:
         servers = {}
         config["mcpServers"] = servers
+    elif not isinstance(servers, dict):
+        print(f"Error: Expected object for 'mcpServers' in {target_path}.", file=sys.stderr)
+        return 1
 
     if "research-hub" in servers:
-        print(f"research-hub already configured in {config_path}")
+        print(f"research-hub already configured in {target_path}")
         print("  No changes made.")
         return 0
 
@@ -502,24 +618,44 @@ def _install_mcp(config_path: Path | None = None) -> int:
         "command": "research-hub",
         "args": ["serve"],
     }
+    rendered = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
 
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(
-        json.dumps(config, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    if dry_run:
+        print(f"[dry-run] Would configure research-hub MCP ({platform}) at {target_path}:")
+        print(json.dumps({"mcpServers": {"research-hub": servers["research-hub"]}}, indent=2, ensure_ascii=False))
+        return 0
 
-    print(f"MCP server added to {config_path}")
-    print("  Restart Claude Desktop to activate.")
-    print("  Then ask Claude: 'list my research clusters'")
+    try:
+        _atomic_write_text(target_path, rendered)
+    except OSError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"MCP server added to {target_path}")
+    if platform == "claude-desktop":
+        print("  Restart Claude Desktop to activate.")
+        print("  Then ask Claude: 'list my research clusters'")
+    else:
+        print(f"  Restart {platform} if running to load research-hub MCP tools.")
     return 0
 
 
 def _cmd_install(args, cfg=None) -> int:
-    if getattr(args, "mcp", False):
-        return _install_mcp()
+    dry_run = bool(getattr(args, "dry_run", False))
+    mcp_target = getattr(args, "mcp_target", None)
 
-    from research_hub.skill_installer import install_skill, list_platforms
+    if getattr(args, "mcp", False):
+        return _install_mcp(
+            config_path=mcp_target,
+            platform=getattr(args, "platform", None) or "claude-desktop",
+            dry_run=dry_run,
+        )
+
+    if mcp_target is not None:
+        print("Error: --mcp-target requires --mcp.", file=sys.stderr)
+        return 1
+
+    from research_hub.skill_installer import PLATFORMS, SKILL_PACK, install_skill, list_platforms
 
     if args.list_platforms:
         for key, name, installed in list_platforms():
@@ -530,6 +666,15 @@ def _cmd_install(args, cfg=None) -> int:
     if not args.platform:
         print("Specify --platform or use --list to see options.")
         return 1
+    if args.platform not in PLATFORMS:
+        print(f"Skill pack installation is only for {', '.join(PLATFORMS)}; combine --platform {args.platform} with --mcp.")
+        return 1
+    if dry_run:
+        cfg_plat = PLATFORMS[args.platform]
+        print(f"[dry-run] Would install {len(SKILL_PACK)} skill(s) for {args.platform} into {cfg_plat.skills_root}:")
+        for _src, target_name in SKILL_PACK:
+            print(f"  {cfg_plat.skill_path(target_name)}")
+        return 0
     paths = install_skill(args.platform)
     # v0.53: install_skill now returns a LIST (skill pack), not a single path.
     # Stay compatible with old callers that expected a string.

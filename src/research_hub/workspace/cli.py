@@ -216,6 +216,10 @@ def dispatch_workspace(args) -> int:
     } and value is not None}
     proof = None
     try:
+        if resource == "manuscript":
+            from .writing import ensure_writing_adapter_env
+
+            ensure_writing_adapter_env()
         if batch and not (source_preview or source_apply):
             raise WorkspaceError("Batch requires an explicit dry-run or apply mode")
         if source_apply and (not batch or getattr(args, "kind", None) != "source"):

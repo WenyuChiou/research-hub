@@ -15,11 +15,13 @@
 <a id="start-here"></a>
 <a id="workspace-preview"></a>
 
-Install from [PyPI](https://pypi.org/project/research-hub-pipeline/) and launch the offline demo workstation in seconds:
+Install from [PyPI](https://pypi.org/project/research-hub-pipeline/) and launch the offline demo workstation in seconds (or run ephemerally with `uvx research-hub-pipeline open --demo`; interactive entrypoints auto-discover any SHA-256-verified local `academic-writing-skills` plugin/skill bundle unless overridden or disabled via `RESEARCH_HUB_WRITING_ADAPTER=/path|off`):
 
 ```sh
 pip install -U research-hub-pipeline
 research-hub open --demo
+# Optional one-shot skill & MCP host connection (claude-desktop, claude-code, cursor, antigravity ~/.agents/skills, codex):
+research-hub install --mcp --platform claude-code --dry-run
 ```
 
 `open --demo` starts a local server at [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) on `~/research-hub-workspace` (never overwriting existing data; pass `--root`, `--port`, or `--obsidian-vault`).

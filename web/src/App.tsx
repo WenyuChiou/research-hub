@@ -1440,9 +1440,17 @@ export default function App() {
                           ],
                         },
                         { name: "goal", label: t("goal"), textarea: true },
+                        {
+                          name: "bootstrap_query",
+                          label: t("bootstrapTopicLabel"),
+                          hint: t("bootstrapTopicHint"),
+                          required: false,
+                        },
                       ]}
                       onSubmit={async (data) => {
                         const payload = Object.fromEntries(data) as Record<string, string>;
+                        const bootstrapQuery = (payload.bootstrap_query ?? "").trim();
+                        delete payload.bootstrap_query;
                         const suppliedId = (payload.id ?? "").trim();
                         payload.id =
                           suppliedId ||
@@ -1455,7 +1463,29 @@ export default function App() {
                           project?: Project;
                         }>("/projects", payload);
                         const id = created.project?.id || payload.id;
-                        await onSaved(t("saved"));
+                        let toast = t("saved");
+                        if (bootstrapQuery) {
+                          try {
+                            const booted = await api<{
+                              ok: boolean;
+                              added_count?: number;
+                            }>(`/projects/${encodeURIComponent(id)}/bootstrap`, {
+                              query: bootstrapQuery,
+                              limit: 8,
+                            });
+                            if (booted.ok && (booted.added_count ?? 0) > 0) {
+                              toast = t("bootstrapAddedSummary").replace(
+                                "{count}",
+                                String(booted.added_count ?? 0),
+                              );
+                            } else if (!booted.ok) {
+                              toast = t("bootstrapFailedNotice");
+                            }
+                          } catch {
+                            toast = t("bootstrapFailedNotice");
+                          }
+                        }
+                        await onSaved(toast);
                         setExternalPaperRequest(null);
                         setProjectId(id);
                         setNewProject(false);

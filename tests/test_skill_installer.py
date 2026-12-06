@@ -43,6 +43,14 @@ def _patch_platform_paths(monkeypatch, home: Path) -> None:
             skills_root=home / ".gemini" / "skills",
         ),
     )
+    monkeypatch.setitem(
+        skill_installer.PLATFORMS,
+        "antigravity",
+        skill_installer.PlatformConfig(
+            name="Antigravity",
+            skills_root=home / ".agents" / "skills",
+        ),
+    )
 
 
 def test_install_skill_pack_writes_every_pack_member(tmp_path, monkeypatch):
@@ -337,8 +345,8 @@ def test_install_unknown_platform_raises():
 def test_list_platforms_shows_all():
     platforms = skill_installer.list_platforms()
 
-    assert len(platforms) == 4
-    assert [key for key, _, _ in platforms] == ["claude-code", "codex", "cursor", "gemini"]
+    assert len(platforms) == 5
+    assert [key for key, _, _ in platforms] == ["antigravity", "claude-code", "codex", "cursor", "gemini"]
 
 
 def test_install_idempotent(tmp_path, monkeypatch):

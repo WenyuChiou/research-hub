@@ -8,7 +8,9 @@
 
 本指南涵蓋 `v1.8.0` 六頁視覺化研究工作站（`research-hub open --demo`），包含淺色／深色／跟隨系統主題、四分頁分類設定中心與同步中樞、支援 **閱讀／總表／矩陣／時間軸** 四視圖的文獻策展、四分頁**智慧研究圖表工作室**（總覽覆蓋率、**年份主題積木牆**、**研究流向 Sankey 圖**、**PRISMA 與空白矩陣**）、一鍵引文匯出（`.bib`、`.ris`、`CSL-JSON`、`APA 7th`）、右側**上下文檢視欄**（`]`／`?`）與單鍵快速篩選（附 5 秒復原）、`Ctrl+K` 命令面板，以及雙通道 **Stdio MCP ＋ 瀏覽器 W3C WebMCP**（`workspace_inspect`、受樂觀鎖保護的 `curate-batch`／`screen-batch` 與 **AI 代理人即時連線**卡片）。原始碼修訂版、已發布 wheel 與實機主機能力仍是三項獨立證據；請確認安裝後的指令說明，並參考[能力與設定基線](capability-baseline.md)。
 
-選用的寫作介接器已透過 [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) 合併，並更新至 v1.8.0。請使用介接器 `main` 上固定不變的 commit `e8bebcef31dcb646a1115b04e1148ef4e90c3469`。它需要明確設定，不會成為 research-hub 的永久安裝相依項目；介接器可取得不代表安裝或實機主機已就緒。
+選用的寫作介接器已透過 [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) 合併並持續更新；若需手動鎖定來源，可使用 `main` 分支之固定 commit `e8bebcef31dcb646a1115b04e1148ef4e90c3469` 搭配 `RESEARCH_HUB_WRITING_ADAPTER=/path`。透過 `research-hub open`、`research-hub serve --workspace` 或 `research-hub manuscript ...` 互動啟動時，系統會以 `adapter.json` 內的完整 SHA-256 雜湊校驗並**自動偵測**本機非符號連結目錄（`~/.claude/plugins/cache/...`、`~/.gemini/config/plugins/...`、`~/.agents/skills/...`）之 `academic-writing-skills`（亦可設為 `RESEARCH_HUB_WRITING_ADAPTER=off` 停用自動偵測；注意自動偵測信任該本機目錄內之 `adapter.json` 聲明，且介接器可取得不代表安裝或實機主機已就緒）。
+
+新建空白專案時亦可使用「**一鍵檢索初始文獻主題**」（對應 `POST /api/v1/projects/{id}/bootstrap` 與 `workspace_project(..., operation="bootstrap")`，`query` 1–500 字元、`limit` 1–15，由 OpenAlex 優先並自動回退至 Crossref；匯入之來源保留 `identity_status: unverified` 且依真實摘要決定 `abstract`/`metadata` 深度）先建立候選書目與積木牆，並以 `research-hub install --mcp --platform {claude-desktop,claude-code,cursor,antigravity,codex} [--dry-run]` 預覽或寫入 AI 主機 MCP 設定（`antigravity` 技能包安裝至 `~/.agents/skills`）。
 
 ## 先從免帳號示範開始
 

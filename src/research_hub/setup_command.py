@@ -15,6 +15,7 @@ DETECT_HOSTS = [
     ("cursor", ["CURSOR_SESSION"]),
     ("codex", ["CODEX_CLI_SESSION"]),
     ("gemini", ["GEMINI_CLI_SESSION"]),
+    ("antigravity", ["ANTIGRAVITY_SESSION", "AGY_SESSION"]),
 ]
 
 

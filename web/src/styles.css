@@ -2444,3 +2444,14 @@ select option {
   background: var(--surface-tint);
   border-color: var(--line);
 }
+.bootstrap-starter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.bootstrap-starter input[type="text"] {
+  flex: 1 1 240px;
+  min-width: 0;
+}
