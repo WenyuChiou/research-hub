@@ -6,7 +6,7 @@
 
 繁體中文 · [English](README.md) · [工作區指南](docs/workspace-guide.zh-TW.md) · [安裝指南](docs/setup.md) · [開發者架構](docs/workspace-architecture.md) · [版本紀錄](CHANGELOG.md)
 
-[![PyPI](https://img.shields.io/pypi/v/research-hub-pipeline.svg)](https://pypi.org/project/research-hub-pipeline/) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml) [![MIT 授權](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/research-hub-pipeline.svg)](https://pypi.org/project/research-hub-pipeline/) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml) [![MIT 授權](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) [![在 Socialistic 上線上試用 Research Hub: Literature Workspace](https://socialistic.ai/api/embed/research-hub-ba74db?lang=zh-Hant)](https://socialistic.ai/zh-Hant/skill/research-hub-ba74db?utm_source=github&utm_medium=readme&utm_campaign=20261203-trending-skills-active-repos&utm_content=badge)
 
 ![Research Hub 生態系主視覺圖：左側呈現 AI 代理協作與搜尋去重，中央顯示實機文獻閱讀臺與證據盲點雷達，右側呈現 Zotero、Obsidian、NotebookLM 三方同步與 SHA-256 溯源。](docs/images/hero-ecosystem.zh-TW.png)
 
@@ -24,7 +24,7 @@ research-hub open --demo
 
 執行 `open --demo` 會自動開啟 [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) 並建立 `~/research-hub-workspace`（絕不覆蓋既有資料；可搭配 `--root`、`--port` 或 `--obsidian-vault`）。
 
-- **路線 A — 直接在 AI 主機使用（零安裝）：** 載入[可攜式技能](skills/research-hub/)（[技能載入方式](docs/setup.md#installed-skill-files) · [主機支援表](docs/ai-host-support.md)）。不需要安裝 Hub，也不需要 Zotero、Obsidian 或 NotebookLM；Codex MCP 尚未通過版本發布驗證。請試說：「*第一個請求：幫我找 LLM 模擬人類決策的文獻，列出來源連結、相關性、版本與實際讀取範圍。*」預期在主機中取得來源清單並誠實標明未知項目。
+- **路線 A — 直接在 AI 主機使用（零安裝）：** 載入[可攜式技能](skills/research-hub/)（[技能載入方式](docs/setup.md#installed-skill-files) · [主機支援表](docs/ai-host-support.md) · [線上試用](https://socialistic.ai/zh-Hant/skill/research-hub-ba74db?utm_source=github&utm_medium=readme&utm_campaign=20261203-trending-skills-active-repos&utm_content=hyperlink)）。不需要安裝 Hub，也不需要 Zotero、Obsidian 或 NotebookLM；Codex MCP 尚未通過版本發布驗證。請試說：「*第一個請求：幫我找 LLM 模擬人類決策的文獻，列出來源連結、相關性、版本與實際讀取範圍。*」預期在主機中取得來源清單並誠實標明未知項目。
 - **路線 B — 視覺化 Research Hub 工作站：** 需 Python 3.10+、Git 及本機瀏覽器。立即體驗上方[工作臺預覽](#workspace-preview)，探索範例書目、總表、交叉矩陣與盲點雷達；選用的[成果保存](docs/contracts/native-discovery-view.md)與[任務交接](docs/workspace-guide.zh-TW.md#writing-adapter-preview)僅寫入選定目的地與授權範圍。
 
 <details>
