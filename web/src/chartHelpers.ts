@@ -139,12 +139,15 @@ export function localizedCategoryLabel(
       pickLocale(locale, { en: "Unclassified", "zh-TW": "未分類", "zh-CN": "未分类" })
     );
   }
-  const localized = CATEGORY_LABELS[rawKey];
+  const localized = Object.hasOwn(CATEGORY_LABELS, rawKey)
+    ? CATEGORY_LABELS[rawKey]
+    : undefined;
   return localized ? pickLocale(locale, localized) : rawKey;
 }
 
 export function scopeDisplayLabel(tone: ChartScopeTone, locale: Locale = "en"): string {
-  return pickLocale(locale, SCOPE_LABELS[tone]);
+  const entry = Object.hasOwn(SCOPE_LABELS, tone) ? SCOPE_LABELS[tone] : SCOPE_LABELS.unknown;
+  return pickLocale(locale, entry);
 }
 
 export function scopeGlyph(tone: ChartScopeTone): string {
@@ -157,7 +160,10 @@ export function screeningDisplayLabel(
   decision: ChartScreeningState,
   locale: Locale = "en",
 ): string {
-  return pickLocale(locale, SCREENING_LABELS[decision]);
+  const entry = Object.hasOwn(SCREENING_LABELS, decision)
+    ? SCREENING_LABELS[decision]
+    : SCREENING_LABELS.unscreened;
+  return pickLocale(locale, entry);
 }
 
 export function screeningGlyph(decision: ChartScreeningState): string {

@@ -1,10 +1,15 @@
-import fs from "node:fs";
-import path from "node:path";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { dictionaries, en, translator, zhTW } from "./i18n";
 import { zhCN } from "./i18n.zhCN";
+import {
+  localizedCategoryLabel,
+  scopeDisplayLabel,
+  screeningDisplayLabel,
+  type ChartScopeTone,
+  type ChartScreeningState,
+} from "./chartHelpers";
 import { YearCategoryBrickChart } from "./YearCategoryBrickChart";
 import { ResearchFlowSankey } from "./ResearchFlowSankey";
 import { SmartVisualStudio } from "./SmartSynthesisCharts";
@@ -41,22 +46,10 @@ function extractPlaceholders(value: string): string[] {
     .sort();
 }
 
-function collectNonTestSourceFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...collectNonTestSourceFiles(full));
-    } else if (
-      /\.(ts|tsx)$/.test(entry.name) &&
-      !entry.name.includes(".test.") &&
-      !entry.name.endsWith(".d.ts")
-    ) {
-      out.push(full);
-    }
-  }
-  return out;
-}
+const NON_TEST_SOURCES = import.meta.glob(
+  ["./*.ts", "./*.tsx", "!./*.test.*", "!./*.d.ts", "!./i18n.ts", "!./i18n.zhCN.ts"],
+  { query: "?raw", import: "default", eager: true },
+) as Record<string, string>;
 
 describe("zh-CN dictionary parity and Simplified Chinese purity", () => {
   it("achieves 100% key parity, non-empty values, and 100% {placeholder} parity across en, zh-TW, and zh-CN", () => {
@@ -109,14 +102,12 @@ describe("zh-CN dictionary parity and Simplified Chinese purity", () => {
   });
 
   it("contains zero Traditional-only characters or Taiwan jargon in inline zh-CN literals across web/src", () => {
-    const srcDir = path.resolve(__dirname);
-    const files = collectNonTestSourceFiles(srcDir).filter(
-      (f) => path.basename(f) !== "i18n.ts" && path.basename(f) !== "i18n.zhCN.ts",
-    );
+    const entries = Object.entries(NON_TEST_SOURCES);
+    expect(entries.length).toBeGreaterThan(15);
     const offenders: string[] = [];
 
-    for (const file of files) {
-      const content = fs.readFileSync(file, "utf8");
+    for (const [filePath, content] of entries) {
+      const fileName = filePath.replace(/^\.\//, "");
       // Check inline `"zh-CN": "..."` strings and `"zh-CN": { ... }` blocks
       const singleLineMatches = content.matchAll(/"zh-CN"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"/g);
       for (const m of singleLineMatches) {
@@ -124,7 +115,7 @@ describe("zh-CN dictionary parity and Simplified Chinese purity", () => {
         const trad = text.match(TRADITIONAL_ONLY_REGEX);
         const jargon = text.match(TAIWAN_JARGON_REGEX);
         if (trad || jargon) {
-          offenders.push(`${path.basename(file)}: ${m[0]} (${trad?.[0] ?? jargon?.[0]})`);
+          offenders.push(`${fileName}: ${m[0]} (${trad?.[0] ?? jargon?.[0]})`);
         }
       }
 
@@ -151,7 +142,7 @@ describe("zh-CN dictionary parity and Simplified Chinese purity", () => {
             const trad = txt.match(TRADITIONAL_ONLY_REGEX);
             const jargon = txt.match(TAIWAN_JARGON_REGEX);
             if (trad || jargon) {
-              offenders.push(`${path.basename(file)}:${i + 1}: ${txt} (${trad?.[0] ?? jargon?.[0]})`);
+              offenders.push(`${fileName}:${i + 1}: ${txt} (${trad?.[0] ?? jargon?.[0]})`);
             }
           }
           if (braceDepth <= 0 && /\}/.test(line)) {
@@ -165,10 +156,8 @@ describe("zh-CN dictionary parity and Simplified Chinese purity", () => {
   });
 
   it("has no unhandled binary locale === 'zh-TW' / locale !== 'zh-TW' / isZh branches in non-test source files", () => {
-    const srcDir = path.resolve(__dirname);
-    const files = collectNonTestSourceFiles(srcDir).filter(
-      (f) => path.basename(f) !== "i18n.ts" && path.basename(f) !== "i18n.zhCN.ts",
-    );
+    const entries = Object.entries(NON_TEST_SOURCES);
+    expect(entries.length).toBeGreaterThan(15);
 
     const allowedLinePatterns = [
       /aria-pressed=\{locale === "zh-TW"\}/,
@@ -185,9 +174,10 @@ describe("zh-CN dictionary parity and Simplified Chinese purity", () => {
     ];
 
     const suspicious: string[] = [];
-    for (const file of files) {
-      const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
-      lines.forEach((line, idx) => {
+    for (const [filePath, content] of entries) {
+      const fileName = filePath.replace(/^\.\//, "");
+      const lines = content.split(/\r?\n/);
+      lines.forEach((line: string, idx: number) => {
         const trimmed = line.trim();
         if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
         const hasBinaryZhTw =
@@ -196,7 +186,7 @@ describe("zh-CN dictionary parity and Simplified Chinese purity", () => {
           /\bisZh\s*\?/.test(trimmed);
         if (!hasBinaryZhTw) return;
         if (allowedLinePatterns.some((pat) => pat.test(trimmed))) return;
-        suspicious.push(`${path.basename(file)}:${idx + 1}: ${trimmed}`);
+        suspicious.push(`${fileName}:${idx + 1}: ${trimmed}`);
       });
     }
 
@@ -344,5 +334,70 @@ describe("zh-CN rendered component smoke tests", () => {
     expect(screen.getByRole("dialog", { name: "全局命令面板" })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(TRADITIONAL_ONLY_REGEX);
     paletteResult.unmount();
+  });
+
+  it("ignores Object.prototype keys like constructor and toString in chart label helpers and charts", () => {
+    expect(localizedCategoryLabel("constructor", "zh-CN")).toBe("constructor");
+    expect(localizedCategoryLabel("toString", "zh-CN")).toBe("toString");
+    expect(scopeDisplayLabel("constructor" as ChartScopeTone, "zh-CN")).toBe("未知范围");
+    expect(screeningDisplayLabel("toString" as ChartScreeningState, "zh-CN")).toBe("待筛选");
+
+    const protoSources: ResearchRecord[] = [
+      {
+        id: "proto-1",
+        kind: "source",
+        data: {
+          title: "Prototype Category Paper A",
+          authors: ["Wei Lin"],
+          year: "2024",
+          category: "constructor",
+          reading_scope: "full-text",
+        },
+      },
+      {
+        id: "proto-2",
+        kind: "source",
+        data: {
+          title: "Prototype Category Paper B",
+          authors: ["Hao Du"],
+          year: "2024",
+          category: "toString",
+          reading_scope: "abstract",
+        },
+      },
+    ];
+
+    const brickRender = render(
+      React.createElement(YearCategoryBrickChart, {
+        records: protoSources,
+        screenings: [],
+        locale: "zh-CN",
+        onSelectRecord: () => {},
+      }),
+    );
+    expect(screen.getByText("constructor")).toBeInTheDocument();
+    expect(screen.getByText("toString")).toBeInTheDocument();
+    expect(brickRender.container.textContent).not.toMatch(TRADITIONAL_ONLY_REGEX);
+    brickRender.unmount();
+
+    const studioRender = render(
+      React.createElement(SmartVisualStudio, {
+        sources: protoSources,
+        allSources: protoSources,
+        screenings: [],
+        claims: [],
+        outlines: [],
+        locale: "zh-CN",
+        onSelectYear: () => {},
+        onSelectScope: () => {},
+        onNavigateLiterature: () => {},
+        onNavigate: () => {},
+      }),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "PRISMA 与空白矩阵" }));
+    expect(screen.getByText("constructor")).toBeInTheDocument();
+    expect(screen.getByText("toString")).toBeInTheDocument();
+    expect(studioRender.container.textContent).not.toMatch(TRADITIONAL_ONLY_REGEX);
+    studioRender.unmount();
   });
 });
