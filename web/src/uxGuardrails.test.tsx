@@ -1,0 +1,427 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import App from "./App";
+import { en, translator } from "./i18n";
+import { IntegrationsSetup } from "./IntegrationsSetup";
+import { EvidenceBlindSpotRadar, ResearchStageStepper } from "./VisualInsights";
+import type { Locale, ProjectDetail, ResearchRecord, Workspace } from "./types";
+
+const RAW_CSS_MODULES = import.meta.glob("./*.css", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+const TRADITIONAL_ONLY_REGEX =
+  /[體語檔專資篩選預設掛檢視標籤網複製貼訊紀錄務單儲確認關閉開啟顯隱錯誤進寫說讀論證圖總時間軸偽實號數學書報僅與為於從這們點雙獻審閱連結態條覽頁欄題類組變動執測驗載匯註刪項畫調構範圍徑線鍵盤鎖轉碼詳細則對齊縮寬壓統計權護離無個裡後發現經過還該請讓給將當應會嗎沒麼樣種內]/;
+
+const writingWarning = en.writingAuthorityUnbound;
+const customWarning = "Custom warning: adapter fingerprint mismatch detected.";
+
+const sampleSources: ResearchRecord[] = [
+  {
+    id: "src-1",
+    kind: "source",
+    data: {
+      title: "Hydrological Coupling in Coupled Human-Natural Systems",
+      authors: ["Lin, Wei", "Chen, Hao"],
+      year: "2024",
+      venue: "Journal of Hydrology",
+      category: "Hydrology & CNHS",
+      reading_scope: "full-text",
+      tags: ["hydrology", "cnhs", "agent-based", "calibration"],
+      locator: "https://example.org/src-1",
+      doi: "10.1000/src-1",
+    },
+  },
+  {
+    id: "src-2",
+    kind: "source",
+    data: {
+      title: "Abstract-Only Benchmark Study on Basin Governance",
+      authors: ["Doe, Jane"],
+      year: "2023",
+      venue: "Water Resources Research",
+      category: "Governance",
+      reading_scope: "abstract",
+      tags: ["governance", "basin"],
+      locator: "https://example.org/src-2",
+    },
+  },
+];
+
+const sampleScreenings: ResearchRecord[] = [
+  {
+    id: "scr-1",
+    kind: "screening",
+    data: {
+      source_id: "src-1",
+      decision: "include",
+      rationale: "Full-text empirical validation.",
+    },
+  },
+];
+
+const sampleClaims: ResearchRecord[] = [
+  {
+    id: "clm-1",
+    kind: "claim",
+    data: {
+      text: "Feedback loops alter peak demand by 14%.",
+      source_ids: ["src-2"],
+      uncertainty: "Based on abstract-only single source.",
+    },
+  },
+];
+
+const guardrailDetail: ProjectDetail = {
+  ok: true,
+  project: {
+    id: "guardrail-proj",
+    title: "Guardrail Verification Project",
+    archetype: "empirical",
+    goal: "Verify calm UI/UX guardrails.",
+  },
+  records: [...sampleSources, ...sampleScreenings, ...sampleClaims],
+  artifacts: [],
+  tasks: [],
+  actions: [],
+  manuscript: null,
+  workflow: null,
+  warnings: [writingWarning, customWarning],
+};
+
+const guardrailWorkspace: Workspace = {
+  ok: true,
+  projects: [guardrailDetail.project],
+  capabilities: {
+    codex: { status: "unavailable", message: "off" },
+    writing: { status: "unavailable", message: "off" },
+    approval: { status: "available", message: "local" },
+  },
+  protection_scope: "local",
+};
+
+function jsonResponse(value: unknown): Response {
+  return new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function stubGuardrailFetch() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.endsWith("/workspace")) return jsonResponse(guardrailWorkspace);
+      if (url.includes("/dependencies")) return jsonResponse({ ok: true, dependencies: [] });
+      return jsonResponse(guardrailDetail);
+    }),
+  );
+}
+
+function collectSelectorStyles(cssText: string, targetSelector: string): CSSStyleDeclaration[] {
+  const styleEl = document.createElement("style");
+  styleEl.textContent = cssText;
+  document.head.append(styleEl);
+  try {
+    const matches: CSSStyleDeclaration[] = [];
+    for (const rule of Array.from(styleEl.sheet?.cssRules ?? [])) {
+      if (rule.type === CSSRule.STYLE_RULE) {
+        const styleRule = rule as CSSStyleRule;
+        const selectors = styleRule.selectorText.split(",").map((s) => s.trim());
+        if (selectors.includes(targetSelector)) {
+          matches.push(styleRule.style);
+        }
+      }
+    }
+    return matches;
+  } finally {
+    styleEl.remove();
+  }
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+  window.history.replaceState({}, "", "#overview");
+});
+
+describe("UI/UX PR 1 Guardrails", () => {
+  it("1. Primary CTA Uniqueness: Overview, Literature, Evidence, and Design each expose <= 1 primary CTA in workspace headers/action bars", async () => {
+    const user = userEvent.setup();
+    stubGuardrailFetch();
+    window.history.replaceState({}, "", "#overview");
+    const { container } = render(<App />);
+
+    await screen.findByText(customWarning);
+
+    // Overview
+    const overviewRoot = container.querySelector(
+      '.page-content:not([hidden])',
+    ) as HTMLElement;
+    expect(overviewRoot).not.toBeNull();
+    const overviewHeaderButtons = overviewRoot.querySelectorAll(
+      ".next-step-actions .button.primary, .page-heading .button.primary",
+    );
+    expect(overviewHeaderButtons.length).toBeLessThanOrEqual(1);
+
+    // Literature
+    const sidebar = screen.getByRole("navigation");
+    await user.click(within(sidebar).getByRole("link", { name: /Literature/i }));
+    const litHeadingActions = container.querySelector(
+      ".literature-library .catalog-heading-actions",
+    ) as HTMLElement;
+    expect(litHeadingActions).not.toBeNull();
+    expect(litHeadingActions.querySelectorAll(".button.primary")).toHaveLength(1);
+    const addSourceBtn = litHeadingActions.querySelector(".catalog-quick-add-trigger");
+    const exportSyncBtn = litHeadingActions.querySelector(".catalog-handoff-trigger");
+    expect(addSourceBtn).toHaveClass("button", "primary");
+    expect(exportSyncBtn).toHaveClass("button", "secondary");
+
+    // Evidence
+    await user.click(within(sidebar).getByRole("link", { name: /Evidence/i }));
+    const evidenceRoot = container.querySelector(
+      '.page-content:not([hidden])',
+    ) as HTMLElement;
+    expect(evidenceRoot).not.toBeNull();
+    const evidenceHeaderPrimary = evidenceRoot.querySelectorAll(
+      ".vr-radar-panel .button.primary, .panel-heading .button.primary",
+    );
+    expect(evidenceHeaderPrimary.length).toBeLessThanOrEqual(1);
+
+    // Design
+    await user.click(within(sidebar).getByRole("link", { name: /Design/i }));
+    const designRoot = container.querySelector(
+      '.page-content:not([hidden])',
+    ) as HTMLElement;
+    expect(designRoot).not.toBeNull();
+    const designActionPrimary = Array.from(
+      designRoot.querySelectorAll(".button.primary"),
+    ).filter((btn) => !btn.closest("form"));
+    expect(designActionPrimary.length).toBeLessThanOrEqual(1);
+  });
+
+  it("2. Calm Metadata Badge Cap: Literature rows keep <= 2 enclosed pill/tag chips and render secondary metadata as plain middot text", async () => {
+    const user = userEvent.setup();
+    stubGuardrailFetch();
+    window.history.replaceState({}, "", "#literature");
+    const { container } = render(<App />);
+
+    await screen.findAllByText(sampleSources[0].data.title as string);
+
+    // Split view rows: <= 2 enclosed pills/badges per row and middot plain text submeta
+    const splitRows = Array.from(
+      container.querySelectorAll(".catalog-list table tbody tr"),
+    );
+    expect(splitRows.length).toBeGreaterThanOrEqual(2);
+    for (const row of splitRows) {
+      const pills = row.querySelectorAll(
+        ".cite-key-chip, .badge, .scope-pill, .catalog-cat-pill, .tag-chip",
+      );
+      expect(pills.length).toBeLessThanOrEqual(2);
+      const submeta = row.querySelector(".catalog-submeta");
+      expect(submeta).not.toBeNull();
+      expect(submeta!.textContent).toContain("·");
+    }
+
+    // Master Table view: title cell has 0 enclosed tag pills and renders inline middot tags/submeta
+    await user.click(
+      screen.getByRole("button", { name: new RegExp(en.catalogViewTable, "i") }),
+    );
+    const masterRows = Array.from(
+      container.querySelectorAll("table.catalog-master-table tbody tr"),
+    );
+    expect(masterRows.length).toBeGreaterThanOrEqual(2);
+    for (const row of masterRows) {
+      const cells = row.querySelectorAll("td");
+      const titleCell = cells[1];
+      expect(
+        titleCell.querySelectorAll(".tag-chip, .badge, .scope-pill, .catalog-cat-pill")
+          .length,
+      ).toBe(0);
+      const submeta = titleCell.querySelector(".catalog-submeta");
+      expect(submeta).not.toBeNull();
+      expect(submeta!.textContent).toContain("·");
+    }
+    const inlineTags = container.querySelector(".catalog-row-tags-inline");
+    expect(inlineTags).not.toBeNull();
+    expect(inlineTags!.textContent).toContain("#hydrology · #cnhs · #agent-based · +1");
+  });
+
+  it("3. Zero Unlocalized Stepper Labels: ResearchStageStepper stage1Sub–stage4Sub have zero English in zh-TW/zh-CN and zero Traditional Chinese in zh-CN", () => {
+    for (const locale of ["en", "zh-TW", "zh-CN"] as Locale[]) {
+      const view = render(
+        <ResearchStageStepper
+          sources={sampleSources}
+          screenings={sampleScreenings}
+          claims={sampleClaims}
+          outlines={[]}
+          manuscript={null}
+          artifacts={[]}
+          warnings={[]}
+          actions={[]}
+          tasks={[]}
+          currentPage="overview"
+          locale={locale}
+          onNavigate={() => {}}
+        />,
+      );
+      const subs = Array.from(
+        view.container.querySelectorAll(".vr-stage-meta > span:first-child"),
+      );
+      expect(subs).toHaveLength(4);
+      if (locale === "zh-TW" || locale === "zh-CN") {
+        for (const sub of subs) {
+          expect(sub.textContent ?? "").not.toMatch(/[A-Za-z]/);
+        }
+      }
+      if (locale === "zh-CN") {
+        expect(view.container.textContent ?? "").not.toMatch(TRADITIONAL_ONLY_REGEX);
+      }
+      view.unmount();
+    }
+  });
+
+  it("4. Cross-surface Warning Suppression + Light Wireframe + Appearance Tab LED removal", async () => {
+    const user = userEvent.setup();
+    stubGuardrailFetch();
+    window.history.replaceState({}, "", "#overview");
+    const { container, unmount } = render(<App />);
+
+    await screen.findByText(customWarning);
+
+    // Overview collapses writingAuthorityUnbound into details.writing-warning-disclosure, keeps customWarning in .notice.warnings
+    const overviewDisclosure = container.querySelector(
+      "details.writing-warning-disclosure",
+    ) as HTMLDetailsElement | null;
+    expect(overviewDisclosure).not.toBeNull();
+    expect(overviewDisclosure!.open).toBe(false);
+    expect(overviewDisclosure!.textContent).toContain(writingWarning);
+    const overviewNotice = container.querySelector(".notice.warnings");
+    expect(overviewNotice).not.toBeNull();
+    expect(overviewNotice!.textContent).toContain(customWarning);
+    expect(overviewNotice!.textContent).not.toContain(writingWarning);
+
+    // Literature, Evidence, Design never render writingAuthorityUnbound inside .notice.warnings
+    const sidebar = screen.getByRole("navigation");
+    for (const navPattern of [/Literature/i, /Evidence/i, /Design/i]) {
+      await user.click(within(sidebar).getByRole("link", { name: navPattern }));
+      const notice = container.querySelector(".notice.warnings");
+      expect(notice).not.toBeNull();
+      expect(notice!.textContent).toContain(customWarning);
+      expect(notice!.textContent).not.toContain(writingWarning);
+    }
+
+    // Manuscript keeps writingAuthorityUnbound visible inside .notice.warnings (uncollapsed)
+    await user.click(within(sidebar).getByRole("link", { name: /Manuscript/i }));
+    const manuscriptNotice = container.querySelector(".notice.warnings");
+    expect(manuscriptNotice).not.toBeNull();
+    expect(manuscriptNotice!.textContent).toContain(writingWarning);
+    expect(manuscriptNotice!.textContent).toContain(customWarning);
+    expect(container.querySelector("details.writing-warning-disclosure")).toBeNull();
+    unmount();
+
+    // Light ThemePreviewWireframe + Appearance tab LED removal
+    render(<IntegrationsSetup workspace={guardrailWorkspace} t={translator("en")} />);
+    await user.click(screen.getByRole("button", { name: en.integrationsSetup }));
+    const dialog = screen.getByRole("dialog");
+    const appearanceTab = dialog.querySelector(
+      '[data-category="appearance"]',
+    ) as HTMLElement | null;
+    expect(appearanceTab).not.toBeNull();
+    expect(appearanceTab!.querySelector(".status-led, .settings-led")).toBeNull();
+
+    await user.click(appearanceTab!);
+    const appearancePanel = dialog.querySelector('[role="tabpanel"]') as HTMLElement;
+    expect(appearancePanel).not.toBeNull();
+    expect(appearancePanel.querySelector(".status-led, .settings-led")).toBeNull();
+
+    const lightCard = within(appearancePanel).getByRole("radio", { name: /Light/i });
+    const rects = Array.from(lightCard.querySelectorAll("svg.theme-preview-svg rect"));
+    expect(rects.length).toBeGreaterThan(0);
+    const fills = rects.map((r) => (r.getAttribute("fill") ?? "").toLowerCase());
+    expect(fills).not.toContain("#151f32");
+    expect(fills).toContain("#e8ecf2");
+  });
+
+  it("5. Ellipsis CSS Guard: library.css enforces single-line ellipsis on .cat-nav-item / .cat-nav-label", () => {
+    const libraryCss = RAW_CSS_MODULES["./library.css"];
+    expect(typeof libraryCss).toBe("string");
+
+    const labelRules = collectSelectorStyles(libraryCss, ".cat-nav-label");
+    expect(labelRules.length).toBeGreaterThan(0);
+    const hasNoWrap = labelRules.some((s) => s.whiteSpace === "nowrap");
+    const hasOverflowHidden = labelRules.some((s) => s.overflow === "hidden");
+    const hasEllipsis = labelRules.some((s) => s.textOverflow === "ellipsis");
+    expect(hasNoWrap).toBe(true);
+    expect(hasOverflowHidden).toBe(true);
+    expect(hasEllipsis).toBe(true);
+
+    const itemRules = collectSelectorStyles(libraryCss, ".cat-nav-item");
+    expect(itemRules.length).toBeGreaterThan(0);
+    expect(itemRules.some((s) => s.overflow === "hidden")).toBe(true);
+    expect(itemRules.some((s) => s.minWidth === "0" || s.minWidth === "0px")).toBe(true);
+  });
+
+  it("6. Evidence Self-Link & Duplicate KPI Suppression: Evidence workspace hides .evidence-kpi-strip and self-navigation buttons", async () => {
+    const user = userEvent.setup();
+    const evidenceButtonPattern = /View evidence|Inspect Evidence|檢視證據|查看证据/i;
+    stubGuardrailFetch();
+    window.history.replaceState({}, "", "#evidence");
+    const { container } = render(<App />);
+
+    await screen.findByText(sampleClaims[0].data.text as string);
+
+    expect(container.querySelector(".evidence-kpi-strip")).toBeNull();
+    const radar = container.querySelector(".vr-radar-panel") as HTMLElement | null;
+    expect(radar).not.toBeNull();
+    expect(
+      within(radar!).queryByRole("button", { name: evidenceButtonPattern }),
+    ).toBeNull();
+
+    const appToggle = radar!.querySelector(
+      ".vr-radar-compact-toggle",
+    ) as HTMLButtonElement | null;
+    expect(appToggle).not.toBeNull();
+    await user.click(appToggle!);
+    const appGrid = radar!.querySelector(".vr-radar-grid") as HTMLElement | null;
+    expect(appGrid).not.toBeNull();
+    expect(appGrid!.getAttribute("role")).toBe("group");
+    expect(
+      within(radar!).queryByRole("button", { name: evidenceButtonPattern }),
+    ).toBeNull();
+
+    for (const locale of ["en", "zh-TW", "zh-CN"] as Locale[]) {
+      const r = render(
+        <EvidenceBlindSpotRadar
+          sources={sampleSources}
+          screenings={sampleScreenings}
+          claims={sampleClaims}
+          locale={locale}
+          compact
+          currentPage="evidence"
+          onNavigate={() => {}}
+        />,
+      );
+      expect(
+        within(r.container).queryByRole("button", { name: evidenceButtonPattern }),
+      ).toBeNull();
+
+      const toggle = r.container.querySelector(
+        ".vr-radar-compact-toggle",
+      ) as HTMLButtonElement | null;
+      expect(toggle).not.toBeNull();
+      await user.click(toggle!);
+      const grid = r.container.querySelector(".vr-radar-grid") as HTMLElement | null;
+      expect(grid).not.toBeNull();
+      expect(grid!.getAttribute("role")).toBe("group");
+      expect(
+        within(r.container).queryByRole("button", { name: evidenceButtonPattern }),
+      ).toBeNull();
+      r.unmount();
+    }
+  });
+});

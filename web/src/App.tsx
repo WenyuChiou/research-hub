@@ -1519,28 +1519,44 @@ export default function App() {
                   </>
                 ) : activeDetail ? (
                   <>
-                    {activeDetail.warnings?.some((warning) =>
-                      page !== "literature" || warning !== en.writingAuthorityUnbound
-                    ) && (
-                      <section className="notice warnings">
-                        <strong>{t("warnings")}</strong>
-                        <ul>
-                          {activeDetail.warnings.filter((warning) =>
-                            page !== "literature" || warning !== en.writingAuthorityUnbound
-                          ).map((warning, index) => (
-                            <li key={index}>
-                              {projectWarningLabel(warning, t)}
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                    )}
-                    {page === "literature" && activeDetail.warnings?.includes(en.writingAuthorityUnbound) && (
-                      <details>
-                        <summary>{t("writingWarningSummary")}</summary>
-                        <p>{t("writingAuthorityUnbound")}</p>
-                      </details>
-                    )}
+                    {(() => {
+                      const isCalmWorkspace =
+                        page === "overview" ||
+                        page === "literature" ||
+                        page === "evidence" ||
+                        page === "design";
+                      const bannerWarnings = (activeDetail.warnings ?? []).filter(
+                        (warning) =>
+                          !isCalmWorkspace || warning !== en.writingAuthorityUnbound,
+                      );
+                      const showWritingDisclosure =
+                        (page === "literature" || page === "overview") &&
+                        Boolean(
+                          activeDetail.warnings?.includes(en.writingAuthorityUnbound),
+                        );
+                      return (
+                        <>
+                          {bannerWarnings.length > 0 && (
+                            <section className="notice warnings">
+                              <strong>{t("warnings")}</strong>
+                              <ul>
+                                {bannerWarnings.map((warning, index) => (
+                                  <li key={index}>
+                                    {projectWarningLabel(warning, t)}
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                          )}
+                          {showWritingDisclosure && (
+                            <details className="writing-warning-disclosure">
+                              <summary>{t("writingWarningSummary")}</summary>
+                              <p>{t("writingAuthorityUnbound")}</p>
+                            </details>
+                          )}
+                        </>
+                      );
+                    })()}
                     <ProjectPages
                       key={projectId}
                       discoveryArtifact={

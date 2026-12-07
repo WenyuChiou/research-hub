@@ -111,10 +111,11 @@ function ThemePreviewWireframe({ mode }: { mode: SettingsThemeMode }) {
         focusable="false"
       >
         <rect width="136" height="68" rx="5" fill="#eef2f8" />
-        <rect width="30" height="68" rx="4" fill="#151f32" />
-        <rect x="5" y="8" width="18" height="4" rx="2" fill="#38bdf8" />
-        <rect x="5" y="18" width="20" height="3" rx="1.5" fill="#64748b" />
-        <rect x="5" y="25" width="16" height="3" rx="1.5" fill="#475569" />
+        <rect width="30" height="68" rx="4" fill="#e8ecf2" />
+        <line x1="30" y1="0" x2="30" y2="68" stroke="#cfd8e3" strokeWidth="1" />
+        <rect x="5" y="8" width="18" height="4" rx="2" fill="#165dff" />
+        <rect x="5" y="18" width="20" height="3" rx="1.5" fill="#cfd8e3" />
+        <rect x="5" y="25" width="16" height="3" rx="1.5" fill="#cfd8e3" />
         <rect x="37" y="8" width="91" height="24" rx="4" fill="#fafcff" stroke="#d5deec" />
         <rect x="43" y="14" width="38" height="4" rx="2" fill="#0e5a72" />
         <rect x="43" y="22" width="66" height="3" rx="1.5" fill="#94a3b8" />
@@ -159,9 +160,10 @@ function ThemePreviewWireframe({ mode }: { mode: SettingsThemeMode }) {
     >
       <rect width="68" height="68" fill="#eef2f8" />
       <rect x="68" width="68" height="68" fill="#0b111d" />
-      <rect width="26" height="68" fill="#151f32" />
-      <rect x="5" y="8" width="15" height="4" rx="2" fill="#38bdf8" />
-      <rect x="5" y="18" width="16" height="3" rx="1.5" fill="#64748b" />
+      <rect width="26" height="68" fill="#e8ecf2" />
+      <line x1="26" y1="0" x2="26" y2="68" stroke="#cfd8e3" strokeWidth="1" />
+      <rect x="5" y="8" width="15" height="4" rx="2" fill="#165dff" />
+      <rect x="5" y="18" width="16" height="3" rx="1.5" fill="#cfd8e3" />
       <rect x="32" y="9" width="32" height="22" rx="3.5" fill="#fafcff" stroke="#cbd5e1" />
       <rect x="37" y="15" width="20" height="4" rx="2" fill="#0e5a72" />
       <rect x="72" y="9" width="56" height="22" rx="3.5" fill="#131d30" stroke="#24334a" />
@@ -615,7 +617,7 @@ export function IntegrationsSetup({
   const categories: {
     id: SettingsCategory;
     label: string;
-    led: LedTone;
+    led: LedTone | null;
   }[] = [
     {
       id: "connections",
@@ -625,7 +627,7 @@ export function IntegrationsSetup({
     {
       id: "appearance",
       label: copy.appearance,
-      led: currentTheme === "light" ? "idle" : "configured",
+      led: null,
     },
     {
       id: "ai-runtime",
@@ -861,6 +863,7 @@ export function IntegrationsSetup({
                         aria-selected={selected}
                         aria-controls={`${panelId}-pane-${cat.id}`}
                         tabIndex={selected ? 0 : -1}
+                        data-category={cat.id}
                         className={`settings-nav-item${selected ? " is-active" : ""}`}
                         onClick={() => setActiveCategory(cat.id)}
                         onKeyDown={(event) => handleTabKeyDown(event, idx)}
@@ -869,10 +872,12 @@ export function IntegrationsSetup({
                           <CategoryIcon category={cat.id} />
                         </span>
                         <span className="settings-nav-label">{cat.label}</span>
-                        <span
-                          className={`settings-led is-${cat.led}`}
-                          aria-hidden="true"
-                        />
+                        {cat.led && (
+                          <span
+                            className={`settings-led is-${cat.led}`}
+                            aria-hidden="true"
+                          />
+                        )}
                       </button>
                     );
                   })}
@@ -1220,25 +1225,15 @@ export function IntegrationsSetup({
                 {activeCategory === "appearance" && (
                   <>
                     <div className="settings-pane-header">
-                      <div>
-                        <h3 className="settings-pane-title">
-                          {copy.appearance}
-                        </h3>
-                        <p className="settings-pane-desc">
-                          {copy.appearanceDesc}
-                        </p>
-                      </div>
+                      <h3 className="settings-pane-title">
+                        {copy.appearance}
+                      </h3>
                     </div>
 
                     <div className="settings-section-block">
-                      <div>
-                        <h4 className="settings-section-label">
-                          {copy.themeMode}
-                        </h4>
-                        <p className="settings-section-hint">
-                          {copy.themeHint}
-                        </p>
-                      </div>
+                      <h4 className="settings-section-label">
+                        {copy.themeMode}
+                      </h4>
                       <div
                         role="radiogroup"
                         aria-label={copy.themeMode}
@@ -1291,14 +1286,9 @@ export function IntegrationsSetup({
                     </div>
 
                     <div className="settings-section-block">
-                      <div>
-                        <h4 className="settings-section-label">
-                          {t("language")}
-                        </h4>
-                        <p className="settings-section-hint">
-                          {copy.langHint}
-                        </p>
-                      </div>
+                      <h4 className="settings-section-label">
+                        {t("language")}
+                      </h4>
                       <div
                         role="radiogroup"
                         aria-label={t("language")}

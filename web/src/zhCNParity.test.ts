@@ -375,6 +375,10 @@ describe("zh-CN rendered component smoke tests", () => {
         onSelectRecord: () => {},
       }),
     );
+    expect(screen.getByText("全文")).toBeInTheDocument();
+    expect(screen.getByText("仅摘要")).toBeInTheDocument();
+    expect(brickRender.container.textContent).not.toMatch(TRADITIONAL_ONLY_REGEX);
+    fireEvent.click(screen.getByRole("button", { name: "研究主题" }));
     expect(screen.getByText("constructor")).toBeInTheDocument();
     expect(screen.getByText("toString")).toBeInTheDocument();
     expect(brickRender.container.textContent).not.toMatch(TRADITIONAL_ONLY_REGEX);

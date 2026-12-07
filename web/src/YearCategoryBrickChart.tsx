@@ -55,10 +55,10 @@ export interface BuiltYearBrickData {
 }
 
 const SCOPE_COLORS: Record<ReturnType<typeof recordScopeTone>, string> = {
-  full: "#009E73",
-  abstract: "#0072B2",
-  metadata: "#E69F00",
-  unknown: NEUTRAL_SERIES_COLOR,
+  full: "#165dff",
+  abstract: "#475569",
+  metadata: "#64748b",
+  unknown: "#94a3b8",
 };
 
 const SCREENING_COLORS: Record<ReturnType<typeof effectiveDecision>, string> = {
@@ -352,7 +352,7 @@ export function YearCategoryBrickChart({
   onSelectRecord,
 }: YearCategoryBrickChartProps) {
   const c = pickLocale(locale, COPY);
-  const [internalColorBy, setInternalColorBy] = useState<BrickColorMode>("category");
+  const [internalColorBy, setInternalColorBy] = useState<BrickColorMode>("scope");
   const colorBy = controlledColorBy ?? internalColorBy;
   const setColorBy = (next: BrickColorMode) => {
     if (onColorByChange) onColorByChange(next);
@@ -450,8 +450,8 @@ export function YearCategoryBrickChart({
           <div className="brick-color-switch" role="group" aria-label={c.colorByLabel}>
             {(
               [
-                ["category", c.modeCategory],
                 ["scope", c.modeScope],
+                ["category", c.modeCategory],
                 ["screening", c.modeScreening],
               ] as const
             ).map(([mode, label]) => (

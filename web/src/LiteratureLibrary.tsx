@@ -982,16 +982,19 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   }
   const categoryFilters = <div ref={categoryControls} className="catalog-categories" role="group" aria-label={t("catalogCategories")} hidden={compact}>
     <h3>{t("catalogCategories")}</h3>
-    <button type="button" aria-pressed={!selectedCategory} onClick={() => setSelectedCategory("")}>
-      <span className="cat-nav-item"><span className="cat-nav-dot label-tone-slate" aria-hidden="true" />{t("catalogAllCategories")}</span>{" "}
+    <button type="button" title={t("catalogAllCategories")} aria-pressed={!selectedCategory} onClick={() => setSelectedCategory("")}>
+      <span className="cat-nav-item"><span className="cat-nav-dot label-tone-slate" aria-hidden="true" /><span className="cat-nav-label">{t("catalogAllCategories")}</span></span>{" "}
       <span className="cat-nav-count">{poolSources.length}</span>
     </button>
-    {categories.map(value => (
-      <button type="button" key={value} aria-pressed={selectedCategory === value} onClick={() => setSelectedCategory(value)}>
-        <span className="cat-nav-item"><span className={`cat-nav-dot label-tone-${classifyLabelTone(value)}`} aria-hidden="true" />{categoryName(value,t)}</span>{" "}
-        <span className="cat-nav-count">{poolSources.filter(record => category(record) === value).length}</span>
-      </button>
-    ))}
+    {categories.map(value => {
+      const label = categoryName(value, t);
+      return (
+        <button type="button" key={value} title={label} aria-pressed={selectedCategory === value} onClick={() => setSelectedCategory(value)}>
+          <span className="cat-nav-item"><span className={`cat-nav-dot label-tone-${classifyLabelTone(value)}`} aria-hidden="true" /><span className="cat-nav-label">{label}</span></span>{" "}
+          <span className="cat-nav-count">{poolSources.filter(record => category(record) === value).length}</span>
+        </button>
+      );
+    })}
   </div>;
 
   async function copyCitationText(sourceId: string, kind: string, value: string) {
@@ -1252,96 +1255,226 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
         <h2 className="sr-only">{t("catalogTitle")}</h2>
         <div className="catalog-heading-actions">
           <span className="catalog-total">{sources.length} {t("catalogItems")}</span>
-          {onAddSource && (
-            <button
-              ref={quickAddTriggerRef}
-              type="button"
-              className="button secondary small catalog-quick-add-trigger"
-              aria-expanded={quickAddOpen}
-              aria-controls={quickAddOpen ? quickAddDrawerId : undefined}
-              onClick={() => setQuickAddOpen((open) => !open)}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true" focusable="false">
-                <path d="M12 5v14" />
-                <path d="M5 12h14" />
-              </svg>
-              <span>{t("catalogQuickAdd")}</span>
-            </button>
+          {allCuratedSources.length > 0 && (() => {
+            const total = Math.max(1, sources.length);
+            const pct = (count: number) => `${Math.round((count / total) * 1000) / 10}%`;
+            const dest = computeDestinationStatuses(workspace, liveIntegrations);
+            const destStatusText = (state: "ok" | "configured" | "error" | "idle") =>
+              state === "ok"
+                ? t("pipelineStatusOk")
+                : state === "configured"
+                  ? t("pipelineStatusConfigured")
+                  : state === "error"
+                    ? t("pipelineStatusError")
+                    : onOpenSetup
+                      ? t("pipelineStatusIdle")
+                      : t("pipelineStatusIdleReadOnly");
+            const scopeButtons: [ScopeTone, string, number][] = [
+              ["full", t("catalogFullTextDeclared"), scopeCounts.full],
+              ["abstract", t("catalogAbstractOnly"), scopeCounts.abstract],
+              ["metadata", t("catalogMetadataOnly"), scopeCounts.metadata],
+              ["unknown", t("catalogUnknownScope"), scopeCounts.unknown],
+            ];
+            return (
+              <details className={`catalog-disclosure catalog-health-disclosure${selectedScope ? " has-active" : ""}`}>
+                <summary className="catalog-disclosure-pill">
+                  <span>{t("catalogHealthCoverage")}</span>
+                  <span className="catalog-disclosure-meta">{summaryStats.included}/{sources.length}</span>
+                </summary>
+                <div className="catalog-health-strip">
+                  <div className="catalog-health-coverage">
+                    <div className="catalog-health-header">
+                      <span className="catalog-health-label">{t("catalogHealthCoverage")}</span>
+                      <span className="catalog-health-kpis">
+                        <span>{t("catalogHealthIncluded")} <strong>{summaryStats.included}/{sources.length}</strong></span>
+                        <span aria-hidden="true">·</span>
+                        <span>{t("catalogHealthSummary")} <strong>{summaryStats.withSummary}/{sources.length}</strong></span>
+                      </span>
+                    </div>
+                    <div className="catalog-coverage-meter" aria-hidden="true">
+                      {activeScopeCounts.full > 0 && <span className="meter-seg scope-full" style={{ width: pct(activeScopeCounts.full) }} />}
+                      {activeScopeCounts.abstract > 0 && <span className="meter-seg scope-abstract" style={{ width: pct(activeScopeCounts.abstract) }} />}
+                      {activeScopeCounts.metadata > 0 && <span className="meter-seg scope-metadata" style={{ width: pct(activeScopeCounts.metadata) }} />}
+                      {activeScopeCounts.unknown > 0 && <span className="meter-seg scope-unknown" style={{ width: pct(activeScopeCounts.unknown) }} />}
+                    </div>
+                    <div className="catalog-scope-filters" role="group" aria-label={t("catalogFilterByScope")}>
+                      {scopeButtons.filter(([tone, , count]) => count > 0 || selectedScope === tone).map(([tone, label, count]) => (
+                        <button
+                          key={tone}
+                          type="button"
+                          className={`scope-pill scope-${tone}`}
+                          aria-pressed={selectedScope === tone}
+                          onClick={() => setSelectedScope((prev) => (prev === tone ? "" : tone))}
+                        >
+                          <span>{label}</span>{" "}
+                          <span className="pill-count">{count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="catalog-health-pipeline" role="group" aria-label={t("catalogHealthPipeline")}>
+                    <span className="catalog-health-label">{t("catalogHealthPipeline")}</span>
+                    <div className="catalog-pipeline-dots">
+                      <DestinationBrandChip
+                        brand="obsidian"
+                        state={dest.obsidian}
+                        statusText={destStatusText(dest.obsidian)}
+                        onClick={onOpenSetup}
+                      />
+                      <DestinationBrandChip
+                        brand="zotero"
+                        state={dest.zotero}
+                        statusText={destStatusText(dest.zotero)}
+                        onClick={onOpenSetup}
+                      />
+                      <DestinationBrandChip
+                        brand="notebooklm"
+                        state={dest.notebooklm}
+                        statusText={destStatusText(dest.notebooklm)}
+                        onClick={onOpenSetup}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </details>
+            );
+          })()}
+          {allTags.length > 0 && (
+            <details className={`catalog-disclosure catalog-tags-disclosure${selectedTags.length > 0 ? " has-active" : ""}`}>
+              <summary className="catalog-disclosure-pill">
+                <span>{t("catalogLabelsHeading")}</span>
+                <span className="catalog-disclosure-meta">
+                  {selectedTags.length > 0 ? `${selectedTags.length}/${allTags.length}` : allTags.length}
+                </span>
+              </summary>
+              <div className="catalog-label-bar" role="group" aria-label={t("catalogFilterByTag")}>
+                <span className="catalog-label-heading">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                    <path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.42 0l8.58-8.58a1 1 0 0 0 0-1.42L12 2Z" />
+                    <circle cx="7" cy="7" r="1.5" />
+                  </svg>
+                  <span>{t("catalogLabelsHeading")}</span>
+                </span>
+                {visibleTagChips.map(({ label, count }) => {
+                  const pressed = isTagSelected(label);
+                  const tone = classifyLabelTone(label);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      className={`tag-chip tag-chip-btn label-tone-${tone}`}
+                      aria-pressed={pressed}
+                      onClick={() => toggleTag(label)}
+                    >
+                      <GitHubLabelText label={label} />{" "}
+                      <span className="pill-count">{count}</span>
+                    </button>
+                  );
+                })}
+                {allTags.length > 8 && (
+                  <button
+                    type="button"
+                    className="button text-button small"
+                    onClick={() => setShowAllTags((open) => !open)}
+                  >
+                    {showAllTags ? t("catalogFewerTags") : `${t("catalogMoreTags")} (+${allTags.length - 8})`}
+                  </button>
+                )}
+              </div>
+            </details>
           )}
-          <button
-            type="button"
-            className="button primary small catalog-handoff-trigger"
-            disabled={!sortedVisible.length}
-            onClick={() => {
-              setHandoffScope("filtered");
-              setHandoffOpen(true);
-            }}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-              <path d="M22 2 11 13" />
-              <path d="m22 2-7 20-4-9-9-4Z" />
-            </svg>
-            <span>{t("handoffOpenButton")}</span>
-          </button>
-          <div className="catalog-view-switch" role="group" aria-label={t("catalogViewMode")}>
+          <div className="catalog-heading-primary-group">
+            {onAddSource && (
+              <button
+                ref={quickAddTriggerRef}
+                type="button"
+                className="button primary small catalog-quick-add-trigger"
+                aria-expanded={quickAddOpen}
+                aria-controls={quickAddOpen ? quickAddDrawerId : undefined}
+                onClick={() => setQuickAddOpen((open) => !open)}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true" focusable="false">
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+                <span>{t("catalogQuickAdd")}</span>
+              </button>
+            )}
             <button
               type="button"
-              aria-pressed={viewMode === "split"}
-              data-tooltip={t("catalogViewSplitTip")}
-              data-tooltip-pos="bottom-end"
-              onClick={() => setViewMode("split")}
+              className="button secondary small catalog-handoff-trigger"
+              disabled={!sortedVisible.length}
+              onClick={() => {
+                setHandoffScope("filtered");
+                setHandoffOpen(true);
+              }}
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <line x1="10" y1="4" x2="10" y2="20" />
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M22 2 11 13" />
+                <path d="m22 2-7 20-4-9-9-4Z" />
               </svg>
-              <span>{t("catalogViewSplit")}</span>
+              <span>{t("handoffOpenButton")}</span>
             </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "table"}
-              data-tooltip={t("catalogViewTableTip")}
-              data-tooltip-pos="bottom-end"
-              onClick={() => setViewMode("table")}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-                <line x1="3" y1="15" x2="21" y2="15" />
-                <line x1="10" y1="10" x2="10" y2="20" />
-              </svg>
-              <span>{t("catalogViewTable")}</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "matrix"}
-              data-tooltip={t("catalogViewMatrixTip")}
-              data-tooltip-pos="bottom-end"
-              onClick={() => setViewMode("matrix")}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <circle cx="8" cy="10" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="14" cy="10" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="8" cy="15" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="18" cy="15" r="1.4" fill="currentColor" stroke="none" />
-              </svg>
-              <span>{t("catalogViewMatrix")}</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "timeline"}
-              data-tooltip={t("catalogViewTimelineTip")}
-              data-tooltip-pos="bottom-end"
-              onClick={() => setViewMode("timeline")}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <rect x="4" y="5" width="4" height="14" rx="1" />
-                <rect x="10" y="9" width="4" height="10" rx="1" />
-                <rect x="16" y="4" width="4" height="15" rx="1" />
-              </svg>
-              <span>{t("catalogViewTimeline")}</span>
-            </button>
+            <div className="catalog-view-switch" role="group" aria-label={t("catalogViewMode")}>
+              <button
+                type="button"
+                aria-pressed={viewMode === "split"}
+                data-tooltip={t("catalogViewSplitTip")}
+                data-tooltip-pos="bottom-end"
+                onClick={() => setViewMode("split")}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <line x1="10" y1="4" x2="10" y2="20" />
+                </svg>
+                <span>{t("catalogViewSplit")}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "table"}
+                data-tooltip={t("catalogViewTableTip")}
+                data-tooltip-pos="bottom-end"
+                onClick={() => setViewMode("table")}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                  <line x1="3" y1="15" x2="21" y2="15" />
+                  <line x1="10" y1="10" x2="10" y2="20" />
+                </svg>
+                <span>{t("catalogViewTable")}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "matrix"}
+                data-tooltip={t("catalogViewMatrixTip")}
+                data-tooltip-pos="bottom-end"
+                onClick={() => setViewMode("matrix")}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <circle cx="8" cy="10" r="1.4" fill="currentColor" stroke="none" />
+                  <circle cx="14" cy="10" r="1.4" fill="currentColor" stroke="none" />
+                  <circle cx="8" cy="15" r="1.4" fill="currentColor" stroke="none" />
+                  <circle cx="18" cy="15" r="1.4" fill="currentColor" stroke="none" />
+                </svg>
+                <span>{t("catalogViewMatrix")}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "timeline"}
+                data-tooltip={t("catalogViewTimelineTip")}
+                data-tooltip-pos="bottom-end"
+                onClick={() => setViewMode("timeline")}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                  <rect x="4" y="5" width="4" height="14" rx="1" />
+                  <rect x="10" y="9" width="4" height="10" rx="1" />
+                  <rect x="16" y="4" width="4" height="15" rx="1" />
+                </svg>
+                <span>{t("catalogViewTimeline")}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1354,84 +1487,6 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
           onClose={closeQuickAdd}
         />
       )}
-      {allCuratedSources.length > 0 && (() => {
-        const total = Math.max(1, sources.length);
-        const pct = (count: number) => `${Math.round((count / total) * 1000) / 10}%`;
-        const dest = computeDestinationStatuses(workspace, liveIntegrations);
-        const destStatusText = (state: "ok" | "configured" | "error" | "idle") =>
-          state === "ok"
-            ? t("pipelineStatusOk")
-            : state === "configured"
-              ? t("pipelineStatusConfigured")
-              : state === "error"
-                ? t("pipelineStatusError")
-                : onOpenSetup
-                  ? t("pipelineStatusIdle")
-                  : t("pipelineStatusIdleReadOnly");
-        const scopeButtons: [ScopeTone, string, number][] = [
-          ["full", t("catalogFullTextDeclared"), scopeCounts.full],
-          ["abstract", t("catalogAbstractOnly"), scopeCounts.abstract],
-          ["metadata", t("catalogMetadataOnly"), scopeCounts.metadata],
-          ["unknown", t("catalogUnknownScope"), scopeCounts.unknown],
-        ];
-        return (
-          <div className="catalog-health-strip">
-            <div className="catalog-health-coverage">
-              <div className="catalog-health-header">
-                <span className="catalog-health-label">{t("catalogHealthCoverage")}</span>
-                <span className="catalog-health-kpis">
-                  <span>{t("catalogHealthIncluded")} <strong>{summaryStats.included}/{sources.length}</strong></span>
-                  <span aria-hidden="true">·</span>
-                  <span>{t("catalogHealthSummary")} <strong>{summaryStats.withSummary}/{sources.length}</strong></span>
-                </span>
-              </div>
-              <div className="catalog-coverage-meter" aria-hidden="true">
-                {activeScopeCounts.full > 0 && <span className="meter-seg scope-full" style={{ width: pct(activeScopeCounts.full) }} />}
-                {activeScopeCounts.abstract > 0 && <span className="meter-seg scope-abstract" style={{ width: pct(activeScopeCounts.abstract) }} />}
-                {activeScopeCounts.metadata > 0 && <span className="meter-seg scope-metadata" style={{ width: pct(activeScopeCounts.metadata) }} />}
-                {activeScopeCounts.unknown > 0 && <span className="meter-seg scope-unknown" style={{ width: pct(activeScopeCounts.unknown) }} />}
-              </div>
-              <div className="catalog-scope-filters" role="group" aria-label={t("catalogFilterByScope")}>
-                {scopeButtons.filter(([tone, , count]) => count > 0 || selectedScope === tone).map(([tone, label, count]) => (
-                  <button
-                    key={tone}
-                    type="button"
-                    className={`scope-pill scope-${tone}`}
-                    aria-pressed={selectedScope === tone}
-                    onClick={() => setSelectedScope((prev) => (prev === tone ? "" : tone))}
-                  >
-                    <span>{label}</span>{" "}
-                    <span className="pill-count">{count}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="catalog-health-pipeline" role="group" aria-label={t("catalogHealthPipeline")}>
-              <span className="catalog-health-label">{t("catalogHealthPipeline")}</span>
-              <div className="catalog-pipeline-dots">
-                <DestinationBrandChip
-                  brand="obsidian"
-                  state={dest.obsidian}
-                  statusText={destStatusText(dest.obsidian)}
-                  onClick={onOpenSetup}
-                />
-                <DestinationBrandChip
-                  brand="zotero"
-                  state={dest.zotero}
-                  statusText={destStatusText(dest.zotero)}
-                  onClick={onOpenSetup}
-                />
-                <DestinationBrandChip
-                  brand="notebooklm"
-                  state={dest.notebooklm}
-                  statusText={destStatusText(dest.notebooklm)}
-                  onClick={onOpenSetup}
-                />
-              </div>
-            </div>
-          </div>
-        );
-      })()}
       <div className="catalog-control-bar">
         <div className="catalog-organize" role="group" aria-label={t("catalogOrganize")}>
           {organizationViews.map(([value, label]) => {
@@ -1502,42 +1557,6 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
           )}
         </div>
       </div>
-      {allTags.length > 0 && (
-        <div className="catalog-label-bar" role="group" aria-label={t("catalogFilterByTag")}>
-          <span className="catalog-label-heading">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-              <path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.42 0l8.58-8.58a1 1 0 0 0 0-1.42L12 2Z" />
-              <circle cx="7" cy="7" r="1.5" />
-            </svg>
-            <span>{t("catalogLabelsHeading")}</span>
-          </span>
-          {visibleTagChips.map(({ label, count }) => {
-            const pressed = isTagSelected(label);
-            const tone = classifyLabelTone(label);
-            return (
-              <button
-                key={label}
-                type="button"
-                className={`tag-chip tag-chip-btn label-tone-${tone}`}
-                aria-pressed={pressed}
-                onClick={() => toggleTag(label)}
-              >
-                <GitHubLabelText label={label} />{" "}
-                <span className="pill-count">{count}</span>
-              </button>
-            );
-          })}
-          {allTags.length > 8 && (
-            <button
-              type="button"
-              className="button text-button small"
-              onClick={() => setShowAllTags((open) => !open)}
-            >
-              {showAllTags ? t("catalogFewerTags") : `${t("catalogMoreTags")} (+${allTags.length - 8})`}
-            </button>
-          )}
-        </div>
-      )}
       {selectionMissing && <p role="status">{t("catalogSelectionMissing")}</p>}
       </div>
       {bannerDraftRecords.length > 0 && (
@@ -1755,33 +1774,24 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                           >
                             {text(record.data.title)}
                           </button>
-                          {Boolean(authors || venue || record.kind === "library-note") && (
-                            <span className="catalog-submeta">
-                              {authors && <span>{authors}</span>}
-                              {authors && (venue || record.kind === "library-note") && " · "}
-                              {venue && <em className="catalog-venue">{venue}</em>}
-                              {venue && record.kind === "library-note" && " · "}
-                              {record.kind === "library-note" && <span>{t("libraryNoteOrigin")}</span>}
-                            </span>
-                          )}
-                          {sourceTags(record).length > 0 && (
-                            <div className="catalog-row-tags">
-                              {sourceTags(record).slice(0, 4).map((tag) => (
-                                <button
-                                  key={tag}
-                                  type="button"
-                                  className={`tag-chip tag-chip-btn label-tone-${classifyLabelTone(tag)}`}
-                                  aria-pressed={isTagSelected(tag)}
-                                  onClick={() => toggleTag(tag)}
-                                >
-                                  <GitHubLabelText label={tag} />
-                                </button>
-                              ))}
-                              {sourceTags(record).length > 4 && (
-                                <span className="tag-chip tag-chip-more">+{sourceTags(record).length - 4}</span>
-                              )}
-                            </div>
-                          )}
+                          {(() => {
+                            const rowTags = sourceTags(record);
+                            const visibleRowTags = rowTags.slice(0, 3).map((tag) => `#${tag.replace(/^#+/, "")}`);
+                            const moreCount = rowTags.length - visibleRowTags.length;
+                            const tagSummary = moreCount > 0 ? `${visibleRowTags.join(" · ")} · +${moreCount}` : visibleRowTags.join(" · ");
+                            if (!authors && !venue && record.kind !== "library-note" && !tagSummary) return null;
+                            return (
+                              <span className="catalog-submeta">
+                                {authors && <span>{authors}</span>}
+                                {authors && (venue || record.kind === "library-note" || tagSummary) && " · "}
+                                {venue && <em className="catalog-venue">{venue}</em>}
+                                {venue && (record.kind === "library-note" || tagSummary) && " · "}
+                                {record.kind === "library-note" && <span>{t("libraryNoteOrigin")}</span>}
+                                {record.kind === "library-note" && tagSummary && " · "}
+                                {tagSummary && <span className="catalog-row-tags-inline">{tagSummary}</span>}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td>
                           <span className={`catalog-cat-pill label-tone-${classifyLabelTone(category(record))}`}>
@@ -1930,12 +1940,12 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                     )}
                     {registeredDrafts.has(record.id) && <span id={`${detailId}-draft-${index}`} className="catalog-draft-tag">{t("catalogDraftRegistered")}</span>}</td>
                   <td className="catalog-list-year">{text(record.data.year) || "—"}</td>
-                  <td><span className={`catalog-cat-pill catalog-cat-pill-sm label-tone-${classifyLabelTone(category(record))}`}><span className="gh-label-dot" aria-hidden="true" /><span>{categoryName(category(record), t)}</span></span></td>
+                  <td><span className="catalog-list-cat" title={categoryName(category(record), t)}>{categoryName(category(record), t)}</span></td>
                   <td>
                     <span className={`cite-key-chip${readingScopeTone(record) === "full" ? " is-fulltext" : ""}`}>
                       {formatShortCiteKey(record, shortCiteKeyMap)}
                     </span>
-                    <span className={`scope-pill scope-${readingScopeTone(record)} catalog-scope`}>{readingScope(record, t)}</span>
+                    <span className={`catalog-scope-text is-${readingScopeTone(record)}`}>{readingScope(record, t)}</span>
                     {record.kind === "source" && (
                       decision === "include" ? <span className="badge good catalog-item-state">✓ {t("include")}</span>
                         : decision === "exclude" ? <span className="badge danger catalog-item-state">✕ {t("exclude")}</span>

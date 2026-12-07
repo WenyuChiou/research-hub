@@ -216,7 +216,7 @@ describe("saved-state projection boundaries", () => {
     );
     expect(
       screen.getByText(
-        /registering a source does not mean its full text has been read/,
+        /adding a source does not mark it full-text read/,
       ),
     ).toBeVisible();
     expect(screen.getByText(/No local bundle actions recorded/)).toBeVisible();
