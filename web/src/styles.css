@@ -1655,7 +1655,8 @@ select option {
   .page-grid > .side-column {
     grid-template-columns: 1fr;
   }
-  .form-grid {
+  .form-grid,
+  .writing-section-grid {
     grid-template-columns: 1fr;
   }
   .panel-heading {
@@ -1785,6 +1786,104 @@ select option {
 .writing-pass-dir {
   margin-top: 0;
   margin-bottom: 12px;
+}
+.writing-form-section {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+}
+.writing-section-heading {
+  margin: 0;
+  font-size: var(--text-control);
+  font-weight: 600;
+  color: var(--ink);
+}
+.writing-section-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.record-form fieldset.writing-advanced-fieldset {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-tint);
+  min-width: 0;
+}
+.record-form fieldset.writing-advanced-fieldset > legend {
+  padding: 0 6px;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--muted);
+}
+.writing-report-summary {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-tint);
+  margin-bottom: 10px;
+  display: grid;
+  gap: 8px;
+}
+.writing-report-headline {
+  margin: 0;
+  font-size: var(--text-control);
+  font-weight: 600;
+  color: var(--ink);
+}
+.writing-report-prose {
+  margin: 0;
+  font-size: var(--text-control);
+  color: var(--ink);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.writing-report-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+}
+.writing-report-metrics > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--text-meta);
+}
+.writing-report-metrics dt {
+  color: var(--muted);
+  font-weight: 500;
+}
+.writing-report-metrics dd {
+  margin: 0;
+  font-family: var(--mono-font);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.writing-report-findings {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-meta);
+  color: var(--ink);
+}
+.writing-raw-report {
+  margin-top: 8px;
+}
+.writing-raw-report > pre {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  overflow-x: auto;
+  font-size: var(--text-meta);
 }
 .readiness-human-note {
   margin-top: 10px;
@@ -2622,4 +2721,43 @@ select option {
 .settings-center .settings-section-block {
   gap: 8px;
   padding: 10px 12px;
+}
+
+.evidence-source-sep,
+.evidence-source-year {
+  color: var(--muted);
+  font-size: var(--text-2xs);
+}
+.evidence-source-year {
+  font-family: var(--mono-font);
+  font-variant-numeric: tabular-nums;
+}
+.evidence-source-card .evidence-source-jump {
+  color: var(--teal);
+  flex-shrink: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .evidence-source-card .evidence-source-jump:hover:not(:disabled) {
+    color: var(--teal-hover);
+    background: var(--wash);
+  }
+}
+[data-theme="dark"] .record-form fieldset.writing-advanced-fieldset,
+[data-theme="dark"] .writing-report-summary {
+  background: var(--surface-tint);
+  border-color: var(--line);
+}
+[data-theme="dark"] .writing-raw-report > pre {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--ink);
+}
+[data-theme="dark"] .evidence-source-card .evidence-source-jump {
+  color: var(--teal);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-theme="dark"] .evidence-source-card .evidence-source-jump:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--wash);
+  }
 }

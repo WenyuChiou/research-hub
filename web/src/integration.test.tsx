@@ -138,7 +138,7 @@ describe("manuscript authority integration", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Findings require attention",
     );
-    expect(screen.getByText(/Missing evidence anchor/)).toBeInTheDocument();
+    expect(screen.getByText("Missing evidence anchor")).toBeInTheDocument();
     expect(screen.getByText(sha)).toBeInTheDocument();
     expect(
       screen.getByText("Semantic acceptance was not performed."),

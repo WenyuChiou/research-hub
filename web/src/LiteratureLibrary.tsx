@@ -705,7 +705,7 @@ function QuickAddSourceDrawer({
   );
 }
 
-export function LiteratureLibrary({ sources: rawSources, screenings, curations, claims, locale, t, projectId, projectTitle, onScreen, onCurate, onAddSource, onCreateHandoffTask, onNavigateReview, onOpenSetup, onPrepare, onOpenAddTools, matches, snapshotVaultLabel, observationText, observationRead, pageSuspended, categoryHost, onWorkingSummarySaved, workspace, liveIntegrations, requestedView, curationState: externalCurationState, onCurationStateChange, inspectorDockedOpen, onSelectedSourceChange }: {
+export function LiteratureLibrary({ sources: rawSources, screenings, curations, claims, locale, t, projectId, projectTitle, onScreen, onCurate, onAddSource, onCreateHandoffTask, onNavigateReview, onOpenSetup, onPrepare, onOpenAddTools, matches, snapshotVaultLabel, observationText, observationRead, pageSuspended, categoryHost, onWorkingSummarySaved, workspace, liveIntegrations, requestedView, curationState: externalCurationState, onCurationStateChange, inspectorDockedOpen, onSelectedSourceChange, onLiteratureViewModeChange, requestedLiteratureView }: {
   sources: ResearchRecord[];
   screenings: ResearchRecord[];
   curations?: ResearchRecord[];
@@ -736,6 +736,8 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   onCurationStateChange?: Dispatch<SetStateAction<CurationStateMap>>;
   inspectorDockedOpen?: boolean;
   onSelectedSourceChange?: (sourceId: string | null) => void;
+  onLiteratureViewModeChange?: (mode: ViewMode) => void;
+  requestedLiteratureView?: { view: ViewMode; nonce: number } | null;
 }) {
   const rawSourceById = useMemo(
     () => new Map(rawSources.map((record) => [record.id, record])),
@@ -778,6 +780,15 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
   const [citeCopyError, setCiteCopyError] = useState<string | null>(null);
   const [organization, setOrganization] = useState<Organization>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("split");
+  useEffect(() => {
+    onLiteratureViewModeChange?.(viewMode);
+  }, [viewMode, onLiteratureViewModeChange]);
+  const handledLiteratureViewNonce = useRef(requestedLiteratureView?.nonce ?? 0);
+  useEffect(() => {
+    if (!requestedLiteratureView || requestedLiteratureView.nonce <= handledLiteratureViewNonce.current) return;
+    handledLiteratureViewNonce.current = requestedLiteratureView.nonce;
+    setViewMode(requestedLiteratureView.view);
+  }, [requestedLiteratureView]);
   const [timelineColorBy, setTimelineColorBy] = useState<"category" | "scope" | "screening">("category");
   const [sortBy, setSortBy] = useState<SortKey>("default");
   const [exportNotice, setExportNotice] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
@@ -1977,32 +1988,39 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
           {selected ? <div key={selected.id} className="catalog-detail-body">
             <div className="catalog-detail-header">
             <div className="catalog-detail-top">
-              <div className="catalog-meta">
-                <span className={`cite-key-chip${readingScopeTone(selected) === "full" ? " is-fulltext" : ""}`}>
-                  {formatShortCiteKey(selected, shortCiteKeyMap)}
-                </span>
-                <span className="catalog-year-pill">{text(selected.data.year) || "—"}</span>
-                <span className={`catalog-cat-pill label-tone-${classifyLabelTone(category(selected))}`}>
-                  <span className="gh-label-dot" aria-hidden="true" />
-                  <span>{categoryName(category(selected), t)}</span>
-                </span>
-                <span
-                  className={`scope-pill scope-${readingScopeTone(selected)} tooltip-rich`}
-                  tabIndex={0}
-                  data-tooltip={readingScopeTip(selected, t)}
-                  data-tooltip-pos="bottom-start"
-                >
-                  {readingScope(selected, t)}
-                </span>
-                <span
-                  className={`badge neutral${(text(selected.data.identity_status) || "unverified") === "unverified" ? " tooltip-rich" : ""}`}
-                  tabIndex={(text(selected.data.identity_status) || "unverified") === "unverified" ? 0 : undefined}
-                  data-tooltip={(text(selected.data.identity_status) || "unverified") === "unverified" ? t("unverifiedTip") : undefined}
-                  data-tooltip-pos={(text(selected.data.identity_status) || "unverified") === "unverified" ? "bottom-end" : undefined}
-                >
-                  {statusLabel(text(selected.data.identity_status) || "unverified", t)}
-                </span>
-              </div>
+              {(() => {
+                const identityStatus = text(selected.data.identity_status) || "unverified";
+                const isUnverified = identityStatus === "unverified";
+                return (
+                  <div className="catalog-meta">
+                    <span className={`cite-key-chip${readingScopeTone(selected) === "full" ? " is-fulltext" : ""}`}>
+                      {formatShortCiteKey(selected, shortCiteKeyMap)}
+                    </span>
+                    <span
+                      className={`scope-pill scope-${readingScopeTone(selected)} tooltip-rich`}
+                      tabIndex={0}
+                      data-tooltip={readingScopeTip(selected, t)}
+                      data-tooltip-pos="bottom-start"
+                    >
+                      {readingScope(selected, t)}
+                    </span>
+                    <span className="catalog-meta-inline">
+                      <span>{text(selected.data.year) || "—"}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{categoryName(category(selected), t)}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span
+                        className={isUnverified ? "tooltip-rich" : undefined}
+                        tabIndex={isUnverified ? 0 : undefined}
+                        data-tooltip={isUnverified ? t("unverifiedTip") : undefined}
+                        data-tooltip-pos={isUnverified ? "bottom-end" : undefined}
+                      >
+                        {statusLabel(identityStatus, t)}
+                      </span>
+                    </span>
+                  </div>
+                );
+              })()}
               <div className="catalog-detail-actions">
                 {onCurate && !note && selected.data.archived !== true && (
                   <button
@@ -2114,40 +2132,45 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                     >
                       {citeCopiedText === `${selected.id}:key` ? `✓ ${t("citeCopied")}` : t("citeCopyKey")}
                     </button>
-                    <button
-                      type="button"
-                      className="cite-bar-btn"
-                      onClick={() => {
-                        const blob = new Blob([buildBibtexExport([selected], citeKeyMap)], { type: "application/x-bibtex;charset=utf-8" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = `${selectedCiteKey.replace(/[^a-z0-9_-]/gi, "") || "citation"}.bib`;
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                        setTimeout(() => URL.revokeObjectURL(url), 1000);
-                      }}
-                    >
-                      ↓ {t("citeDownloadBib")}
-                    </button>
-                    <button
-                      type="button"
-                      className="cite-bar-btn"
-                      onClick={() => {
-                        const blob = new Blob([buildRisExport([selected])], { type: "application/x-research-info-systems;charset=utf-8" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = `${selectedCiteKey.replace(/[^a-z0-9_-]/gi, "") || "citation"}.ris`;
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                        setTimeout(() => URL.revokeObjectURL(url), 1000);
-                      }}
-                    >
-                      ↓ {t("citeDownloadRis")}
-                    </button>
+                    <details className="cite-export-disclosure">
+                      <summary>{t("citeExportMenu")}</summary>
+                      <div className="cite-export-menu">
+                        <button
+                          type="button"
+                          className="cite-bar-btn"
+                          onClick={() => {
+                            const blob = new Blob([buildBibtexExport([selected], citeKeyMap)], { type: "application/x-bibtex;charset=utf-8" });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `${selectedCiteKey.replace(/[^a-z0-9_-]/gi, "") || "citation"}.bib`;
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                            setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          }}
+                        >
+                          ↓ {t("citeDownloadBib")}
+                        </button>
+                        <button
+                          type="button"
+                          className="cite-bar-btn"
+                          onClick={() => {
+                            const blob = new Blob([buildRisExport([selected])], { type: "application/x-research-info-systems;charset=utf-8" });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `${selectedCiteKey.replace(/[^a-z0-9_-]/gi, "") || "citation"}.ris`;
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                            setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          }}
+                        >
+                          ↓ {t("citeDownloadRis")}
+                        </button>
+                      </div>
+                    </details>
                     {note && (() => {
                       const vName = resolveObsidianVaultName(
                         workspace,

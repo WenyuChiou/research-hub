@@ -105,6 +105,13 @@ export interface PagesProps {
   navigate: (page: Page, focusId?: string) => void;
   inspectorDockedOpen?: boolean;
   onSelectedSourceChange?: (sourceId: string | null) => void;
+  onLiteratureViewModeChange?: (
+    mode: "split" | "table" | "matrix" | "timeline",
+  ) => void;
+  requestedLiteratureView?: {
+    view: "split" | "table" | "matrix" | "timeline";
+    nonce: number;
+  } | null;
 }
 const textValue = (value: unknown) => String(value ?? "");
 
@@ -127,6 +134,8 @@ export function ProjectPages({
   navigate: parentNavigate,
   inspectorDockedOpen,
   onSelectedSourceChange,
+  onLiteratureViewModeChange,
+  requestedLiteratureView,
 }: PagesProps) {
   const localEpoch = useRef(0);
   const navigationEpoch = providedEpoch ?? localEpoch;
@@ -883,6 +892,8 @@ export function ProjectPages({
           onOpenAddTools={openAddSourceTools}
           inspectorDockedOpen={inspectorDockedOpen}
           onSelectedSourceChange={onSelectedSourceChange}
+          onLiteratureViewModeChange={onLiteratureViewModeChange}
+          requestedLiteratureView={requestedLiteratureView}
           onPrepare={(record) => {
             setCatalogToolsOpen(true);
             setIntakeOpen(false);
@@ -1337,7 +1348,16 @@ export function ProjectPages({
                                 <div className="evidence-source-list">
                                   {linkedIds.map((id) => {
                                     const source = curatedById.get(String(id));
-                                    return source ? (
+                                    if (!source) {
+                                      return (
+                                        <span key={String(id)} className="missing-evidence">
+                                          {t("screeningSourceUnavailable")}
+                                        </span>
+                                      );
+                                    }
+                                    const tone = readingScopeTone(source);
+                                    const year = textValue(source.data.year).trim();
+                                    return (
                                       <div key={String(id)} className="evidence-source-card">
                                         <div className="evidence-source-main">
                                           <SourceLink
@@ -1347,34 +1367,38 @@ export function ProjectPages({
                                           <div className="evidence-source-badges">
                                             <button
                                               type="button"
-                                              className={`cite-key-chip${readingScopeTone(source) === "full" ? " is-fulltext" : ""}`}
+                                              className={`cite-key-chip${tone === "full" ? " is-fulltext" : ""}`}
                                               aria-label={`${t("evidenceJumpToPaper")}: ${textValue(source.data.title)}`}
                                               onClick={() => openLiteratureSource(source)}
                                             >
                                               {formatShortCiteKey(source, shortCiteKeyMap)}
                                             </button>
-                                            {textValue(source.data.year) && (
-                                              <span className="catalog-year-pill">
-                                                {textValue(source.data.year)}
-                                              </span>
+                                            {year && (
+                                              <>
+                                                <span className="evidence-source-sep" aria-hidden="true">
+                                                  ·
+                                                </span>
+                                                <span className="evidence-source-year">
+                                                  {year}
+                                                </span>
+                                              </>
                                             )}
-                                            <span className={`scope-pill scope-${readingScopeTone(source)}`}>
+                                            <span className="evidence-source-sep" aria-hidden="true">
+                                              ·
+                                            </span>
+                                            <span className={`catalog-scope-text is-${tone}`}>
                                               {scopeLabelFor(source)}
                                             </span>
                                           </div>
                                         </div>
                                         <button
                                           type="button"
-                                          className="button secondary small evidence-source-jump"
+                                          className="button text-button small evidence-source-jump"
                                           onClick={() => openLiteratureSource(source)}
                                         >
                                           {t("evidenceJumpToPaper")}
                                         </button>
                                       </div>
-                                    ) : (
-                                      <span key={String(id)} className="missing-evidence">
-                                        {t("screeningSourceUnavailable")}
-                                      </span>
                                     );
                                   })}
                                 </div>
@@ -1382,10 +1406,12 @@ export function ProjectPages({
                                 <span className="missing-evidence">{t("unsupported")}</span>
                               )}
                             </div>
-                            <div className="limitation">
-                              <SmallLabel>{t("uncertainty")}</SmallLabel>
-                              <ReadText value={record.data.uncertainty} />
-                            </div>
+                            {textValue(record.data.uncertainty).trim() && (
+                              <div className="limitation">
+                                <SmallLabel>{t("uncertainty")}</SmallLabel>
+                                <ReadText value={record.data.uncertainty} />
+                              </div>
+                            )}
                           </article>
                         );
                       })}
