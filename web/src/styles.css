@@ -1655,8 +1655,7 @@ select option {
   .page-grid > .side-column {
     grid-template-columns: 1fr;
   }
-  .form-grid,
-  .writing-section-grid {
+  .form-grid {
     grid-template-columns: 1fr;
   }
   .panel-heading {
@@ -1802,6 +1801,11 @@ select option {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+@media (max-width: 760px) {
+  .writing-section-grid {
+    grid-template-columns: 1fr;
+  }
 }
 .record-form fieldset.writing-advanced-fieldset {
   grid-column: 1 / -1;

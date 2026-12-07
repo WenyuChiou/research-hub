@@ -772,4 +772,161 @@ describe("UI/UX PR 2 Guardrails", () => {
       meta.remove();
     }
   });
+
+  it("12. PASS_WITH_DIAGNOSTICS Summary & Mobile .writing-section-grid Cascade: surfaces diagnostic_findings in .writing-report-summary and orders @media (max-width: 760px) 1fr rule after 2-col base", async () => {
+    const user = userEvent.setup();
+    const meta = document.createElement("meta");
+    meta.name = "research-hub-csrf-token";
+    meta.content = "guardrail-csrf-token";
+    document.head.appendChild(meta);
+
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          jsonResponse({
+            ok: true,
+            operation: "state",
+            report: {
+              status: "PASS_WITH_DIAGNOSTICS",
+              summary: "Passed with minor diagnostic suggestions.",
+              diagnostic_findings: ["Tighten claim scope in Section 3"],
+            },
+            exit_code: 0,
+            adapter_sha256: "c".repeat(64),
+            semantic_acceptance: "not_performed",
+          }),
+        ),
+      );
+
+      const { container } = render(
+        <ManuscriptTools
+          detail={guardrailDetail}
+          writingCapability={{ status: "available", message: "Verified adapter" }}
+          t={translator("en")}
+          onSaved={async () => {}}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: en.runWritingCheck }));
+      await screen.findByText("Passed with minor diagnostic suggestions.");
+
+      const summary = container.querySelector(".writing-report-summary") as HTMLElement | null;
+      expect(summary).not.toBeNull();
+      expect(summary).toBeVisible();
+      expect(summary!.textContent).toContain("Tighten claim scope in Section 3");
+
+      const rawDetails = container.querySelector(
+        "details.writing-raw-report",
+      ) as HTMLDetailsElement | null;
+      expect(rawDetails).not.toBeNull();
+      expect(rawDetails!.open).toBe(false);
+      const rawPre = rawDetails!.querySelector("pre");
+      expect(rawPre).not.toBeNull();
+      expect(rawPre!.textContent).toContain('"status": "PASS_WITH_DIAGNOSTICS"');
+    } finally {
+      meta.remove();
+    }
+
+    const stylesCss = RAW_CSS_MODULES["./styles.css"];
+    expect(typeof stylesCss).toBe("string");
+    const styleEl = document.createElement("style");
+    styleEl.textContent = stylesCss;
+    document.head.append(styleEl);
+    try {
+      const rules = Array.from(styleEl.sheet?.cssRules ?? []);
+      const baseTwoColIndices: number[] = [];
+      const mobileOneColIndices: number[] = [];
+
+      rules.forEach((rule, index) => {
+        if (rule.type === CSSRule.STYLE_RULE) {
+          const styleRule = rule as CSSStyleRule;
+          const selectors = styleRule.selectorText.split(",").map((s) => s.trim());
+          if (
+            selectors.includes(".writing-section-grid") &&
+            styleRule.style.gridTemplateColumns.includes("repeat(2")
+          ) {
+            baseTwoColIndices.push(index);
+          }
+        } else if (rule.type === CSSRule.MEDIA_RULE) {
+          const mediaRule = rule as CSSMediaRule;
+          if (!mediaRule.conditionText.includes("max-width: 760px")) return;
+          for (const inner of Array.from(mediaRule.cssRules)) {
+            if (inner.type !== CSSRule.STYLE_RULE) continue;
+            const styleRule = inner as CSSStyleRule;
+            const selectors = styleRule.selectorText.split(",").map((s) => s.trim());
+            if (selectors.includes(".writing-section-grid")) {
+              expect(styleRule.style.gridTemplateColumns).toBe("1fr");
+              mobileOneColIndices.push(index);
+            }
+          }
+        }
+      });
+
+      expect(baseTwoColIndices.length).toBeGreaterThan(0);
+      expect(mobileOneColIndices.length).toBeGreaterThan(0);
+      const lastBaseIndex = Math.max(...baseTwoColIndices);
+      expect(mobileOneColIndices.every((idx) => idx > lastBaseIndex)).toBe(true);
+    } finally {
+      styleEl.remove();
+    }
+  });
+
+  it("13. Docked Inspector Pinboard Recovery: shows full .inspector-paper-card and Open in Reader when focusedSourceId differs from Split Reader visible paper", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1320"),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    stubGuardrailFetch();
+    window.history.replaceState({}, "", "#literature");
+
+    const { container } = render(<App />);
+    await screen.findAllByText(sampleSources[0].data.title as string);
+
+    // Open docked Inspector rail
+    await user.click(screen.getByRole("button", { name: en.inspectorOpenBtn }));
+    const dockedInspector = container.querySelector("aside.inspector-rail.is-docked") as HTMLElement | null;
+    expect(dockedInspector).not.toBeNull();
+    expect(dockedInspector!.querySelector(".inspector-reader-sync")).not.toBeNull();
+    expect(dockedInspector!.querySelector(".inspector-paper-card")).toBeNull();
+
+    // Pin src-1 while it is active in Split Reader
+    await user.click(
+      within(dockedInspector!).getByRole("button", {
+        name: new RegExp(en.inspectorPin, "i"),
+      }),
+    );
+
+    // Filter Literature so src-1 is filtered out and src-2 becomes Split Reader's visible paper
+    const searchInput = screen.getByPlaceholderText(en.catalogSearchHint);
+    await user.type(searchInput, "Basin Governance");
+
+    // Select pinned src-1 from Inspector Pinboard
+    await user.click(
+      within(dockedInspector!).getByRole("tab", { name: new RegExp(en.inspectorTabPinboard, "i") }),
+    );
+    const pinSelectBtn = dockedInspector!.querySelector(
+      ".inspector-pin-select",
+    ) as HTMLButtonElement | null;
+    expect(pinSelectBtn).not.toBeNull();
+    expect(pinSelectBtn!.textContent).toContain(sampleSources[0].data.title as string);
+    await user.click(pinSelectBtn!);
+
+    // Docked Inspector must now render readerPaneActive={false}: full .inspector-paper-card + Open in Reader for src-1
+    expect(dockedInspector!.querySelector(".inspector-reader-sync")).toBeNull();
+    const paperCard = dockedInspector!.querySelector(".inspector-paper-card") as HTMLElement | null;
+    expect(paperCard).not.toBeNull();
+    expect(paperCard).toBeVisible();
+    expect(paperCard!.textContent).toContain(sampleSources[0].data.title as string);
+    expect(
+      within(paperCard!).getByRole("button", { name: new RegExp(en.inspectorOpenReader, "i") }),
+    ).toBeVisible();
+  });
 });

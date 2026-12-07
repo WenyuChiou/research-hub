@@ -153,6 +153,7 @@ function summarizeToolReport(
   const findingKeys = new Set([
     "findings",
     "blocking_findings",
+    "diagnostic_findings",
     "warnings",
     "errors",
     "issues",

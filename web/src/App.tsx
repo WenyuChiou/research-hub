@@ -181,6 +181,7 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusedSourceId, setFocusedSourceId] = useState<string | null>(null);
+  const [readerSelectedSourceId, setReaderSelectedSourceId] = useState<string | null>(null);
   const [literatureSelectionNone, setLiteratureSelectionNone] = useState(false);
   const [literatureViewMode, setLiteratureViewMode] = useState<"split" | "table" | "matrix" | "timeline">("split");
   const literatureViewNonceRef = useRef(0);
@@ -776,6 +777,7 @@ export default function App() {
   }, [page, literatureSelectionNone, focusedSourceId, activeCuratedSources]);
   const handleSelectedSourceChange = useCallback((sourceId: string | null) => {
     setFocusedSourceId(sourceId);
+    setReaderSelectedSourceId(sourceId);
     setLiteratureSelectionNone(sourceId === null);
   }, []);
   const handleSelectInspectorSource = useCallback((sourceId: string) => {
@@ -788,6 +790,7 @@ export default function App() {
     if (prevProjectIdRef.current === projectId) return;
     prevProjectIdRef.current = projectId;
     setFocusedSourceId(null);
+    setReaderSelectedSourceId(null);
     setLiteratureSelectionNone(false);
     setLiteratureViewMode("split");
     setRequestedLiteratureView(null);
@@ -1614,7 +1617,7 @@ export default function App() {
         <WorkstationInspectorRail
           open
           docked
-          readerPaneActive={page === "literature" && literatureViewMode === "split"}
+          readerPaneActive={page === "literature" && literatureViewMode === "split" && Boolean(effectiveFocusedSourceId) && readerSelectedSourceId === effectiveFocusedSourceId}
           onSwitchToTable={() => {
             const nonce = ++literatureViewNonceRef.current;
             setRequestedLiteratureView({ view: "table", nonce });
