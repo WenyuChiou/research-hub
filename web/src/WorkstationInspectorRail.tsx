@@ -51,6 +51,8 @@ function scopeLabel(record: ResearchRecord, t: Translate): string {
 export interface WorkstationInspectorRailProps {
   open: boolean;
   docked?: boolean;
+  readerPaneActive?: boolean;
+  onSwitchToTable?: () => void;
   projectId: string;
   detail: ProjectDetail | null;
   focusedSourceId: string | null;
@@ -74,6 +76,8 @@ export interface WorkstationInspectorRailProps {
 export function WorkstationInspectorRail({
   open,
   docked = false,
+  readerPaneActive = false,
+  onSwitchToTable,
   projectId,
   detail,
   focusedSourceId,
@@ -291,6 +295,35 @@ export function WorkstationInspectorRail({
         .join("; ")}]`
     : "";
 
+  const linkedClaimsSection = (
+    <section className="inspector-section">
+      <h4>{t("inspectorLinkedClaims")}</h4>
+      {linkedClaims.length > 0 ? (
+        <ul className="inspector-link-list">
+          {linkedClaims.map((claim) => (
+            <li key={claim.id}>
+              <button
+                type="button"
+                className="inspector-link-btn"
+                onClick={() => {
+                  if (!docked) onClose();
+                  onNavigate("evidence", `record-${claim.id}`);
+                }}
+              >
+                <span className="inspector-link-text">
+                  {asText(claim.data.text) || claim.id}
+                </span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="small muted">{t("inspectorNoLinkedClaims")}</p>
+      )}
+    </section>
+  );
+
   const content = (
     <>
       <header className="inspector-header">
@@ -357,8 +390,37 @@ export function WorkstationInspectorRail({
         {activeTab === "focus" && (
           <div role="tabpanel" aria-label={t("inspectorTabFocus")} className="inspector-pane">
             {focusedSource ? (
-              <>
-                <div className="inspector-triage-sticky" role="group" aria-label={t("catalogScreening")}>
+              docked && readerPaneActive ? (
+                <>
+                  <div className="inspector-reader-sync">
+                    <p className="inspector-reader-sync-title">{t("inspectorReaderSyncTitle")}</p>
+                    <p className="inspector-reader-sync-body">{t("inspectorReaderSyncBody")}</p>
+                    <div className="inspector-reader-sync-actions">
+                      <button
+                        type="button"
+                        className={`button small inspector-pin-btn${focusedPinned ? " is-pinned" : " secondary"}`}
+                        aria-pressed={focusedPinned}
+                        onClick={() => onTogglePin(focusedSource.id)}
+                      >
+                        {focusedPinned ? `★ ${t("inspectorPinned")}` : `☆ ${t("inspectorPin")}`}{" "}
+                        <kbd className="inspector-kbd" aria-hidden="true">p</kbd>
+                      </button>
+                      {onSwitchToTable && (
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          onClick={onSwitchToTable}
+                        >
+                          {t("inspectorSwitchToTable")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {linkedClaimsSection}
+                </>
+              ) : (
+                <>
+                  <div className="inspector-triage-sticky" role="group" aria-label={t("catalogScreening")}>
                   <button
                     type="button"
                     className={`button small${focusedDecision === "include" ? " primary" : " secondary"}`}
@@ -550,32 +612,7 @@ export function WorkstationInspectorRail({
                   </div>
                 </div>
 
-                <section className="inspector-section">
-                  <h4>{t("inspectorLinkedClaims")}</h4>
-                  {linkedClaims.length > 0 ? (
-                    <ul className="inspector-link-list">
-                      {linkedClaims.map((claim) => (
-                        <li key={claim.id}>
-                          <button
-                            type="button"
-                            className="inspector-link-btn"
-                            onClick={() => {
-                              if (!docked) onClose();
-                              onNavigate("evidence", `record-${claim.id}`);
-                            }}
-                          >
-                            <span className="inspector-link-text">
-                              {asText(claim.data.text) || claim.id}
-                            </span>
-                            <span aria-hidden="true">→</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="small muted">{t("inspectorNoLinkedClaims")}</p>
-                  )}
-                </section>
+                {linkedClaimsSection}
 
                 <section className="inspector-section inspector-prose-measure">
                   <h4>{t("catalogSavedSummary")}</h4>
@@ -586,6 +623,7 @@ export function WorkstationInspectorRail({
                   )}
                 </section>
               </>
+              )
             ) : (
               <p className="small muted inspector-empty-note">{t("inspectorEmptyFocus")}</p>
             )}

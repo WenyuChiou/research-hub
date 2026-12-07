@@ -87,6 +87,110 @@ interface ToolReportViewProps {
   t: Translate;
 }
 
+function formatReportFinding(item: unknown): string | null {
+  if (typeof item === "string") {
+    const trimmed = item.trim();
+    return trimmed || null;
+  }
+  if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+  const rec = item as Record<string, unknown>;
+  const code = typeof rec.code === "string" ? rec.code.trim() : "";
+  const msg =
+    [rec.message, rec.summary, rec.title, rec.detail, rec.reason]
+      .find((v): v is string => typeof v === "string" && v.trim().length > 0)
+      ?.trim() ?? "";
+  if (code && msg) return `${code}: ${msg}`;
+  return msg || code || null;
+}
+
+interface ReportSummaryData {
+  headline: string;
+  prose?: string;
+  metrics: { label: string; value: string }[];
+  findings: string[];
+}
+
+function summarizeToolReport(
+  report: unknown,
+  ok: boolean,
+  t: Translate,
+): ReportSummaryData {
+  const defaultHeadline = ok
+    ? t("writingReportSummaryOk")
+    : t("writingReportSummaryIssues");
+  if (typeof report === "string") {
+    const trimmed = report.trim();
+    if (!trimmed) return { headline: defaultHeadline, metrics: [], findings: [] };
+    const prose =
+      trimmed.length > 320 ? `${trimmed.slice(0, 320).trimEnd()}…` : trimmed;
+    return { headline: defaultHeadline, prose, metrics: [], findings: [] };
+  }
+  if (Array.isArray(report)) {
+    const findings = report
+      .map(formatReportFinding)
+      .filter((v): v is string => Boolean(v))
+      .slice(0, 5);
+    return {
+      headline: defaultHeadline,
+      metrics: [],
+      findings,
+    };
+  }
+  if (!report || typeof report !== "object") {
+    return { headline: defaultHeadline, metrics: [], findings: [] };
+  }
+
+  const obj = report as Record<string, unknown>;
+  const headlineKey = ["summary", "message", "detail"].find(
+    (k) => typeof obj[k] === "string" && (obj[k] as string).trim().length > 0,
+  );
+  const headline = headlineKey
+    ? (obj[headlineKey] as string).trim()
+    : defaultHeadline;
+
+  const metrics: { label: string; value: string }[] = [];
+  const findings: string[] = [];
+  const findingKeys = new Set([
+    "findings",
+    "blocking_findings",
+    "diagnostic_findings",
+    "warnings",
+    "errors",
+    "issues",
+    "diagnostics",
+  ]);
+
+  for (const [key, val] of Object.entries(obj)) {
+    if (key === headlineKey) continue;
+    if (Array.isArray(val)) {
+      if (metrics.length < 8) {
+        metrics.push({ label: key.replace(/_/g, " "), value: String(val.length) });
+      }
+      if (findingKeys.has(key) && findings.length < 5) {
+        for (const item of val) {
+          if (findings.length >= 5) break;
+          const line = formatReportFinding(item);
+          if (line) findings.push(line);
+        }
+      }
+      continue;
+    }
+    if (
+      typeof val === "string" ||
+      typeof val === "number" ||
+      typeof val === "boolean"
+    ) {
+      const textVal = String(val).trim();
+      if (!textVal || textVal.length > 120) continue;
+      if (metrics.length < 8) {
+        metrics.push({ label: key.replace(/_/g, " "), value: textVal });
+      }
+    }
+  }
+
+  return { headline, metrics, findings };
+}
+
 function WritingToolReportView({
   ok,
   passedText,
@@ -100,6 +204,9 @@ function WritingToolReportView({
   t,
 }: ToolReportViewProps) {
   const checkedEntries = checkedFiles ? Object.entries(checkedFiles) : [];
+  const summary = summarizeToolReport(report, ok, t);
+  const rawText =
+    typeof report === "string" ? report : JSON.stringify(report, null, 2);
   return (
     <section className="audit-report" aria-label={ariaLabel}>
       <div
@@ -115,11 +222,33 @@ function WritingToolReportView({
           <code>{passDir}</code>
         </div>
       )}
-      <pre>
-        {typeof report === "string"
-          ? report
-          : JSON.stringify(report, null, 2)}
-      </pre>
+      <div className="writing-report-summary">
+        <p className="writing-report-headline">{summary.headline}</p>
+        {summary.prose && (
+          <p className="writing-report-prose">{summary.prose}</p>
+        )}
+        {summary.metrics.length > 0 && (
+          <dl className="writing-report-metrics">
+            {summary.metrics.map((m) => (
+              <div key={m.label}>
+                <dt>{m.label}</dt>
+                <dd>{m.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {summary.findings.length > 0 && (
+          <ul className="writing-report-findings">
+            {summary.findings.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <details className="inspect writing-raw-report">
+        <summary>{t("writingReportRawJson")}</summary>
+        <pre>{rawText}</pre>
+      </details>
       <details className="inspect">
         <summary>{t("taskDiagnostics")}</summary>
         <dl className="metadata">
@@ -871,136 +1000,161 @@ export function ManuscriptTools({
               await onSaved(t("scopedPassUpdated"));
             }}
           >
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-mode`}>
-                {t("scopedPassMode")}
-              </label>
-              <select
-                id={`${idPrefix}-scoped-mode`}
-                name="mode"
-                value={scopedMode}
-                onChange={(event) =>
-                  setScopedMode(event.target.value as ScopedPassMode)
-                }
-              >
-                <option value="plan">{t("scopedModePlan")}</option>
-                <option value="draft">{t("scopedModeDraft")}</option>
-                <option value="revise">{t("scopedModeRevise")}</option>
-                <option value="proofread">{t("scopedModeProofread")}</option>
-                <option value="review">{t("scopedModeReview")}</option>
-              </select>
+            <div className="writing-form-section">
+              <h4 className="writing-section-heading">
+                {t("scopedPassCoreHeading")}
+              </h4>
+              <div className="writing-section-grid">
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-scoped-mode`}>
+                    {t("scopedPassMode")}
+                  </label>
+                  <select
+                    id={`${idPrefix}-scoped-mode`}
+                    name="mode"
+                    value={scopedMode}
+                    onChange={(event) =>
+                      setScopedMode(event.target.value as ScopedPassMode)
+                    }
+                  >
+                    <option value="plan">{t("scopedModePlan")}</option>
+                    <option value="draft">{t("scopedModeDraft")}</option>
+                    <option value="revise">{t("scopedModeRevise")}</option>
+                    <option value="proofread">{t("scopedModeProofread")}</option>
+                    <option value="review">{t("scopedModeReview")}</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-scoped-target`}>
+                    {t("scopedTarget")}
+                  </label>
+                  <input
+                    id={`${idPrefix}-scoped-target`}
+                    name="target"
+                    value={scopedTarget}
+                    onChange={(event) => setScopedTarget(event.target.value)}
+                  />
+                </div>
+                <div className="field field-wide">
+                  <label htmlFor={`${idPrefix}-scoped-ms`}>
+                    {t("ledgerManuscriptPath")}
+                  </label>
+                  <input
+                    id={`${idPrefix}-scoped-ms`}
+                    name="manuscript"
+                    value={scopedManuscript}
+                    onChange={(event) => setScopedManuscript(event.target.value)}
+                  />
+                </div>
+                <div className="field field-wide">
+                  <label htmlFor={`${idPrefix}-scoped-task`}>
+                    {t("scopedTask")}
+                  </label>
+                  <textarea
+                    id={`${idPrefix}-scoped-task`}
+                    name="task"
+                    rows={2}
+                    value={scopedTask}
+                    onChange={(event) => setScopedTask(event.target.value)}
+                  />
+                </div>
+              </div>
             </div>
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-verify-mode`}>
-                {t("scopedVerificationMode")}
-              </label>
-              <select
-                id={`${idPrefix}-scoped-verify-mode`}
-                name="verification_mode"
-                value={verificationMode}
-                onChange={(event) =>
-                  setVerificationMode(
-                    event.target.value as ScopedPassVerificationMode,
-                  )
-                }
-              >
-                <option value="auto">{t("scopedVerifyAuto")}</option>
-                <option value="strict_preservation">
-                  {t("scopedVerifyStrict")}
-                </option>
-                <option value="curated_salience">
-                  {t("scopedVerifySalience")}
-                </option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-ms`}>
-                {t("ledgerManuscriptPath")}
-              </label>
-              <input
-                id={`${idPrefix}-scoped-ms`}
-                name="manuscript"
-                value={scopedManuscript}
-                onChange={(event) => setScopedManuscript(event.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-target`}>
-                {t("scopedTarget")}
-              </label>
-              <input
-                id={`${idPrefix}-scoped-target`}
-                name="target"
-                value={scopedTarget}
-                onChange={(event) => setScopedTarget(event.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-target-blocks`}>
-                {t("scopedTargetBlocks")}
-              </label>
-              <input
-                id={`${idPrefix}-scoped-target-blocks`}
-                name="target_blocks"
-                value={scopedTargetBlocks}
-                onChange={(event) => setScopedTargetBlocks(event.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-frozen-blocks`}>
-                {t("scopedFrozenBlocks")}
-              </label>
-              <input
-                id={`${idPrefix}-scoped-frozen-blocks`}
-                name="frozen_blocks"
-                value={scopedFrozenBlocks}
-                onChange={(event) => setScopedFrozenBlocks(event.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-pass-dir`}>
-                {t("scopedPassDir")}
-              </label>
-              <input
-                id={`${idPrefix}-scoped-pass-dir`}
-                name="pass_dir"
-                value={scopedPassDir}
-                onChange={(event) => setScopedPassDir(event.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${idPrefix}-scoped-verify-reply`}>
-                {t("scopedVerifyReply")}
-              </label>
-              <input
-                id={`${idPrefix}-scoped-verify-reply`}
-                name="verify_reply"
-                value={scopedVerifyReply}
-                onChange={(event) => setScopedVerifyReply(event.target.value)}
-              />
-            </div>
-            <div className="field field-wide">
-              <label htmlFor={`${idPrefix}-scoped-task`}>{t("scopedTask")}</label>
-              <textarea
-                id={`${idPrefix}-scoped-task`}
-                name="task"
-                rows={2}
-                value={scopedTask}
-                onChange={(event) => setScopedTask(event.target.value)}
-              />
-            </div>
-            <div className="field field-checkbox">
-              <label className="checkbox-inline" htmlFor={`${idPrefix}-outbound-guard`}>
-                <input
-                  id={`${idPrefix}-outbound-guard`}
-                  type="checkbox"
-                  name="outbound_guard"
-                  checked={outboundGuard}
-                  onChange={(event) => setOutboundGuard(event.target.checked)}
-                />
-                <span>{t("scopedOutboundGuard")}</span>
-              </label>
-            </div>
+            <fieldset className="writing-advanced-fieldset">
+              <legend>{t("scopedPassAdvancedHeading")}</legend>
+              <div className="writing-section-grid">
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-scoped-verify-mode`}>
+                    {t("scopedVerificationMode")}
+                  </label>
+                  <select
+                    id={`${idPrefix}-scoped-verify-mode`}
+                    name="verification_mode"
+                    value={verificationMode}
+                    onChange={(event) =>
+                      setVerificationMode(
+                        event.target.value as ScopedPassVerificationMode,
+                      )
+                    }
+                  >
+                    <option value="auto">{t("scopedVerifyAuto")}</option>
+                    <option value="strict_preservation">
+                      {t("scopedVerifyStrict")}
+                    </option>
+                    <option value="curated_salience">
+                      {t("scopedVerifySalience")}
+                    </option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-scoped-target-blocks`}>
+                    {t("scopedTargetBlocks")}
+                  </label>
+                  <input
+                    id={`${idPrefix}-scoped-target-blocks`}
+                    name="target_blocks"
+                    value={scopedTargetBlocks}
+                    onChange={(event) =>
+                      setScopedTargetBlocks(event.target.value)
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-scoped-frozen-blocks`}>
+                    {t("scopedFrozenBlocks")}
+                  </label>
+                  <input
+                    id={`${idPrefix}-scoped-frozen-blocks`}
+                    name="frozen_blocks"
+                    value={scopedFrozenBlocks}
+                    onChange={(event) =>
+                      setScopedFrozenBlocks(event.target.value)
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${idPrefix}-scoped-pass-dir`}>
+                    {t("scopedPassDir")}
+                  </label>
+                  <input
+                    id={`${idPrefix}-scoped-pass-dir`}
+                    name="pass_dir"
+                    value={scopedPassDir}
+                    onChange={(event) => setScopedPassDir(event.target.value)}
+                  />
+                </div>
+                <div className="field field-wide">
+                  <label htmlFor={`${idPrefix}-scoped-verify-reply`}>
+                    {t("scopedVerifyReply")}
+                  </label>
+                  <input
+                    id={`${idPrefix}-scoped-verify-reply`}
+                    name="verify_reply"
+                    value={scopedVerifyReply}
+                    onChange={(event) =>
+                      setScopedVerifyReply(event.target.value)
+                    }
+                  />
+                </div>
+                <div className="field field-checkbox field-wide">
+                  <label
+                    className="checkbox-inline"
+                    htmlFor={`${idPrefix}-outbound-guard`}
+                  >
+                    <input
+                      id={`${idPrefix}-outbound-guard`}
+                      type="checkbox"
+                      name="outbound_guard"
+                      checked={outboundGuard}
+                      onChange={(event) =>
+                        setOutboundGuard(event.target.checked)
+                      }
+                    />
+                    <span>{t("scopedOutboundGuard")}</span>
+                  </label>
+                </div>
+              </div>
+            </fieldset>
           </MutationForm>
           {scopedPassResult && (
             <WritingToolReportView

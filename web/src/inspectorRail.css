@@ -182,6 +182,38 @@
   background: var(--white);
 }
 
+.inspector-reader-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--white);
+}
+
+.inspector-reader-sync-title {
+  margin: 0;
+  font-size: var(--text-control);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.inspector-reader-sync-body {
+  margin: 0;
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.inspector-reader-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
 .inspector-meta-row {
   display: flex;
   flex-wrap: wrap;

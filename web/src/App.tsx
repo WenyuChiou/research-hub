@@ -181,7 +181,14 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusedSourceId, setFocusedSourceId] = useState<string | null>(null);
+  const [readerSelectedSourceId, setReaderSelectedSourceId] = useState<string | null>(null);
   const [literatureSelectionNone, setLiteratureSelectionNone] = useState(false);
+  const [literatureViewMode, setLiteratureViewMode] = useState<"split" | "table" | "matrix" | "timeline">("split");
+  const literatureViewNonceRef = useRef(0);
+  const [requestedLiteratureView, setRequestedLiteratureView] = useState<{
+    view: "split" | "table" | "matrix" | "timeline";
+    nonce: number;
+  } | null>(null);
   const quickScreenQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [pinnedByProject, setPinnedByProject] = useState<Record<string, string[]>>(() =>
     Object.create(null) as Record<string, string[]>,
@@ -770,6 +777,7 @@ export default function App() {
   }, [page, literatureSelectionNone, focusedSourceId, activeCuratedSources]);
   const handleSelectedSourceChange = useCallback((sourceId: string | null) => {
     setFocusedSourceId(sourceId);
+    setReaderSelectedSourceId(sourceId);
     setLiteratureSelectionNone(sourceId === null);
   }, []);
   const handleSelectInspectorSource = useCallback((sourceId: string) => {
@@ -782,13 +790,21 @@ export default function App() {
     if (prevProjectIdRef.current === projectId) return;
     prevProjectIdRef.current = projectId;
     setFocusedSourceId(null);
+    setReaderSelectedSourceId(null);
     setLiteratureSelectionNone(false);
+    setLiteratureViewMode("split");
+    setRequestedLiteratureView(null);
     setUndoExcludeToast(null);
     if (undoTimerRef.current !== null) {
       window.clearTimeout(undoTimerRef.current);
       undoTimerRef.current = null;
     }
   }, [projectId]);
+  useEffect(() => {
+    if (page !== "literature") {
+      setRequestedLiteratureView(null);
+    }
+  }, [page]);
   const handleTogglePin = useCallback(
     (sourceId: string) => {
       if (!projectId || !sourceId) return;
@@ -1583,6 +1599,8 @@ export default function App() {
                       navigate={navigate}
                       inspectorDockedOpen={inspectorDocked}
                       onSelectedSourceChange={handleSelectedSourceChange}
+                      onLiteratureViewModeChange={setLiteratureViewMode}
+                      requestedLiteratureView={requestedLiteratureView}
                     />
                   </>
                 ) : projectId ? (
@@ -1599,6 +1617,13 @@ export default function App() {
         <WorkstationInspectorRail
           open
           docked
+          readerPaneActive={page === "literature" && literatureViewMode === "split" && Boolean(effectiveFocusedSourceId) && readerSelectedSourceId === effectiveFocusedSourceId}
+          onSwitchToTable={() => {
+            const nonce = ++literatureViewNonceRef.current;
+            setRequestedLiteratureView({ view: "table", nonce });
+            setLiteratureViewMode("table");
+            if (page !== "literature") navigate("literature");
+          }}
           projectId={projectId}
           detail={activeDetail}
           focusedSourceId={effectiveFocusedSourceId}

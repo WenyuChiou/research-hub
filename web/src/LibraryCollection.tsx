@@ -54,6 +54,8 @@ export function LibraryCollection(props: {
   requestedView?: { mode: "split" | "table" | "matrix" | "timeline"; category?: string; year?: string; scope?: ScopeTone; organization?: "all" | "included" | "excluded" | "unscreened"; sourceId?: string; archived?: boolean; nonce: number };
   inspectorDockedOpen?: boolean;
   onSelectedSourceChange?: (sourceId: string | null) => void;
+  onLiteratureViewModeChange?: (mode: "split" | "table" | "matrix" | "timeline") => void;
+  requestedLiteratureView?: { view: "split" | "table" | "matrix" | "timeline"; nonce: number } | null;
 }) {
   const { t } = props;
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
