@@ -208,6 +208,8 @@ interface VisualInsightsCopy {
   statusHealthy: string;
   statusCaution: (n: number) => string;
   statusHighRisk: (n: number) => string;
+  qUnlinkedTitle: string;
+  qUnlinkedDesc: string;
   qAbstractTitle: string;
   qAbstractDesc: string;
   qSingleTitle: string;
@@ -276,6 +278,8 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     statusHealthy: "0 項",
     statusCaution: (n: number) => `${n} 項需留意`,
     statusHighRisk: (n: number) => `${n} 項高風險`,
+    qUnlinkedTitle: "無來源支撐主張",
+    qUnlinkedDesc: "主張尚未關聯任何文獻來源，缺乏可追溯證據",
     qAbstractTitle: "僅摘要支撐主張",
     qAbstractDesc: "主張連結之文獻皆非全文，引用具體數據風險較高",
     qSingleTitle: "單一文獻脆弱主張",
@@ -342,6 +346,8 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     statusHealthy: "0 项",
     statusCaution: (n: number) => `${n} 项需留意`,
     statusHighRisk: (n: number) => `${n} 项高风险`,
+    qUnlinkedTitle: "无来源支撑论点",
+    qUnlinkedDesc: "论点尚未关联任何文献来源，缺乏可追溯证据",
     qAbstractTitle: "仅摘要支撑主张",
     qAbstractDesc: "主张关联的文献均非全文，引用具体数据的风险较高",
     qSingleTitle: "单一文献脆弱主张",
@@ -408,6 +414,8 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     statusHealthy: "0 items",
     statusCaution: (n: number) => `${n} caution`,
     statusHighRisk: (n: number) => `${n} high risk`,
+    qUnlinkedTitle: "Unsupported Claims",
+    qUnlinkedDesc: "Claims with zero linked supporting sources",
     qAbstractTitle: "Abstract-Only Grounded Claims",
     qAbstractDesc: "Claims backed by >= 1 source where 0 sources are full-text",
     qSingleTitle: "Single-Source Fragility",
@@ -1112,6 +1120,22 @@ export function EvidenceBlindSpotRadar({
     actionLabel: string;
     onAction: () => void;
   }[] = [
+    ...(report.unlinkedClaims.length > 0
+      ? [
+          {
+            key: "unlinked-claims",
+            title: c.qUnlinkedTitle,
+            desc: c.qUnlinkedDesc,
+            items: report.unlinkedClaims,
+            severity: classifyQuadrantSeverity(report.unlinkedClaims.length, true),
+            actionLabel: c.jumpEvidence,
+            onAction: () => {
+              const first = report.unlinkedClaims[0];
+              onNavigate?.("evidence", first ? `record-${first.id}` : undefined);
+            },
+          },
+        ]
+      : []),
     {
       key: "abstract-only",
       title: c.qAbstractTitle,
@@ -1228,7 +1252,9 @@ export function EvidenceBlindSpotRadar({
                     <span>{c.compactCautionPill(cautionQuadrantCount)}</span>
                   </button>
                 )}
-                {highRiskQuadrantCount === 0 && cautionQuadrantCount === 0 && (
+                {highRiskQuadrantCount === 0 &&
+                  cautionQuadrantCount === 0 &&
+                  report.unlinkedClaims.length === 0 && (
                   <button
                     type="button"
                     className="vr-radar-summary-pill is-ok"
@@ -1287,7 +1313,9 @@ export function EvidenceBlindSpotRadar({
         >
           {visibleQuadrants.map((q) => {
             const isSelfEvidenceAction =
-              q.key === "abstract-only" || q.key === "single-source";
+              q.key === "unlinked-claims" ||
+              q.key === "abstract-only" ||
+              q.key === "single-source";
             const showActionBtn =
               Boolean(onNavigate || onOpenPaper) &&
               !(suppressEvidenceLink && isSelfEvidenceAction);

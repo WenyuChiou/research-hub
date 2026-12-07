@@ -424,4 +424,88 @@ describe("UI/UX PR 1 Guardrails", () => {
       r.unmount();
     }
   });
+
+  it("7. Unlinked Claims Compact Radar: never shows All clear next to 35% and suppresses self-link on Evidence", async () => {
+    const user = userEvent.setup();
+    const unlinkedClaim: ResearchRecord = {
+      id: "clm-unlinked-only",
+      kind: "claim",
+      data: {
+        text: "Unlinked claim with zero supporting sources.",
+        source_ids: [],
+        uncertainty: "Needs supporting literature.",
+      },
+    };
+    const expectedByLocale: Record<
+      Locale,
+      {
+        clearText: string;
+        highRiskPill: string;
+        highRiskBadge: string;
+        unlinkedTitle: string;
+      }
+    > = {
+      en: {
+        clearText: "All clear",
+        highRiskPill: "1 high risk",
+        highRiskBadge: "1 high risk",
+        unlinkedTitle: "Unsupported Claims",
+      },
+      "zh-TW": {
+        clearText: "無風險",
+        highRiskPill: "1 高風險",
+        highRiskBadge: "1 項高風險",
+        unlinkedTitle: "無來源支撐主張",
+      },
+      "zh-CN": {
+        clearText: "无风险",
+        highRiskPill: "1 高风险",
+        highRiskBadge: "1 项高风险",
+        unlinkedTitle: "无来源支撑论点",
+      },
+    };
+    const evidenceButtonPattern = /View evidence|Inspect Evidence|檢視證據|查看证据/i;
+
+    for (const locale of ["en", "zh-TW", "zh-CN"] as Locale[]) {
+      const expected = expectedByLocale[locale];
+      const r = render(
+        <EvidenceBlindSpotRadar
+          compact
+          currentPage="evidence"
+          sources={[]}
+          screenings={[]}
+          claims={[unlinkedClaim]}
+          locale={locale}
+          onNavigate={() => {}}
+        />,
+      );
+
+      expect(within(r.container).queryByText(expected.clearText)).toBeNull();
+      expect(r.container.querySelector(".vr-radar-summary-pill.is-ok")).toBeNull();
+      const dangerPill = r.container.querySelector(
+        ".vr-radar-summary-pill.is-danger",
+      ) as HTMLElement | null;
+      expect(dangerPill).not.toBeNull();
+      expect(dangerPill!.textContent).toContain(expected.highRiskPill);
+      expect(within(r.container).getByText("35%")).toBeVisible();
+
+      const toggle = r.container.querySelector(
+        ".vr-radar-compact-toggle",
+      ) as HTMLButtonElement | null;
+      expect(toggle).not.toBeNull();
+      await user.click(toggle!);
+
+      expect(within(r.container).getByText(expected.unlinkedTitle)).toBeVisible();
+      const cardBadge = r.container.querySelector(".vr-risk-badge.is-danger");
+      expect(cardBadge).not.toBeNull();
+      expect(cardBadge!.textContent).toBe(expected.highRiskBadge);
+      expect(
+        within(r.container).queryByRole("button", { name: evidenceButtonPattern }),
+      ).toBeNull();
+      if (locale === "zh-CN") {
+        expect(r.container.textContent ?? "").not.toMatch(TRADITIONAL_ONLY_REGEX);
+      }
+      r.unmount();
+    }
+  });
 });
