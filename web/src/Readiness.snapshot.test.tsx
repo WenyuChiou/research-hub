@@ -72,7 +72,7 @@ describe("saved setup observations", () => {
     render(<Readiness workspace={base} t={translator("en")} />);
     expect(screen.getByText(/No saved snapshot/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Current readiness remains unknown/),
+      screen.getByText(/current readiness remains unknown/),
     ).toBeInTheDocument();
     expect(screen.getByText("Codex unchanged")).toBeInTheDocument();
     expect(screen.getByText("Writing unchanged")).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe("saved setup observations", () => {
       screen.getByText(/not a capability validity guarantee/),
     ).toHaveTextContent("86400");
     expect(
-      screen.getByText(/That command may probe Zotero/),
+      screen.getByText(/Run research-hub setup --autonomous --save-report --vault <workspace-root> in a terminal to update\./),
     ).toBeInTheDocument();
   });
   it.each(["missing", "stale", "invalid", "clock_skew"] as const)(
@@ -142,7 +142,7 @@ describe("saved setup observations", () => {
         t={translator("zh-TW")}
       />,
     );
-    expect(screen.getByText(/不是即時驗證/)).toBeInTheDocument();
+    expect(screen.getByText(/非即時探測/)).toBeInTheDocument();
     expect(
       screen.getByText(/必要環境變數是否存在: 曾回報通過（歷史）/),
     ).toBeInTheDocument();

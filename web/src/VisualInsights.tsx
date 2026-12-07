@@ -208,6 +208,8 @@ interface VisualInsightsCopy {
   statusHealthy: string;
   statusCaution: (n: number) => string;
   statusHighRisk: (n: number) => string;
+  qUnlinkedTitle: string;
+  qUnlinkedDesc: string;
   qAbstractTitle: string;
   qAbstractDesc: string;
   qSingleTitle: string;
@@ -219,19 +221,27 @@ interface VisualInsightsCopy {
   jumpEvidence: string;
   jumpLiterature: string;
   allClearItem: string;
+  healthyToggleShow: (n: number) => string;
+  healthyToggleHide: string;
+  compactHighRiskPill: (n: number) => string;
+  compactCautionPill: (n: number) => string;
+  compactClearPill: string;
+  compactDetailsShow: string;
+  compactDetailsHide: string;
+  compactRiskDetailsLabel: string;
 }
 
 const COPY: Record<Locale, VisualInsightsCopy> = {
   "zh-TW": {
     stepperAria: "研究工作流階段進度",
     stage1: "1. 文獻蒐集",
-    stage1Sub: "Literature",
+    stage1Sub: "檢索蒐集",
     stage2: "2. 篩選納入",
-    stage2Sub: "Screening",
+    stage2Sub: "納排篩選",
     stage3: "3. 證據主張",
-    stage3Sub: "Evidence",
+    stage3Sub: "證據綜合",
     stage4: "4. 文稿交付",
-    stage4Sub: "Manuscript",
+    stage4Sub: "撰寫交付",
     papersUnit: (n: number) => `${n} 篇`,
     fullTextSub: (n: number) => `全文 ${n}`,
     includedRatio: (inc: number, total: number) => `納入 ${inc}/${total}`,
@@ -268,6 +278,8 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     statusHealthy: "0 項",
     statusCaution: (n: number) => `${n} 項需留意`,
     statusHighRisk: (n: number) => `${n} 項高風險`,
+    qUnlinkedTitle: "無來源支撐主張",
+    qUnlinkedDesc: "主張尚未關聯任何文獻來源，缺乏可追溯證據",
     qAbstractTitle: "僅摘要支撐主張",
     qAbstractDesc: "主張連結之文獻皆非全文，引用具體數據風險較高",
     qSingleTitle: "單一文獻脆弱主張",
@@ -279,17 +291,25 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     jumpEvidence: "檢視證據",
     jumpLiterature: "開啟文獻",
     allClearItem: "目前無此類風險項目",
+    healthyToggleShow: (n: number) => `+ ${n} 項無風險`,
+    healthyToggleHide: "收合無風險",
+    compactHighRiskPill: (n: number) => `${n} 高風險`,
+    compactCautionPill: (n: number) => `${n} 需留意`,
+    compactClearPill: "無風險",
+    compactDetailsShow: "展開詳情",
+    compactDetailsHide: "收合",
+    compactRiskDetailsLabel: "風險明細",
   },
   "zh-CN": {
     stepperAria: "研究工作流阶段进度",
     stage1: "1. 文献收集",
-    stage1Sub: "Literature",
+    stage1Sub: "检索收集",
     stage2: "2. 筛选纳入",
-    stage2Sub: "Screening",
+    stage2Sub: "纳排筛选",
     stage3: "3. 证据主张",
-    stage3Sub: "Evidence",
+    stage3Sub: "证据综合",
     stage4: "4. 文稿交付",
-    stage4Sub: "Manuscript",
+    stage4Sub: "撰写交付",
     papersUnit: (n: number) => `${n} 篇`,
     fullTextSub: (n: number) => `全文 ${n}`,
     includedRatio: (inc: number, total: number) => `纳入 ${inc}/${total}`,
@@ -326,6 +346,8 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     statusHealthy: "0 项",
     statusCaution: (n: number) => `${n} 项需留意`,
     statusHighRisk: (n: number) => `${n} 项高风险`,
+    qUnlinkedTitle: "无来源支撑论点",
+    qUnlinkedDesc: "论点尚未关联任何文献来源，缺乏可追溯证据",
     qAbstractTitle: "仅摘要支撑主张",
     qAbstractDesc: "主张关联的文献均非全文，引用具体数据的风险较高",
     qSingleTitle: "单一文献脆弱主张",
@@ -337,6 +359,14 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     jumpEvidence: "查看证据",
     jumpLiterature: "打开文献",
     allClearItem: "当前无此类风险项目",
+    healthyToggleShow: (n: number) => `+ ${n} 项无风险`,
+    healthyToggleHide: "收起无风险",
+    compactHighRiskPill: (n: number) => `${n} 高风险`,
+    compactCautionPill: (n: number) => `${n} 需留意`,
+    compactClearPill: "无风险",
+    compactDetailsShow: "展开详情",
+    compactDetailsHide: "收起",
+    compactRiskDetailsLabel: "风险明细",
   },
   en: {
     stepperAria: "Research workflow stage progress",
@@ -384,6 +414,8 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     statusHealthy: "0 items",
     statusCaution: (n: number) => `${n} caution`,
     statusHighRisk: (n: number) => `${n} high risk`,
+    qUnlinkedTitle: "Unsupported Claims",
+    qUnlinkedDesc: "Claims with zero linked supporting sources",
     qAbstractTitle: "Abstract-Only Grounded Claims",
     qAbstractDesc: "Claims backed by >= 1 source where 0 sources are full-text",
     qSingleTitle: "Single-Source Fragility",
@@ -395,6 +427,14 @@ const COPY: Record<Locale, VisualInsightsCopy> = {
     jumpEvidence: "Inspect Evidence",
     jumpLiterature: "Open Literature",
     allClearItem: "No blind spots detected in this quadrant",
+    healthyToggleShow: (n: number) => `+ ${n} clear`,
+    healthyToggleHide: "Hide clear",
+    compactHighRiskPill: (n: number) => `${n} high risk`,
+    compactCautionPill: (n: number) => `${n} caution`,
+    compactClearPill: "All clear",
+    compactDetailsShow: "Details",
+    compactDetailsHide: "Hide",
+    compactRiskDetailsLabel: "Risk details",
   },
 };
 
@@ -1028,6 +1068,8 @@ export interface EvidenceBlindSpotRadarProps {
   claims: ResearchRecord[];
   locale?: Locale;
   compact?: boolean;
+  currentPage?: Page;
+  hideEvidenceLink?: boolean;
   onNavigate?: (page: Page, focusId?: string) => void;
   onOpenPaper?: (source: ResearchRecord) => void;
 }
@@ -1049,11 +1091,16 @@ export function EvidenceBlindSpotRadar({
   claims,
   locale = "en",
   compact = false,
+  currentPage,
+  hideEvidenceLink = false,
   onNavigate,
   onOpenPaper,
 }: EvidenceBlindSpotRadarProps) {
   const c = pickLocale(locale, COPY);
+  const [compactExpanded, setCompactExpanded] = useState(false);
+  const [showHealthyInCompact, setShowHealthyInCompact] = useState(false);
   const report = computeResearchBlindSpots(sources, screenings, claims);
+  const suppressEvidenceLink = hideEvidenceLink || currentPage === "evidence";
 
   const scoreState: RiskSeverity =
     report.robustnessScore >= 80 ? "ok" : report.robustnessScore >= 50 ? "warn" : "danger";
@@ -1073,6 +1120,22 @@ export function EvidenceBlindSpotRadar({
     actionLabel: string;
     onAction: () => void;
   }[] = [
+    ...(report.unlinkedClaims.length > 0
+      ? [
+          {
+            key: "unlinked-claims",
+            title: c.qUnlinkedTitle,
+            desc: c.qUnlinkedDesc,
+            items: report.unlinkedClaims,
+            severity: classifyQuadrantSeverity(report.unlinkedClaims.length, true),
+            actionLabel: c.jumpEvidence,
+            onAction: () => {
+              const first = report.unlinkedClaims[0];
+              onNavigate?.("evidence", first ? `record-${first.id}` : undefined);
+            },
+          },
+        ]
+      : []),
     {
       key: "abstract-only",
       title: c.qAbstractTitle,
@@ -1125,9 +1188,28 @@ export function EvidenceBlindSpotRadar({
     },
   ];
 
+  const nonZeroQuadrants = quadrants.filter((q) => q.items.length > 0);
+  const healthyCount = quadrants.length - nonZeroQuadrants.length;
+  const highRiskQuadrantCount = nonZeroQuadrants.filter(
+    (q) => q.severity === "danger",
+  ).length;
+  const cautionQuadrantCount = nonZeroQuadrants.filter(
+    (q) => q.severity === "warn",
+  ).length;
+  const compactGridQuadrants =
+    nonZeroQuadrants.length > 0 && !showHealthyInCompact
+      ? nonZeroQuadrants
+      : quadrants;
+  const visibleQuadrants = compact ? compactGridQuadrants : quadrants;
+  const showGrid = !compact || compactExpanded;
+
   return (
     <section
-      className={`vr-radar-panel${compact ? " is-compact" : ""}`}
+      className={`vr-radar-panel${
+        compact
+          ? ` is-compact vr-radar-compact${compactExpanded ? " is-expanded" : " is-collapsed"}`
+          : ""
+      }`}
       aria-label={c.radarTitle}
     >
       <header className="vr-radar-header">
@@ -1135,64 +1217,166 @@ export function EvidenceBlindSpotRadar({
           <h3 className="vr-radar-title">{c.radarTitle}</h3>
           {!compact && <p className="vr-radar-sub">{c.radarSub}</p>}
         </div>
-        <div className="vr-radar-health">
-          <div className="vr-radar-health-top">
-            <span className={`vr-led is-${scoreState}`} aria-hidden="true" />
-            <span className="vr-radar-health-label">{c.robustnessLabel}</span>
-            <strong className="vr-radar-health-score">{report.robustnessScore}%</strong>
-          </div>
-          <div className="vr-radar-health-bar" aria-hidden="true">
-            <span
-              className={`vr-radar-health-fill is-${scoreState}`}
-              style={{ width: `${report.robustnessScore}%` }}
-            />
-          </div>
+        <div className="vr-radar-header-actions">
+          {compact ? (
+            <>
+              <div
+                className="vr-radar-summary-pills"
+                role="group"
+                aria-label={c.compactRiskDetailsLabel}
+              >
+                {highRiskQuadrantCount > 0 && (
+                  <button
+                    type="button"
+                    className="vr-radar-summary-pill is-danger"
+                    aria-expanded={compactExpanded}
+                    onClick={() => setCompactExpanded((v) => !v)}
+                  >
+                    <span className="vr-led is-danger" aria-hidden="true" />
+                    <span>{c.compactHighRiskPill(highRiskQuadrantCount)}</span>
+                  </button>
+                )}
+                {highRiskQuadrantCount > 0 && cautionQuadrantCount > 0 && (
+                  <span className="vr-radar-summary-sep" aria-hidden="true">
+                    ·
+                  </span>
+                )}
+                {cautionQuadrantCount > 0 && (
+                  <button
+                    type="button"
+                    className="vr-radar-summary-pill is-warn"
+                    aria-expanded={compactExpanded}
+                    onClick={() => setCompactExpanded((v) => !v)}
+                  >
+                    <span className="vr-led is-warn" aria-hidden="true" />
+                    <span>{c.compactCautionPill(cautionQuadrantCount)}</span>
+                  </button>
+                )}
+                {highRiskQuadrantCount === 0 &&
+                  cautionQuadrantCount === 0 &&
+                  report.unlinkedClaims.length === 0 && (
+                  <button
+                    type="button"
+                    className="vr-radar-summary-pill is-ok"
+                    aria-expanded={compactExpanded}
+                    onClick={() => setCompactExpanded((v) => !v)}
+                  >
+                    <span className="vr-led is-ok" aria-hidden="true" />
+                    <span>{c.compactClearPill}</span>
+                  </button>
+                )}
+              </div>
+              <span
+                className={`vr-radar-score-pill is-${scoreState}`}
+                aria-label={`${c.robustnessLabel} ${report.robustnessScore}%`}
+              >
+                <span className={`vr-led is-${scoreState}`} aria-hidden="true" />
+                <span className="vr-radar-score-label">{c.robustnessLabel}</span>
+                <strong className="vr-radar-health-score">
+                  {report.robustnessScore}%
+                </strong>
+              </span>
+              <button
+                type="button"
+                className="button secondary small vr-radar-compact-toggle"
+                aria-expanded={compactExpanded}
+                onClick={() => setCompactExpanded((v) => !v)}
+              >
+                {compactExpanded ? c.compactDetailsHide : c.compactDetailsShow}
+              </button>
+            </>
+          ) : (
+            <div className="vr-radar-health">
+              <div className="vr-radar-health-top">
+                <span className={`vr-led is-${scoreState}`} aria-hidden="true" />
+                <span className="vr-radar-health-label">{c.robustnessLabel}</span>
+                <strong className="vr-radar-health-score">
+                  {report.robustnessScore}%
+                </strong>
+              </div>
+              <div className="vr-radar-health-bar" aria-hidden="true">
+                <span
+                  className={`vr-radar-health-fill is-${scoreState}`}
+                  style={{ width: `${report.robustnessScore}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
-      <div className="vr-radar-grid">
-        {quadrants.map((q) => (
-          <article key={q.key} className={`vr-radar-card is-${q.severity}`}>
-            <div className="vr-radar-card-top">
-              <span className="vr-radar-card-title-wrap">
-                <span className={`vr-led is-${q.severity}`} aria-hidden="true" />
-                <h4 className="vr-radar-card-title">{q.title}</h4>
-              </span>
-              <span className={`vr-risk-badge is-${q.severity}`}>
-                {statusBadgeText(q.severity, q.items.length)}
-              </span>
-            </div>
+      {showGrid && visibleQuadrants.length > 0 && (
+        <div
+          className="vr-radar-grid"
+          role={compact ? "group" : undefined}
+          aria-label={compact ? c.compactRiskDetailsLabel : undefined}
+        >
+          {visibleQuadrants.map((q) => {
+            const isSelfEvidenceAction =
+              q.key === "unlinked-claims" ||
+              q.key === "abstract-only" ||
+              q.key === "single-source";
+            const showActionBtn =
+              Boolean(onNavigate || onOpenPaper) &&
+              !(suppressEvidenceLink && isSelfEvidenceAction);
+            return (
+              <article key={q.key} className={`vr-radar-card is-${q.severity}`}>
+                <div className="vr-radar-card-top">
+                  <span className="vr-radar-card-title-wrap">
+                    <span className={`vr-led is-${q.severity}`} aria-hidden="true" />
+                    <h4 className="vr-radar-card-title">{q.title}</h4>
+                  </span>
+                  <span className={`vr-risk-badge is-${q.severity}`}>
+                    {statusBadgeText(q.severity, q.items.length)}
+                  </span>
+                </div>
 
-            {!compact && <p className="vr-radar-card-desc">{q.desc}</p>}
+                {!compact && <p className="vr-radar-card-desc">{q.desc}</p>}
 
-            {!compact && (
-              <div className="vr-radar-preview">
-                {q.items.length > 0 ? (
-                  q.items.slice(0, 2).map((item) => (
-                    <span key={item.id} className="vr-radar-item-chip">
-                      {previewText(item)}
-                    </span>
-                  ))
-                ) : (
-                  <span className="vr-radar-clear-note">{c.allClearItem}</span>
+                {!compact && (
+                  <div className="vr-radar-preview">
+                    {q.items.length > 0 ? (
+                      q.items.slice(0, 2).map((item) => (
+                        <span key={item.id} className="vr-radar-item-chip">
+                          {previewText(item)}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="vr-radar-clear-note">{c.allClearItem}</span>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {(onNavigate || onOpenPaper) && (
-              <div className="vr-radar-card-footer">
-                <button
-                  type="button"
-                  className="button secondary small vr-radar-jump-btn"
-                  onClick={q.onAction}
-                >
-                  {q.actionLabel} <span aria-hidden="true">→</span>
-                </button>
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
+                {showActionBtn && (
+                  <div className="vr-radar-card-footer">
+                    <button
+                      type="button"
+                      className="button secondary small vr-radar-jump-btn"
+                      onClick={q.onAction}
+                    >
+                      {q.actionLabel} <span aria-hidden="true">→</span>
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {compact && compactExpanded && healthyCount > 0 && nonZeroQuadrants.length > 0 && (
+        <div className="vr-radar-compact-details-bar">
+          <button
+            type="button"
+            className="button text-button small vr-radar-healthy-toggle"
+            aria-expanded={showHealthyInCompact}
+            onClick={() => setShowHealthyInCompact((v) => !v)}
+          >
+            {showHealthyInCompact
+              ? c.healthyToggleHide
+              : c.healthyToggleShow(healthyCount)}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

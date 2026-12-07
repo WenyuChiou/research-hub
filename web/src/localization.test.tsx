@@ -74,6 +74,10 @@ describe("localized readiness and writing-authority warning", () => {
     expect(screen.getByText(translatedWarning, { exact: true })).toBeVisible();
     expect(screen.getByText(unknownWarning)).toBeVisible();
     await user.click(within(sidebar!).getByRole("link", { name: "研究總覽" }));
+    expect(screen.getByText("寫作設定")).toBeInTheDocument();
+    expect(screen.getByText("寫作設定").closest(".notice.warnings")).toBeNull();
+    expect(screen.getByText(unknownWarning)).toBeVisible();
+    await user.click(within(sidebar!).getByRole("link", { name: "論文" }));
     expect(screen.getByText(translatedWarning, { exact: true })).toBeVisible();
     expect(screen.queryByText("寫作設定")).not.toBeInTheDocument();
   });

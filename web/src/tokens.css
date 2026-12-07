@@ -74,6 +74,12 @@
   --tag-fg: #1e4267;
   --tag-border: #c5d7ec;
 
+  /* Calm neutral slate metadata pill surfaces (WCAG AA >= 9:1 contrast). */
+  --meta-pill-bg: #f1f5f9;
+  --meta-pill-fg: #334155;
+  --meta-pill-border: #cbd5e1;
+  --meta-pill-dot: #64748b;
+
   --lbl-blue-bg: #edf4ff;
   --lbl-blue-fg: #1849a9;
   --lbl-blue-border: #b8d3fe;
@@ -235,6 +241,12 @@
   --tag-bg: #14263d;
   --tag-fg: #93c5fd;
   --tag-border: #264770;
+
+  /* Dark calm neutral slate metadata pill surfaces (WCAG AA >= 10:1 contrast). */
+  --meta-pill-bg: #172234;
+  --meta-pill-fg: #cbd5e1;
+  --meta-pill-border: #2e3f5b;
+  --meta-pill-dot: #94a3b8;
 
   --lbl-blue-bg: #132542;
   --lbl-blue-fg: #93c5fd;

@@ -469,32 +469,56 @@ h1:focus {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 14px;
   background: var(--surface-tint);
   border: 1px solid var(--accent-border);
   border-radius: 10px;
-  padding: 16px 20px;
-  margin-bottom: 16px;
+  padding: 9px 14px;
+  margin-bottom: 12px;
   overflow: hidden;
   box-shadow: 0 2px 8px -2px rgba(14, 90, 114, 0.08);
 }
+.next-step-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px 12px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
 .next-step .small-label {
-  font-size: var(--text-meta);
-  letter-spacing: 0.01em;
+  font-size: var(--text-2xs);
+  letter-spacing: 0.02em;
   color: var(--teal);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .next-step h2 {
   font-family: var(--display-font);
-  font-size: 1.25rem;
+  font-size: 0.9375rem;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  margin: 4px 0;
+  letter-spacing: -0.015em;
+  margin: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .next-step p {
-  color: #3c4d5b;
-  font-size: var(--text-control);
-  max-width: 60ch;
-  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.next-step-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.next-step .bootstrap-starter {
+  flex: 1 0 100%;
 }
 .button {
   display: inline-flex;
@@ -1444,7 +1468,7 @@ select option {
     gap: 30px;
   }
   .next-step {
-    padding: 34px 38px;
+    padding: 10px 16px;
   }
 }
 @media (max-width: 1180px) {
@@ -1471,7 +1495,7 @@ select option {
     padding-inline: 19px;
   }
   .next-step {
-    padding: 20px;
+    padding: 10px 14px;
   }
 }
 @media (max-width: 960px) {
@@ -1616,10 +1640,17 @@ select option {
     font-size: var(--text-meta);
   }
   .next-step {
-    padding: 16px;
+    padding: 12px 14px;
+  }
+  .next-step-copy {
+    flex-wrap: wrap;
+    gap: 4px 10px;
   }
   .next-step h2 {
-    font-size: 1.25rem;
+    font-size: 1rem;
+  }
+  .next-step p {
+    white-space: normal;
   }
   .page-grid > .side-column {
     grid-template-columns: 1fr;
@@ -2502,4 +2533,93 @@ select option {
 .bootstrap-starter input[type="text"] {
   flex: 1 1 240px;
   min-width: 0;
+}
+
+/* Moderate Calm & Distill overrides */
+.writing-warning-disclosure {
+  margin: 0 0 10px;
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+.writing-warning-disclosure > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  color: var(--muted);
+  font-weight: 500;
+  list-style: none;
+}
+.writing-warning-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.writing-warning-disclosure > summary::after {
+  content: "▸";
+  display: inline-block;
+  font-size: var(--text-2xs);
+  line-height: 1;
+  transition: transform var(--duration-ui) var(--ease-out-quart);
+}
+.writing-warning-disclosure[open] > summary::after {
+  transform: rotate(90deg);
+}
+.writing-warning-disclosure > p {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: var(--surface-tint);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.workspace-evidence .page-heading {
+  margin-bottom: 10px;
+}
+.vr-radar-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vr-radar-healthy-toggle {
+  color: var(--muted);
+  font-size: var(--text-2xs);
+}
+
+.evidence-summary-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  font-size: var(--text-2xs);
+}
+.evidence-summary-inline > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.evidence-summary-inline dt {
+  color: var(--muted);
+  font-weight: 500;
+}
+.evidence-summary-inline dd {
+  margin: 0;
+  font-family: var(--mono-font);
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-center .settings-content-pane {
+  padding: 14px 18px 16px;
+  gap: 11px;
+}
+.settings-center .settings-section-block {
+  gap: 8px;
+  padding: 10px 12px;
 }

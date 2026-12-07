@@ -598,7 +598,7 @@ export function ProjectPages({
           />
         )}
         <section className="next-step">
-          <div>
+          <div className="next-step-copy">
             <SmallLabel>{t("nextStep")}</SmallLabel>
             <h2>
               {pending
@@ -614,80 +614,80 @@ export function ProjectPages({
                   ? t("noSources")
                   : t(next.hint)}
             </p>
-            <div className="next-step-actions">
-              <button
-                className="button primary"
-                onClick={() => {
-                  if (pending) navigate("review");
-                  else if (needSources) navigate("literature");
-                  else {
-                    setOperation(next.operation);
-                    navigate("review");
-                  }
-                }}
-              >
-                {pending
-                  ? t("viewReview")
-                  : needSources
-                    ? t("viewLiterature")
-                    : t("prepareTask")}
-              </button>
-            </div>
-            {page === "overview" && curatedActiveSources.length === 0 && !pending && (
-              <form
-                className="bootstrap-starter"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const q = bootstrapQuery.trim();
-                  if (!q || bootstrapBusy) return;
-                  setBootstrapBusy(true);
-                  setBootstrapError(null);
-                  void api<{ ok: boolean; added_count?: number; error?: string }>(
-                    `/projects/${encodeURIComponent(detail.project.id)}/bootstrap`,
-                    { query: q, limit: 8 },
-                  )
-                    .then(async (res) => {
-                      if (!res.ok) {
-                        setBootstrapError(
-                          pickLocale(locale ?? "en", {
-                            en: res.error || t("bootstrapFailedNotice"),
-                            "zh-TW": t("bootstrapFailedNotice"),
-                            "zh-CN": t("bootstrapFailedNotice"),
-                          }),
-                        );
-                        return;
-                      }
-                      await onSaved(
-                        t("bootstrapAddedSummary").replace(
-                          "{count}",
-                          String(res.added_count ?? 0),
-                        ),
-                      );
-                    })
-                    .catch(() => setBootstrapError(t("bootstrapFailedNotice")))
-                    .finally(() => setBootstrapBusy(false));
-                }}
-              >
-                <input
-                  type="text"
-                  value={bootstrapQuery}
-                  onChange={(e) => setBootstrapQuery(e.target.value)}
-                  placeholder={t("bootstrapTopicLabel")}
-                  aria-label={t("bootstrapTopicLabel")}
-                  maxLength={500}
-                  disabled={bootstrapBusy}
-                />
-                <button
-                  type="submit"
-                  className="button secondary"
-                  disabled={bootstrapBusy || !bootstrapQuery.trim()}
-                >
-                  {bootstrapBusy ? t("bootstrapRunning") : t("bootstrapEmptyAction")}
-                </button>
-                {bootstrapError && <p className="small muted">{bootstrapError}</p>}
-              </form>
-            )}
           </div>
+          <div className="next-step-actions">
+            <button
+              className="button primary small"
+              onClick={() => {
+                if (pending) navigate("review");
+                else if (needSources) navigate("literature");
+                else {
+                  setOperation(next.operation);
+                  navigate("review");
+                }
+              }}
+            >
+              {pending
+                ? t("viewReview")
+                : needSources
+                  ? t("viewLiterature")
+                  : t("prepareTask")}
+            </button>
+          </div>
+          {page === "overview" && curatedActiveSources.length === 0 && !pending && (
+            <form
+              className="bootstrap-starter"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const q = bootstrapQuery.trim();
+                if (!q || bootstrapBusy) return;
+                setBootstrapBusy(true);
+                setBootstrapError(null);
+                void api<{ ok: boolean; added_count?: number; error?: string }>(
+                  `/projects/${encodeURIComponent(detail.project.id)}/bootstrap`,
+                  { query: q, limit: 8 },
+                )
+                  .then(async (res) => {
+                    if (!res.ok) {
+                      setBootstrapError(
+                        pickLocale(locale ?? "en", {
+                          en: res.error || t("bootstrapFailedNotice"),
+                          "zh-TW": t("bootstrapFailedNotice"),
+                          "zh-CN": t("bootstrapFailedNotice"),
+                        }),
+                      );
+                      return;
+                    }
+                    await onSaved(
+                      t("bootstrapAddedSummary").replace(
+                        "{count}",
+                        String(res.added_count ?? 0),
+                      ),
+                    );
+                  })
+                  .catch(() => setBootstrapError(t("bootstrapFailedNotice")))
+                  .finally(() => setBootstrapBusy(false));
+              }}
+            >
+              <input
+                type="text"
+                value={bootstrapQuery}
+                onChange={(e) => setBootstrapQuery(e.target.value)}
+                placeholder={t("bootstrapTopicLabel")}
+                aria-label={t("bootstrapTopicLabel")}
+                maxLength={500}
+                disabled={bootstrapBusy}
+              />
+              <button
+                type="submit"
+                className="button secondary small"
+                disabled={bootstrapBusy || !bootstrapQuery.trim()}
+              >
+                {bootstrapBusy ? t("bootstrapRunning") : t("bootstrapEmptyAction")}
+              </button>
+              {bootstrapError && <p className="small muted">{bootstrapError}</p>}
+            </form>
+          )}
         </section>
         {page === "overview" && curatedActiveSources.length > 0 && (
           <SmartVisualStudio
@@ -1245,33 +1245,34 @@ export function ProjectPages({
                   claims={claimRecords}
                   locale={locale}
                   compact
+                  currentPage="evidence"
                   onNavigate={navigate}
                   onOpenPaper={openLiteratureSource}
                 />
               )}
-              <dl className="overview-lit-metrics evidence-kpi-strip">
-                <div>
-                  <dt>{t("evidenceTotalClaims")}</dt>
-                  <dd>{claimRecords.length}</dd>
-                </div>
-                <div>
-                  <dt>{t("evidenceSupportedClaims")}</dt>
-                  <dd>{linkedCount}</dd>
-                </div>
-                <div>
-                  <dt>{t("evidenceAbstractCaution")}</dt>
-                  <dd>{cautionCount}</dd>
-                </div>
-                <div>
-                  <dt>{t("evidenceUnsupportedClaims")}</dt>
-                  <dd>{unlinkedCount}</dd>
-                </div>
-              </dl>
               <div className="page-grid">
                 <Panel
                   title={t("claims")}
                   meta={<span className="count">{claimRecords.length}</span>}
                 >
+                  <dl className="evidence-summary-inline">
+                    <div>
+                      <dt>{t("evidenceTotalClaims")}</dt>
+                      <dd>{claimRecords.length}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("evidenceSupportedClaims")}</dt>
+                      <dd>{linkedCount}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("evidenceAbstractCaution")}</dt>
+                      <dd>{cautionCount}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("evidenceUnsupportedClaims")}</dt>
+                      <dd>{unlinkedCount}</dd>
+                    </div>
+                  </dl>
                   {claimRecords.length ? (
                     <div className="record-list evidence-claim-list">
                       {claimRecords.map((record, index) => {
