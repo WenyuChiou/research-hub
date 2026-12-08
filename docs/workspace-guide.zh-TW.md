@@ -6,7 +6,7 @@
 
 ## 工作站目前狀態
 
-本指南涵蓋 `v1.9.0` 六頁視覺化研究工作站（`research-hub open --demo`），包含淺色／深色／跟隨系統主題、四分頁分類設定中心與同步中樞、支援 **閱讀／總表／矩陣／時間軸** 四視圖的文獻策展、四分頁**智慧研究圖表工作室**（總覽覆蓋率、**年份主題積木牆**、**研究流向 Sankey 圖**、**PRISMA 與空白矩陣**）、一鍵引文匯出（`.bib`、`.ris`、`CSL-JSON`、`APA 7th`）、右側**上下文檢視欄**（`]`／`?`）與單鍵快速篩選（附 5 秒復原）、`Ctrl+K` 命令面板，以及雙通道 **Stdio MCP ＋ 瀏覽器 W3C WebMCP**（`workspace_inspect`、受樂觀鎖保護的 `curate-batch`／`screen-batch` 與 **AI 代理人即時連線**卡片）。原始碼修訂版、已發布 wheel 與實機主機能力仍是三項獨立證據；請確認安裝後的指令說明，並參考[能力與設定基線](capability-baseline.md)。
+本指南涵蓋 `v1.10.0` 六頁視覺化研究工作站（`research-hub open --demo`），提供繁體中文／簡體中文／English 三語介面與淺色／深色／跟隨系統主題、經降噪精簡的工作臺排版（雙欄閱讀臺與右側檢查欄整合、扁平化證據來源列、人文化 `ManuscriptTools` 摘要與分區編修）、四分頁**智慧研究圖表工作室**、一鍵引文匯出（`.bib`、`.ris`、`CSL-JSON`、`APA 7th`）、單鍵快速篩選（附 5 秒復原）、`Ctrl+K` 命令面板，以及雙通道 **Stdio MCP ＋ 瀏覽器 W3C WebMCP**（`workspace_inspect`、受樂觀鎖保護的 `curate-batch`／`screen-batch` 與 **AI 代理人即時連線**卡片）。原始碼修訂版、已發布 wheel 與實機主機能力仍是三項獨立證據；請確認安裝後的指令說明，並參考[能力與設定基線](capability-baseline.md)。
 
 選用的寫作介接器已透過 [academic-writing-skills PR #17](https://github.com/WenyuChiou/academic-writing-skills/pull/17) 合併並持續更新；若需手動鎖定來源，可使用 `main` 分支之固定 commit `e8bebcef31dcb646a1115b04e1148ef4e90c3469` 搭配 `RESEARCH_HUB_WRITING_ADAPTER=/path`。透過 `research-hub open`、`research-hub serve --workspace` 或 `research-hub manuscript ...` 互動啟動時，系統會以 `adapter.json` 內的完整 SHA-256 雜湊校驗並**自動偵測**本機非符號連結目錄（`~/.claude/plugins/cache/...`、`~/.gemini/config/plugins/...`、`~/.agents/skills/...`）之 `academic-writing-skills`（亦可設為 `RESEARCH_HUB_WRITING_ADAPTER=off` 停用自動偵測；注意自動偵測信任該本機目錄內之 `adapter.json` 聲明，且介接器可取得不代表安裝或實機主機已就緒）。
 
