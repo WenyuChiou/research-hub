@@ -12,6 +12,16 @@
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-07
+
+### Highlights
+- **Full Simplified Chinese (`zh-CN`) Workstation UI (PR #339, `web/src/i18n.zhCN.ts`, `web/src/App.tsx`, `web/src/zhCNParity.test.ts`):** Added complete Mainland Simplified Chinese UI localization (`繁 / 简 / EN` switcher across onboarding, all 6 workspaces, Visual Studio, Inspector Rail, and Settings) with automated 100% key/placeholder parity and Traditional/Taiwan-jargon guardrails.
+- **Moderate Calm & Distill Overhaul + 7 UI/UX Guardrails (PR #340, `web/src/LiteratureLibrary.tsx`, `web/src/VisualInsights.tsx`, `web/src/uxGuardrails.test.tsx`):** Muted rainbow metadata noise into semantic slate pills while preserving `--lbl-*` readability tokens, enforced single-line category ellipsis, compressed Literature top chrome to `<= 2` rows with `Add source` as single primary CTA, localized workflow stepper sub-labels, suppressed noisy unbound-writing banners on calm pages, collapsed compact Evidence Blind-Spot Radar while counting `unlinkedClaims`, and fixed Settings Light wireframe sidebar and Appearance tab LED.
+- **Reader/Inspector Unification, Flat Evidence Cards, Humanized Scoped Pass & Distilled READMEs (PR #341, `web/src/WorkstationInspectorRail.tsx`, `web/src/Pages.tsx`, `web/src/ManuscriptTools.tsx`, `README.md`, `README.zh-TW.md`):** Synced Split Reader state to docked Context Inspector Rail to eliminate duplicate detail cards, capped Split Reader header badges (`<= 2`) and folded file downloads, flattened `.evidence-source-card` into hairline rows while omitting empty `.limitation` boxes, added human-readable `.writing-report-summary` above folded raw JSON reports in `ManuscriptTools`, expanded `uxGuardrails.test.tsx` to 13 deterministic checks, and trimmed visible front-page README copy by ~33% with full bilingual doc contract compliance.
+
+### Changed
+- Bumped package version to `1.10.0` (`.claude-plugin/plugin.json` remains `0.5.51`; no skill definitions modified).
+
 ## [1.9.0] - 2026-12-06
 
 ### Highlights
