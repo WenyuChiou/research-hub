@@ -1676,6 +1676,7 @@ export function ProjectPages({
                                         </button>
                                         <ClaimReview
                                           projectId={detail.project.id}
+                                          workspaceRoot={workspace.workspace_root}
                                           revision={detail.revision}
                                           claimId={record.id}
                                           source={"intake" in source.data && !file

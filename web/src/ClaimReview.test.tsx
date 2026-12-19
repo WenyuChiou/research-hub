@@ -54,6 +54,7 @@ function select(textarea: HTMLElement, start: number, end: number) {
 }
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it("reads only on expand and saves exact raw Unicode offsets, not the passage", async () => {
@@ -172,16 +173,41 @@ it("clears a draft and aborts pending reads on project changes", async () => {
   expect(screen.queryByLabelText("Saved text")).not.toBeInTheDocument();
 });
 
-it.each(["zh-TW", "zh-CN"] as const)(
-  "leaves prior reviews readable without human approval in %s",
-  (locale) => {
-    render(<ClaimReview {...props} locale={locale} canReview={false} review={review} />);
-    fireEvent.click(screen.getByRole("button"));
+it.each([
+  ["en", "Copy command", "Command copied."],
+  ["zh-TW", "複製指令", "已複製指令。"],
+  ["zh-CN", "复制命令", "已复制命令。"],
+] as const)(
+  "keeps prior reviews readable and copies only the local approval command in %s",
+  async (locale, copyLabel, copiedLabel) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const request = vi.spyOn(globalThis, "fetch");
+    const workspaceRoot = "/tmp/研究 plans/workspace-demo";
+    const command = 'research-hub open --root "/tmp/研究 plans/workspace-demo" --human-approve';
+    render(<ClaimReview {...props} workspaceRoot={workspaceRoot} locale={locale} canReview={false} review={review} />);
+    const toggle = screen.getByRole("button");
+    expect(document.body).not.toHaveTextContent(workspaceRoot);
+    fireEvent.click(toggle);
     expect(screen.getByText("One group")).toBeVisible();
-    expect(screen.getByText("research-hub open --human-approvals")).toBeVisible();
+    expect(screen.getByText(command)).toBeVisible();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: copyLabel }));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(command);
+    expect(await screen.findByRole("button", { name: copiedLabel })).toBeVisible();
+    fireEvent.click(toggle);
+    expect(document.body).not.toHaveTextContent(workspaceRoot);
+    expect(document.body).not.toHaveTextContent(review.rationale);
+    expect(request).not.toHaveBeenCalled();
   },
 );
+
+it("shows an explicit root placeholder when an older workspace omits the path", () => {
+  render(<ClaimReview {...props} canReview={false} />);
+  expand();
+  expect(screen.getByText('research-hub open --root "<workspace-root>" --human-approve')).toBeVisible();
+});
 
 it("keeps the reason on a concurrent review but requires checking the newer selection", () => {
   const { rerender } = render(<ClaimReview {...props} />);

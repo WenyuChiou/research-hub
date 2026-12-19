@@ -16,11 +16,13 @@ export function decisionHelp(kind: "task" | "action", id: string) {
 export function HumanApproveNotice({
   workspaceRoot,
   messageKey = "approvalUnavailable",
+  commandPrompt,
   className = "small muted",
   t,
 }: {
   workspaceRoot?: string;
   messageKey?: "approvalUnavailable" | "waiverHumanUnavailable";
+  commandPrompt?: string;
   className?: string;
   t: Translate;
 }) {
@@ -33,9 +35,9 @@ export function HumanApproveNotice({
 
   return (
     <div className="human-approve-notice">
-      <p className={className}>{t(messageKey)}</p>
+      {!commandPrompt && <p className={className}>{t(messageKey)}</p>}
       <div className="human-approve-cmd-row">
-        <span className="small muted">{t("approvalEnableCommand")}</span>{" "}
+        <span className="small muted">{commandPrompt ?? t("approvalEnableCommand")}</span>{" "}
         <code>{command}</code>{" "}
         <button
           type="button"

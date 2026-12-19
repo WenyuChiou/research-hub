@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, segment } from "./api";
 import { originalRange, uncertainMutation, type TextPreview } from "./AbstractDraft";
 import { DoiComparison } from "./DoiComparison";
+import { HumanApproveNotice } from "./HumanApproveNotice";
 import { resolveReadingScope } from "./citations";
-import { pickLocale } from "./i18n";
+import { pickLocale, translator } from "./i18n";
 import { previewMatchesArtifact, readableArtifact } from "./sourceStorage";
 import type { Artifact, ClaimReviewEntry, Locale, ResearchRecord } from "./types";
 import { QuoteFinder } from "./QuoteFinder";
@@ -11,6 +12,7 @@ import "./ClaimReview.css";
 
 type Props = {
   projectId: string;
+  workspaceRoot?: string;
   revision?: string;
   claimId: string;
   source: ResearchRecord;
@@ -164,6 +166,7 @@ export function ClaimReview(props: Props) {
   const { projectId, claimId, source, artifact, canReview } = props;
   // A revision change keeps the draft. A different source or saved file starts fresh.
   const identity = JSON.stringify([
+    props.workspaceRoot,
     projectId,
     claimId,
     source.id,
@@ -179,6 +182,7 @@ export function ClaimReview(props: Props) {
 
 function ReviewSession({
   projectId,
+  workspaceRoot,
   revision,
   claimId,
   source,
@@ -460,9 +464,11 @@ function ReviewSession({
             {excluded ? (
               <span>{c.excluded}</span>
             ) : !canReview ? (
-              <div>
-                {c.unavailable} <code>research-hub open --human-approvals</code>
-              </div>
+              <HumanApproveNotice
+                workspaceRoot={workspaceRoot}
+                commandPrompt={c.unavailable}
+                t={translator(locale)}
+              />
             ) : !revision ? (
               <span role="alert">{c.conflict}</span>
             ) : (

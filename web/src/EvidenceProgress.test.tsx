@@ -245,6 +245,12 @@ describe("local human assessment and large projects", () => {
     recorded_at: "2026-01-01", locator: "p. 1", rationale: "local check",
     verdict: "supported" as const, start: 0, end: 2,
   }));
+  it("uses the workspace path, not the project ID, when enabling local review", () => {
+    render(<ProjectPages {...props} detail={demo} page="evidence"
+      workspace={{ ...workspace, workspace_root: "/data/Reading Group/workspace-demo" }} />);
+    fireEvent.click(screen.getAllByRole("button", { name: /Review passage/ })[0]);
+    expect(screen.getByText('research-hub open --root "/data/Reading Group/workspace-demo" --human-approve')).toBeVisible();
+  });
   it("reports unanimous current reader support separately and prioritizes contrary evidence", () => {
     const detail = { ...demo, claim_reviews: reviews };
     const { rerender } = render(<ProjectPages {...props} detail={detail} page="overview" />);
