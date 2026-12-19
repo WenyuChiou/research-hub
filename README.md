@@ -40,6 +40,7 @@ Run the first block, then the block for your platform. The pinned checkout inclu
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
+git fetch --no-tags origin 21871af2776864fd018f551c3856f346406d590e
 git checkout --detach 21871af2776864fd018f551c3856f346406d590e
 ```
 
@@ -96,7 +97,7 @@ py -3 -m venv .venv
 
 - **Check DOI metadata** sends only the selected DOI to Crossref and, if needed, OpenAlex when you click **Compare metadata**. Compare the returned DOI, title and year. This leaves the saved source unchanged.
 - **Evidence → Review passage → Find exact quote** searches a linked source’s saved text or abstract. Compare the surrounding sentences. A matching quote alone cannot establish support. Saving your decision and reason requires local confirmation with `--human-approvals`.
-- **Evidence → Import research files** in a new project previews the [three sample files](https://github.com/WenyuChiou/ai-research-skills/blob/codex/research-workflow-review/docs/examples.md#hub-file-check). After confirmation, the project’s `.paper/` keeps the original lists in `originals/`, attachments in `evidence/` and separate working copies. **Check imported files** compares the copies to the local SHA-256 record. A missing record leaves older imports unverified.
+- **Evidence → Import research files** in a new project previews the [three sample files](https://github.com/WenyuChiou/ai-research-skills/blob/45c15a3fd0aa9eb5cb3e831859555ac916aaa852/docs/examples.md#hub-file-check). After confirmation, the project’s `.paper/` keeps the original lists in `originals/`, attachments in `evidence/` and separate working copies. **Check imported files** compares the copies to the local SHA-256 record. A missing record leaves older imports unverified.
 
 <details>
 <summary>See local search and file checks</summary>

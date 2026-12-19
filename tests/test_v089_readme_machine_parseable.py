@@ -49,7 +49,15 @@ def test_researcher_first_visuals_and_preview_install_are_bilingual():
         manifest = json.loads((root / "docs/workspace-visual-provenance.json").read_text(encoding="utf-8"))
         revision = manifest["workspace_build"]["revision"]
         assert re.fullmatch(r"[0-9a-f]{40}", revision)
-        assert f"git checkout --detach {revision}" in text
+        fetch = f"git fetch --no-tags origin {revision}"
+        checkout = f"git checkout --detach {revision}"
+        assert fetch in text and text.index(fetch) < text.index(checkout)
+        guide = "workspace-guide.zh-TW.md" if locale == "zh-TW" else "workspace-guide.md"
+        guidance = (root / "docs" / guide).read_text(encoding="utf-8")
+        assert fetch in guidance and checkout in guidance
+        example = manifest["workspace_build"]["import_example"]["catalog_revision"]
+        assert re.fullmatch(r"[0-9a-f]{40}", example)
+        assert f"ai-research-skills/blob/{example}/docs/examples" in text
         for view in ("workspace-ui", "showcase-overview-radar", "showcase-dark-desk",
                      "showcase-dark-matrix", "showcase-settings-sync", "showcase-writing-tools",
                      "showcase-submission-readiness", "showcase-import", "showcase-search"):

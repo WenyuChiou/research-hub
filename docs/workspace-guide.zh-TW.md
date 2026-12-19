@@ -19,11 +19,13 @@
 
 ## 先從免帳號示範開始
 
-若已安裝，只需在尚無 `workspace-demo` 資料夾的目錄執行最後一行。從原始碼安裝需要 Python 3.10+ 與 Git。複製後會先開啟儲存庫的預設分支。要試用開發版，請在 `cd research-hub` 之後、安裝之前執行 `git switch --detach origin/codex/research-workflow-review`。
+若已安裝，只需執行最後一行，請使用全新的示範資料夾。若要重現截圖，請備妥 Python 3.10+ 和 Git，再依序執行所有指令。
 
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
+git fetch --no-tags origin 21871af2776864fd018f551c3856f346406d590e
+git checkout --detach 21871af2776864fd018f551c3856f346406d590e
 python -m pip install -e .
 python -m research_hub open --demo --root ./workspace-demo
 ```

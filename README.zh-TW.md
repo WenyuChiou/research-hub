@@ -40,6 +40,7 @@ research-hub open --demo
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
+git fetch --no-tags origin 21871af2776864fd018f551c3856f346406d590e
 git checkout --detach 21871af2776864fd018f551c3856f346406d590e
 ```
 
@@ -96,7 +97,7 @@ py -3 -m venv .venv
 
 - 在文獻頁展開**比對 DOI 書目**，按下**比對書目**才會將該 DOI 傳給 Crossref，必要時再查 OpenAlex。核對 DOI、篇名、年份後，原有書目保持不變。
 - 在**證據 → 核對原文 → 尋找逐字引文**，可搜尋已連結來源的原文或摘要。請閱讀前後文，判斷是否支持主張。要儲存判讀與理由，需用 `--human-approvals` 啟動並在本機確認。
-- 新專案的**證據 → 匯入研究檔案**可預覽[三個範例檔](https://github.com/WenyuChiou/ai-research-skills/blob/codex/research-workflow-review/docs/examples.zh-TW.md#hub-file-check)。確認後，專案的 `.paper/` 會將原始清單放在 `originals/`、附件放在 `evidence/`，另建工作副本。按**核對匯入檔案**可比較本機 SHA-256 紀錄。早期匯入若無紀錄，無法回溯比對。
+- 新專案的**證據 → 匯入研究檔案**可預覽[三個範例檔](https://github.com/WenyuChiou/ai-research-skills/blob/45c15a3fd0aa9eb5cb3e831859555ac916aaa852/docs/examples.zh-TW.md#hub-file-check)。確認後，專案的 `.paper/` 會將原始清單放在 `originals/`、附件放在 `evidence/`，另建工作副本。按**核對匯入檔案**可比較本機 SHA-256 紀錄。早期匯入若無紀錄，無法回溯比對。
 
 <details>
 <summary>查看搜尋與核對檔案的實際畫面</summary>

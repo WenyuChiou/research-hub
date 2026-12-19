@@ -19,11 +19,13 @@ You can also seed a new empty project with unverified candidate records in one s
 
 ## Start with the account-free demo
 
-Already installed? Run only the last command in a directory where `workspace-demo` is new. For a source install, use Python 3.10+ and Git. Cloning selects the repository’s default branch. To try the development build, run `git switch --detach origin/codex/research-workflow-review` after `cd research-hub` and before installing.
+If Hub is installed, run the last command in a directory where `workspace-demo` is new. To reproduce the screenshots, use Python 3.10+ and Git and run the entire block.
 
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
+git fetch --no-tags origin 21871af2776864fd018f551c3856f346406d590e
+git checkout --detach 21871af2776864fd018f551c3856f346406d590e
 python -m pip install -e .
 python -m research_hub open --demo --root ./workspace-demo
 ```
