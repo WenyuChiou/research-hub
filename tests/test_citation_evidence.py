@@ -5,6 +5,7 @@ import pytest
 from research_hub.citation_verifier import (
     _check_quote_against_sources,
     _render_obsidian_usage_block,
+    extract_manuscript_citations,
     verify_manuscript_citations,
 )
 
@@ -214,3 +215,73 @@ def test_rendered_suffix_survives_doi_merge_with_unsuffixed_bibtex(tmp_path):
     assert [o["ref_id"] for o in result["occurrences"]] == ["urban", "rural", None]
     assert result["summary"]["cited_not_in_references"] == 1
     assert not result["uncited_references"]
+
+
+def _title_merge(tmp_path, entries, rendered):
+    bib = tmp_path / "paper.bib"
+    bib.write_text("\n".join(entries), encoding="utf-8")
+    ms = tmp_path / "paper.md"
+    ms.write_text(
+        "Urban (Smith, 2023a). Rural (Smith, 2023b).\n\n# References\n\n"
+        + "\n".join(f"[{n}] {text}" for n, text in enumerate(rendered, 1)),
+        encoding="utf-8",
+    )
+    return extract_manuscript_citations(ms, bib_path=bib)
+
+
+@pytest.mark.parametrize("doi_in_bib", [True, False])
+def test_title_merge_reconciles_unique_compatible_labels(tmp_path, doi_in_bib):
+    identifier = ", doi={10.1000/urban}" if doi_in_bib else ""
+    link = "" if doi_in_bib else " 10.1000/urban"
+    result = _title_merge(tmp_path, [
+        "@article{long, author={Smith, J.}, year={2023}, title={Urban models in Europe}}",
+        "@article{short, author={Smith, J.}, year={2023}, title={Urban Models}" + identifier + "}",
+    ], [
+        "Smith, J. (2023a). Urban models. Hydrology." + link,
+        "Smith, J. (2023b). Urban models in Europe. Science.",
+    ])
+    assert [o["ref_id"] for o in result["occurrences"]] == ["short", "long"]
+    assert [(r["ref_number"], r["doi"]) for r in result["references"]] == [(2, ""), (1, "10.1000/urban")]
+
+
+def test_title_merge_requires_unique_compatible_identity_on_both_sides(tmp_path):
+    bib = "@article{urban, author={Smith, J.}, year={2023}, title={Urban models}, doi={10.1000/urban}}"
+    rendered = "Smith, J. (2023a). Urban models. Hydrology."
+    for entries, texts in [
+        ([bib], [rendered, rendered.replace("2023a", "2023b")]),
+        ([bib, bib.replace("urban", "duplicate")], [rendered]),
+        ([bib], [rendered + " 10.1000/other"]),
+        ([bib], [rendered.replace("Smith", "Jones")]),
+        ([bib.replace("2023", "2023b")], [rendered]),
+        ([bib.replace("2023", "2022")], [rendered]),
+    ]:
+        result = _title_merge(tmp_path, entries, texts)
+        assert len(result["references"]) == len(entries) + len(texts)
+
+
+def test_strong_identity_beats_earlier_title_candidate(tmp_path):
+    result = _title_merge(tmp_path, [
+        "@article{other, author={Smith, J.}, year={2023a}, title={Urban models}}",
+        "@article{right, author={Smith, J.}, year={2023}, title={Urban models}, doi={10.1000/urban}}",
+    ], ["Smith, J. (2023a). Urban models. Hydrology. 10.1000/urban"])
+    assert [(r["ref_id"], r["ref_number"]) for r in result["references"]] == [("other", None), ("right", 1)]
+
+
+@pytest.mark.parametrize("author", ["Smith", "Jones"])
+def test_fuzzy_title_cannot_consume_later_exact_bibliography_match(tmp_path, author):
+    result = _title_merge(tmp_path, [
+        "@article{urban, author={Smith, J.}, year={2023}, title={Urban models}, doi={10.1000/urban}}",
+    ], [
+        f"{author}, J. (2023). Urban models in Europe. Science.",
+        "Smith, J. (2023a). Urban models. Hydrology.",
+    ])
+    assert result["occurrences"][0]["ref_id"] == "urban"
+    assert [(r["ref_number"], r["doi"]) for r in result["references"]] == [(2, "10.1000/urban"), (1, "")]
+
+
+def test_title_merge_prefers_exact_title_when_another_title_is_a_superset(tmp_path):
+    result = _title_merge(tmp_path, [
+        "@article{long, author={Smith, J.}, year={2023}, title={Urban models in Europe}}",
+        "@article{short, author={Smith, J.}, year={2023}, title={Urban models}, doi={10.1000/urban}}",
+    ], ["Smith, J. (2023). Urban models. Hydrology."])
+    assert [(r["ref_id"], r["ref_number"]) for r in result["references"]] == [("long", None), ("short", 1)]

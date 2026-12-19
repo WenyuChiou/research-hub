@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import html
@@ -1010,10 +1011,17 @@ def _merge_reference_lists(
             return {**ref, "year": label[:4], "_citation_year": label}
         return dict(ref)
 
+    def title_key(ref: dict[str, Any]) -> tuple[str, str, str]:
+        return normalize_title_unicode(ref["title"]), ref["first_author_surname"], ref["year"]
+
     merged = [for_matching(ref) for ref in bib_refs]
-    for rendered in indoc_refs:
-        r = for_matching(rendered)
+    rendered = [for_matching(ref) for ref in indoc_refs]
+    bib_keys = [title_key(ref) for ref in merged]
+    rendered_keys = [title_key(ref) for ref in rendered]
+    bib_counts, rendered_counts = Counter(bib_keys), Counter(rendered_keys)
+    for r, key in zip(rendered, rendered_keys):
         matched_idx: int | None = None
+        title_candidates = []
         for idx, existing in enumerate(merged):
             if _identifier_match(r, existing) is False:
                 continue
@@ -1026,15 +1034,33 @@ def _merge_reference_lists(
             if r["arxiv_id"] and existing["arxiv_id"] and r["arxiv_id"] == existing["arxiv_id"]:
                 matched_idx = idx
                 break
-            if (
-                existing["source_kind"] == "bib"
-                and r["title"]
-                and existing["title"]
-                and (not r["year"] or not existing["year"] or _citation_year(r) == _citation_year(existing))
-                and fuzz.token_set_ratio(normalize_title_unicode(r["title"]), normalize_title_unicode(existing["title"])) >= 88
-            ):
-                matched_idx = idx
-                break
+            if idx >= len(bib_keys) or existing["source_kind"] != "bib":
+                continue
+            bib_key = bib_keys[idx]
+            if not key[0] or not bib_key[0] or (key[1] and bib_key[1] and key[1] != bib_key[1]):
+                continue
+            if "_citation_year" in r or "_citation_year" in existing:
+                # Map a style-specific suffix to a bare year only for a one-to-one
+                # match. Fuzzy matching can collapse titles that differ by a subtitle.
+                if not all(key) or bib_key != key:
+                    continue
+                if "_citation_year" in r and "_citation_year" in existing:
+                    if _citation_year(r) != _citation_year(existing):
+                        continue
+                elif bib_counts[key] != 1 or rendered_counts[key] != 1:
+                    continue
+            else:
+                # Reserve exact matches on either side before considering fuzzy titles.
+                if key != bib_key and (bib_counts[key] or rendered_counts[bib_key]):
+                    continue
+                if r["year"] and existing["year"] and r["year"] != existing["year"]:
+                    continue
+                if fuzz.token_set_ratio(key[0], bib_key[0]) < 88:
+                    continue
+            title_candidates.append(idx)
+        # A later DOI, arXiv ID or cite key takes precedence over a title.
+        if matched_idx is None and len(title_candidates) == 1:
+            matched_idx = title_candidates[0]
         if matched_idx is not None:
             ex = merged[matched_idx]
             ex["source_kind"] = "bib+in_doc"
