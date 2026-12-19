@@ -17,6 +17,16 @@ from research_hub.citation_verifier import (
     ("p < 0.05", "p > 0.05", False),
     ("5%", "15%", False),
     ("5%", "−5%", False),
+    ("5", "5\u202f%", False),
+    ("5", "5 ‰", False),
+    ("5 %", "5\u202f%", True),
+    ("élevé", "surélevé", False),
+    ("effect", "éeffect", False),
+    ("effect", "effecté", False),
+    ("κίνδυνος", "ακίνδυνος", False),
+    ("élevé", "surélevé puis élevé", True),
+    ("5%", "風險降低5%以上", True),
+    ("リスク", "洪水リスク低下", True),
     ("significant effect", "insignificant effect", False),
     ("café flood depth", "The cafe\u0301\nflood   depth changed.", True),
     ("24% across coastal gauges", "Reduced error by 24% across coastal gauges.", True),
@@ -39,6 +49,19 @@ def _audit(tmp_path, quote):
             {"occurrence_id": "occ-1", "verdict": "supported", "evidence_quote": quote},
         ]},
     )
+
+
+@pytest.mark.parametrize("quote", ["élevé", "5"])
+def test_word_and_percentage_fragments_cannot_support_a_claim(tmp_path, quote):
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    (sources / "smith.md").write_text(
+        "---\ndoi: 10.1000/urban\n---\nTerrain surélevé de 5\u202f%.", encoding="utf-8",
+    )
+    report = _audit(tmp_path, quote)
+    assert report["occurrences"][0]["quote_verified"] is False
+    assert report["summary"]["supported"] == 0
+    assert report["summary"]["quote_warnings"] == 1
 
 
 def test_prior_sync_is_not_independent_evidence(tmp_path):
@@ -169,3 +192,24 @@ def test_preserve_author_year_suffix_and_distinct_numbered_works(tmp_path):
     ms.write_text(ms.read_text(encoding="utf-8").replace("2023c", "2023b"), encoding="utf-8")
     result = verify_manuscript_citations(tmp_path, manuscript=ms, zotero_mode="off")
     assert result["occurrences"][0]["ref_id"] == "ref-2"
+
+
+def test_rendered_suffix_survives_doi_merge_with_unsuffixed_bibtex(tmp_path):
+    ms = tmp_path / "paper.md"
+    ms.write_text(
+        "Urban (Smith, 2023a). Rural (Smith, 2023b). Unknown (Smith, 2023c).\n\n# References\n\n"
+        "[1] Smith, J. (2023a). Urban flood models. Hydrology. 10.1000/urban\n"
+        "[2] Smith, J. (2023b). Rural flood models. Hydrology. 10.1000/rural\n",
+        encoding="utf-8",
+    )
+    bib = tmp_path / "paper.bib"
+    bib.write_text(
+        "@article{rural, author={Smith, J.}, year={2023}, doi={10.1000/rural}}\n"
+        "@article{urban, author={Smith, J.}, year={2023}, doi={10.1000/urban}}\n",
+        encoding="utf-8",
+    )
+    result = verify_manuscript_citations(tmp_path, manuscript=ms, bib=bib, zotero_mode="off")
+    assert [r["year"] for r in result["references"]] == ["2023b", "2023a"]
+    assert [o["ref_id"] for o in result["occurrences"]] == ["urban", "rural", None]
+    assert result["summary"]["cited_not_in_references"] == 1
+    assert not result["uncited_references"]

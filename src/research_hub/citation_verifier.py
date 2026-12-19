@@ -1028,6 +1028,11 @@ def _merge_reference_lists(
             ex["source_kind"] = "bib+in_doc"
             if r["ref_number"] is not None and ex["ref_number"] is None:
                 ex["ref_number"] = r["ref_number"]
+            # Citation styles often add the suffix only in the rendered bibliography.
+            # Preserve it after an identity match without relaxing year matching.
+            rendered_year = str(r.get("year") or "")
+            if re.fullmatch(r"\d{4}[a-z]", rendered_year) and ex.get("year") == rendered_year[:4]:
+                ex["year"] = rendered_year
             for field_name in ("doi", "arxiv_id", "url", "title", "year", "venue"):
                 if not ex.get(field_name) and r.get(field_name):
                     ex[field_name] = r[field_name]
@@ -1995,6 +2000,13 @@ def _normalize_quote_text(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+# Unicode word characters except Kana, Hangul and Han. Those scripts can
+# adjoin a literal quotation (including a number) without a separator.
+_QUOTE_WORD = re.compile(
+    r"[^\W\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U000323af]"
+)
+
+
 def _check_quote_against_sources(quote: str, source_texts: list[str]) -> bool | None:
     if not quote or not quote.strip() or not source_texts:
         return None
@@ -2002,14 +2014,14 @@ def _check_quote_against_sources(quote: str, source_texts: list[str]) -> bool | 
     if not any(c.isalnum() for c in norm_quote):
         return False
     # Avoid partial words and numeric fragments without requiring whitespace in CJK.
-    before = r"(?<![A-Za-z0-9_])" if norm_quote[0].isascii() and norm_quote[0].isalnum() else ""
-    after = r"(?![A-Za-z0-9_])" if norm_quote[-1].isascii() and norm_quote[-1].isalnum() else ""
+    before = f"(?<!{_QUOTE_WORD.pattern})" if _QUOTE_WORD.match(norm_quote[0]) else ""
+    after = f"(?!{_QUOTE_WORD.pattern})" if _QUOTE_WORD.match(norm_quote[-1]) else ""
     if norm_quote[0].isdigit():
         before += r"(?<![+−.,-])(?<![+−-] )"
     elif re.match(r"[.,]\d", norm_quote):
         before += r"(?<![\d+−-])(?<![+−-] )"
     if norm_quote[-1].isdigit():
-        after += r"(?![.,]\d|[%‰])"
+        after += r"(?![.,]\d| ?[%‰‱％٪])"
     pattern = re.compile(before + re.escape(norm_quote) + after)
     return any(pattern.search(_normalize_quote_text(src)) for src in source_texts)
 
