@@ -995,12 +995,24 @@ def _parse_in_doc_references(ref_lines: list[str]) -> list[dict[str, Any]]:
     return entries
 
 
+def _citation_year(ref: dict[str, Any]) -> str:
+    return str(ref.get("_citation_year") or ref.get("year") or "").strip().lower()
+
+
 def _merge_reference_lists(
     bib_refs: list[dict[str, Any]],
     indoc_refs: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    merged: list[dict[str, Any]] = [dict(r) for r in bib_refs]
-    for r in indoc_refs:
+    def for_matching(ref: dict[str, Any]) -> dict[str, Any]:
+        # A bibliography's disambiguator belongs to this manuscript, not the publication date.
+        label = _citation_year(ref)
+        if re.fullmatch(r"\d{4}[a-z]", label):
+            return {**ref, "year": label[:4], "_citation_year": label}
+        return dict(ref)
+
+    merged = [for_matching(ref) for ref in bib_refs]
+    for rendered in indoc_refs:
+        r = for_matching(rendered)
         matched_idx: int | None = None
         for idx, existing in enumerate(merged):
             if _identifier_match(r, existing) is False:
@@ -1018,7 +1030,7 @@ def _merge_reference_lists(
                 existing["source_kind"] == "bib"
                 and r["title"]
                 and existing["title"]
-                and (not r["year"] or not existing["year"] or r["year"] == existing["year"])
+                and (not r["year"] or not existing["year"] or _citation_year(r) == _citation_year(existing))
                 and fuzz.token_set_ratio(normalize_title_unicode(r["title"]), normalize_title_unicode(existing["title"])) >= 88
             ):
                 matched_idx = idx
@@ -1028,19 +1040,16 @@ def _merge_reference_lists(
             ex["source_kind"] = "bib+in_doc"
             if r["ref_number"] is not None and ex["ref_number"] is None:
                 ex["ref_number"] = r["ref_number"]
-            # Citation styles often add the suffix only in the rendered bibliography.
-            # Preserve it after an identity match without relaxing year matching.
-            rendered_year = str(r.get("year") or "")
-            if re.fullmatch(r"\d{4}[a-z]", rendered_year) and ex.get("year") == rendered_year[:4]:
-                ex["year"] = rendered_year
             for field_name in ("doi", "arxiv_id", "url", "title", "year", "venue"):
                 if not ex.get(field_name) and r.get(field_name):
                     ex[field_name] = r[field_name]
+            if "_citation_year" in r and ex.get("year") == r["year"]:
+                ex["_citation_year"] = r["_citation_year"]
             if not ex["authors"] and r["authors"]:
                 ex["authors"] = r["authors"]
                 ex["first_author_surname"] = r["first_author_surname"]
         else:
-            merged.append(dict(r))
+            merged.append(r)
     return merged
 
 
@@ -1326,7 +1335,7 @@ def _match_occurrence_to_ref(
         year_4 = year_hint[:4]
         candidates: list[dict[str, Any]] = []
         for ref in references:
-            ref_year = str(ref.get("year") or "").strip().lower()
+            ref_year = _citation_year(ref)
             if not ref_year:
                 continue
             if ref_year != year_hint and (len(year_hint) > 4 or ref_year[:4] != year_4):
@@ -1342,7 +1351,7 @@ def _match_occurrence_to_ref(
             return candidates[0]
         if len(candidates) > 1:
             # Prefer exact year suffix match (e.g. 2023a) and secondary author match
-            exact_yr = [c for c in candidates if str(c.get("year") or "").strip().lower() == year_hint]
+            exact_yr = [c for c in candidates if _citation_year(c) == year_hint]
             pool = exact_yr or candidates
             if len(authors_hint) > 1:
                 sec = authors_hint[1].lower()
@@ -1549,6 +1558,9 @@ def extract_manuscript_citations(
                         "year_hint": tok["year_hint"],
                         "sentence": sentence,
                     })
+
+    for ref in references:
+        ref.pop("_citation_year", None)
 
     uncited_references = [
         {

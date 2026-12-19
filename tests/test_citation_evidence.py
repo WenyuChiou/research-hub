@@ -209,7 +209,8 @@ def test_rendered_suffix_survives_doi_merge_with_unsuffixed_bibtex(tmp_path):
         encoding="utf-8",
     )
     result = verify_manuscript_citations(tmp_path, manuscript=ms, bib=bib, zotero_mode="off")
-    assert [r["year"] for r in result["references"]] == ["2023b", "2023a"]
+    assert [r["year"] for r in result["references"]] == ["2023", "2023"]
+    assert [o["year_hint"] for o in result["occurrences"]] == ["2023a", "2023b", "2023c"]
     assert [o["ref_id"] for o in result["occurrences"]] == ["urban", "rural", None]
     assert result["summary"]["cited_not_in_references"] == 1
     assert not result["uncited_references"]
