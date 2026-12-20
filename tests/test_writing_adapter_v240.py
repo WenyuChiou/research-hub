@@ -195,6 +195,54 @@ def test_adapter_250_early_error_without_metadata_reports_not_performed(tmp_path
     assert res["analysis_audit"] == "not_performed"
 
 
+def test_workspace_cli_manuscript_check_forwards_analysis_audit_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import argparse
+    from research_hub.workspace import cli as ws_cli
+    from research_hub.workspace import writing as ws_writing
+
+    captured: dict = {}
+
+    def _fake_call(root: str, resource: str, operation: str, values: dict, proof=None) -> dict:
+        captured["root"] = root
+        captured["resource"] = resource
+        captured["operation"] = operation
+        captured["values"] = values
+        return {"ok": True}
+
+    monkeypatch.setattr(ws_cli, "call_workspace", _fake_call)
+    monkeypatch.setattr(ws_writing, "ensure_writing_adapter_env", lambda: None)
+    parser = argparse.ArgumentParser()
+    subs = parser.add_subparsers(dest="command", required=True)
+    ws_cli.add_workspace_parsers(subs)
+    args = parser.parse_args([
+        "manuscript",
+        "check",
+        "--root",
+        str(tmp_path),
+        "--project",
+        "proj-1",
+        "--stage",
+        "submission",
+        "--analysis-audit",
+        ".research/alt_audit.json",
+        "--require-analysis-audit",
+        "--analysis-waiver",
+        "not-applicable: demo",
+        "--analysis-accept-warn",
+        "RUNS.STALE_OUTPUT,RUNS.MISSING_SEED",
+    ])
+    rc = ws_cli.dispatch_workspace(args)
+    assert rc == 0
+    assert captured["resource"] == "manuscript"
+    assert captured["operation"] == "check"
+    vals = captured["values"]
+    assert vals["project_id"] == "proj-1"
+    assert vals["analysis_audit"] == ".research/alt_audit.json"
+    assert vals["require_analysis_audit"] is True
+    assert vals["analysis_waiver"] == "not-applicable: demo"
+    assert vals["analysis_accept_warn"] == ["RUNS.STALE_OUTPUT", "RUNS.MISSING_SEED"]
+
+
 def test_optional_real_aws_240_bundle_integrity() -> None:
     env_root = os.environ.get("AWS_TEST_BUNDLE_ROOT", "").strip()
     if not env_root:

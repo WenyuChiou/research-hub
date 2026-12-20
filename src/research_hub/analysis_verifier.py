@@ -2408,12 +2408,12 @@ def _safe_under_root(candidate: str | Path, resolved_root: Path) -> tuple[Path |
     target = raw if raw.is_absolute() else (resolved_root / raw)
     if _is_linked_or_escaped(target, resolved_root):
         return None, "path escapes workspace or traverses symlink/junction"
+    abs_target = Path(os.path.abspath(target))
     try:
-        resolved = target.resolve()
-        resolved.relative_to(resolved_root)
-    except (OSError, ValueError):
+        rel = abs_target.relative_to(resolved_root)
+    except ValueError:
         return None, "path escapes workspace root"
-    return resolved, None
+    return resolved_root / rel, None
 
 
 def _parse_float(value: Any) -> float | None:
@@ -3416,8 +3416,29 @@ def _check_figures_gate(
             ref_sha = str(raw_ref_sha).strip().lower()
             if not ref_sha:
                 continue
+            checked_something = True
             ref_safe, ref_err = _safe_under_root(ref_path, root)
-            if ref_err or ref_safe is None or not ref_safe.is_file():
+            if ref_err or ref_safe is None:
+                findings.append(
+                    _make_finding(
+                        "FIGURES",
+                        "FAIL",
+                        "FIGURES.PATH_ESCAPE",
+                        f"{fid}:{ref_path}",
+                        ref_err or "unsafe path",
+                    )
+                )
+                continue
+            if not ref_safe.is_file():
+                findings.append(
+                    _make_finding(
+                        "FIGURES",
+                        "FAIL",
+                        "FIGURES.MISSING_ASSET",
+                        ref_path,
+                        f"referenced file {ref_path} for {fid} missing",
+                    )
+                )
                 continue
             actual_ref_sha, _ = _stream_sha256_and_size(ref_safe)
             if actual_ref_sha != ref_sha:
@@ -3985,12 +4006,63 @@ def verify_analysis(
                             _record_input(s_item.strip(), "data")
                         elif isinstance(s_item, dict) and str(s_item.get("path") or "").strip():
                             _record_input(str(s_item["path"]).strip(), "data")
+    for exp in exp_matrix.get("experiments", []) if isinstance(exp_matrix.get("experiments"), list) else []:
+        if not isinstance(exp, dict):
+            continue
+        status_str = str(exp.get("status") or "").strip().lower()
+        if status_str not in _COMPLETE_STATUSES:
+            continue
+        for key in ("output_path", "result_path", "metrics_path"):
+            val = exp.get(key)
+            if isinstance(val, str) and val.strip():
+                _record_input(val.strip(), "result")
+        for item in exp.get("outputs", []) if isinstance(exp.get("outputs"), list) else []:
+            rel_out = item.get("path") if isinstance(item, dict) else item
+            if isinstance(rel_out, str) and rel_out.strip():
+                _record_input(rel_out.strip(), "result")
+        for item in exp.get("inputs", []) if isinstance(exp.get("inputs"), list) else []:
+            rel_in = item.get("path") if isinstance(item, dict) else item
+            if isinstance(rel_in, str) and rel_in.strip():
+                _record_input(rel_in.strip(), "data")
+    for _cl_src, claims_data in claims_entries:
+        for cl in claims_data.get("claims", []) if isinstance(claims_data.get("claims"), list) else []:
+            if not isinstance(cl, dict):
+                continue
+            ev_type = str(cl.get("evidence_type") or "").strip()
+            c_status = str(cl.get("status") or "").strip()
+            if c_status == "supported" and ev_type in {"dataset_output", "run_receipt"}:
+                for art in cl.get("evidence_artifacts", []) if isinstance(cl.get("evidence_artifacts"), list) else []:
+                    art_p = art.get("path") if isinstance(art, dict) else art
+                    if isinstance(art_p, str) and art_p.strip():
+                        _record_input(art_p.strip(), "result")
     for dp in d_ctx.get("paths", set()):
         _record_input(dp, "data")
     for rp in res_seen:
         _record_input(rp, "result")
     for rf in run_files:
         _record_input(rf, "run")
+        if _is_linked_or_escaped(rf, root):
+            continue
+        try:
+            receipt = json.loads(rf.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(receipt, dict):
+            continue
+        for inp in receipt.get("inputs") or [] if isinstance(receipt.get("inputs"), list) else []:
+            inp_p = inp.get("path") if isinstance(inp, dict) else inp
+            if isinstance(inp_p, str) and inp_p.strip():
+                _record_input(inp_p.strip(), "data")
+        for out in receipt.get("outputs") or [] if isinstance(receipt.get("outputs"), list) else []:
+            out_p = out.get("path") if isinstance(out, dict) else out
+            if isinstance(out_p, str) and out_p.strip():
+                _record_input(out_p.strip(), "result")
+        execution = receipt.get("execution")
+        if isinstance(execution, dict) and isinstance(execution.get("script_path"), str) and execution["script_path"].strip():
+            _record_input(execution["script_path"].strip(), "run")
+        design_rev = receipt.get("design_revision")
+        if isinstance(design_rev, dict) and isinstance(design_rev.get("brief_path"), str) and design_rev["brief_path"].strip():
+            _record_input(design_rev["brief_path"].strip(), "metadata")
 
     inputs_manifest = [manifest_by_rel[k][1] for k in sorted(manifest_by_rel.keys())]
     inputs_digest = _compute_inputs_digest(inputs_manifest)

@@ -281,3 +281,68 @@ def test_declared_directory_dataset_emits_discovery_rules_and_catches_new_file(t
     assert any("ANALYSIS006: unrecorded file raw/added_after.csv" in e for e in errs), errs
     assert {"root": ".", "pattern": ".research/projects/*/.paper/claims.yml"} in rep["discovery"]
     assert {"root": ".", "pattern": ".research/projects/*/runs/*.json"} in rep["discovery"]
+
+
+def test_missing_or_unsafe_hashed_figure_references_fail_closed(tmp_path: Path) -> None:
+    root, _ = _make_project(tmp_path)
+    fake_sha = "a" * 64
+    (root / ".paper" / "figures.yml").write_text(
+        "figures:\n"
+        "  - id: Fig1\n"
+        "    file: figures/fig1.svg\n"
+        "    supports_claims: [C1]\n"
+        "    generating_script:\n"
+        "      path: figures/deleted_plot.py\n"
+        f'      sha256: "{fake_sha}"\n'
+        "    source_data:\n"
+        "      - path: ../outside.csv\n"
+        f'        sha256: "{fake_sha}"\n',
+        encoding="utf-8",
+    )
+    rep = verify_analysis(root)
+    assert rep["verdict"] == "FAIL"
+    pairs = {(f["code"], f["target"]) for f in rep["findings"]}
+    assert ("FIGURES.MISSING_ASSET", "figures/deleted_plot.py") in pairs, pairs
+    assert ("FIGURES.PATH_ESCAPE", "Fig1:../outside.csv") in pairs, pairs
+
+
+def test_runs_verified_artifacts_are_snapshotted_in_inputs_manifest(tmp_path: Path) -> None:
+    root, _ = _make_project(tmp_path)
+    (root / "scripts").mkdir()
+    (root / "external_in").mkdir()
+    (root / "artifacts").mkdir()
+    fit_py = root / "scripts" / "fit.py"
+    fit_py.write_text("print('fit')\n", encoding="utf-8")
+    brief_md = root / ".research" / "design_brief.md"
+    brief_md.write_text("# Design\n", encoding="utf-8")
+    ext_in = root / "external_in" / "params.bin"
+    ext_in.write_bytes(b"params-v1")
+    nontab_out = root / "artifacts" / "model.bin"
+    nontab_out.write_bytes(b"model-v1")
+    (root / ".research" / "runs" / "run_01.json").write_text(
+        json.dumps({
+            "run_id": "run_01",
+            "execution": {
+                "status": "completed",
+                "script_path": "scripts/fit.py",
+                "script_sha256": _sha256_size(fit_py)[0],
+            },
+            "design_revision": {
+                "brief_path": ".research/design_brief.md",
+                "brief_sha256": _sha256_size(brief_md)[0],
+            },
+            "inputs": [{"path": "external_in/params.bin", "sha256": _sha256_size(ext_in)[0]}],
+            "outputs": [{"path": "artifacts/model.bin", "sha256": _sha256_size(nontab_out)[0]}],
+        }),
+        encoding="utf-8",
+    )
+    rep = verify_analysis(root)
+    schema = json.loads(SCHEMA_A.read_text(encoding="utf-8"))
+    jsonschema.validate(rep, schema)
+    recorded = {entry["path"] for entry in rep["inputs_manifest"]}
+    assert {"scripts/fit.py", ".research/design_brief.md", "external_in/params.bin", "artifacts/model.bin"} <= recorded, recorded
+    assert _reference_validate_audit(rep, root) == []
+
+    fit_py.write_text("print('modified fit')\n", encoding="utf-8")
+    errs = _reference_validate_audit(rep, root)
+    assert any("ANALYSIS005: stale scripts/fit.py" in e for e in errs), errs
