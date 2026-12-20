@@ -108,6 +108,24 @@
         "provenance_na_reason": {
           "type": "string",
           "pattern": "^not[-_\\s]?applicable\\s*:\\s*\\S+"
+        },
+        "print_width_in": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Target printed width in inches for TVE FIG012 legibility auditing."
+        },
+        "min_print_pt": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional override for minimum printed text size in pt (defaults to TVE PRINT_MIN_PT)."
+        },
+        "palette": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^#?[0-9a-fA-F]{6}$"
+          },
+          "description": "Explicit diagram/plot role colors checked for color-blindness separation by TVE check_palette.py."
         }
       }
     }

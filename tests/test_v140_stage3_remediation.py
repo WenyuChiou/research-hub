@@ -239,7 +239,7 @@ def test_brief_to_docx_strips_frontmatter_keeps_risk_cells_unshaded_and_places_t
         [node, "-e", "require.resolve('docx')"],
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=30,
     )
     if docx_check.returncode != 0:
         pytest.skip("docx npm package not installed in NODE_PATH")
