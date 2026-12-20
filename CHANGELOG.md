@@ -12,13 +12,15 @@
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-19
+
 ### Added
 - Compare the saved DOI, title and year on request. Locate exact quotes in saved text or abstracts and record a human assessment for each linked source.
 - Preview project file imports, keep original lists and attachments, and compare saved copies with a local import receipt.
 - Use the labeled workspace search on desktop or mobile to find local papers, switch projects or run commands.
 
 ### Changed
-- Updated skill guidance ships with plugin cache version `0.5.66`. The Python package version remains unchanged.
+- Published Python package version `1.14.0` alongside plugin cache version `0.5.66`.
 - The workstation separates included studies and linked references from confirmed evidence. The first review points to the unsupported claim.
 - The citation CLI surfaces one priority check first. Use MCP `view="summary"` for counts and an occurrence ID without returning manuscript excerpts. The existing full result remains available. Use `--inputs-only` or `inputs_only=True` to skip automatic corpus and connector reads.
 
