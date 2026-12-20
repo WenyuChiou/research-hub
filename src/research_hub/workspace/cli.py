@@ -191,6 +191,10 @@ def add_workspace_parsers(subparsers):
                 parser.add_argument("--bib")
                 parser.add_argument("--highlights")
                 parser.add_argument("--abstract")
+                parser.add_argument("--analysis-audit")
+                parser.add_argument("--require-analysis-audit", action="store_true")
+                parser.add_argument("--analysis-waiver")
+                parser.add_argument("--analysis-accept-warn", nargs="*")
             if resource == "manuscript" and operation == "apply-pass":
                 parser.add_argument("--pass-dir", required=True)
                 parser.add_argument("--manuscript")
@@ -333,10 +337,19 @@ def dispatch_workspace(args) -> int:
                 values["outbound_guard"] = True
         if resource == "manuscript" and operation == "check":
             values["stage"] = args.stage
-            for key in ("response", "tracked", "bib", "highlights", "abstract"):
+            for key in ("response", "tracked", "bib", "highlights", "abstract", "analysis_audit", "analysis_waiver"):
                 val = getattr(args, key, None)
                 if val is not None:
                     values[key] = val
+            if getattr(args, "require_analysis_audit", False):
+                values["require_analysis_audit"] = True
+            raw_accept = getattr(args, "analysis_accept_warn", None)
+            if raw_accept:
+                codes: list[str] = []
+                for entry in raw_accept:
+                    codes.extend(part.strip() for part in str(entry).split(",") if part.strip())
+                if codes:
+                    values["analysis_accept_warn"] = codes
         if resource == "manuscript" and operation == "apply-pass":
             values["pass_dir"] = args.pass_dir
             values["docx_mode"] = args.docx_mode

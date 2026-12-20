@@ -50,6 +50,50 @@ _EMBEDDED_FIGURE_SENTINELS = frozenset({
     "embedded-in-supporting-information",
     "embedded-in-presentation",
 })
+_PLACEHOLDER_PROJECT_IDS = frozenset({"", "replace-with-project-id", "todo", "tbd", "<project-id>"})
+_INPUT_ROLE_PRIORITY = {"metadata": 0, "data": 1, "result": 2, "run": 3, "figure": 4}
+_HASH_CHUNK_BYTES = 1024 * 1024
+
+
+def _stream_sha256_and_size(path: Path) -> tuple[str, int]:
+    """Compute SHA-256 and byte size in 1 MiB chunks without loading whole files."""
+    digest = hashlib.sha256()
+    total = 0
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(_HASH_CHUNK_BYTES)
+            if not chunk:
+                break
+            digest.update(chunk)
+            total += len(chunk)
+    return digest.hexdigest(), total
+
+
+def _clean_project_id(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    val = raw.strip()
+    if not val or val.lower() in _PLACEHOLDER_PROJECT_IDS:
+        return None
+    return val
+
+
+def _extract_project_id(manifest: dict[str, Any] | None) -> str | None:
+    if not isinstance(manifest, dict):
+        return None
+    proj = manifest.get("project")
+    if isinstance(proj, dict) and "id" in proj:
+        return _clean_project_id(proj.get("id"))
+    for key in ("project_id", "id"):
+        if key in manifest:
+            return _clean_project_id(manifest.get(key))
+    return None
+
+
+def _compute_inputs_digest(manifest: list[dict[str, Any]]) -> str:
+    canonical = [{"path": item["path"], "sha256": item["sha256"], "size": item["size"]} for item in manifest]
+    encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 _KEY_VAL_PAIR_RE = re.compile(
     r"\b([A-Za-z][A-Za-z0-9_]{0,31})\s*[:=]\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)(?![A-Za-z0-9_.])"
 )
@@ -2503,6 +2547,8 @@ def _collect_data_specs(
     data_dict: dict[str, Any],
     explicit_data: list[Path] | None,
     findings: list[dict[str, str]],
+    *,
+    expanded_dirs_out: set[str] | None = None,
 ) -> tuple[list[tuple[Path, dict[str, Any]]], set[Path]]:
     specs: list[tuple[Path, dict[str, Any]]] = []
     seen: set[Path] = set()
@@ -2517,6 +2563,10 @@ def _collect_data_specs(
                 findings.append(_make_finding("DATA", "FAIL", "DATA.PATH_ESCAPE", raw_path, err or "unsafe path"))
             return
         if safe_p.is_dir():
+            if not explicit_data and expanded_dirs_out is not None:
+                rel_dir = "." if safe_p.resolve() == root.resolve() else _rel_display(safe_p, root)
+                if rel_dir and not rel_dir.startswith("..") and not os.path.isabs(rel_dir):
+                    expanded_dirs_out.add(rel_dir)
             for pat in ("*.csv", "*.tsv", "*.jsonl", "*.json"):
                 for child in sorted(safe_p.glob(pat)):
                     if child.is_file() and not _is_linked_or_escaped(child, root):
@@ -2592,9 +2642,10 @@ def _check_data_gate(
     initial_findings: list[dict[str, str]],
 ) -> tuple[str, str, list[dict[str, str]], dict[str, Any]]:
     findings: list[dict[str, str]] = list(initial_findings)
-    specs, seen_files = _collect_data_specs(root, data_dict, explicit_data, findings)
+    expanded_dirs: set[str] = set()
+    specs, seen_files = _collect_data_specs(root, data_dict, explicit_data, findings, expanded_dirs_out=expanded_dirs)
     if not specs and not findings:
-        return "SKIP", "no datasets declared or found under data/", findings, {"datasets": [], "paths": set()}
+        return "SKIP", "no datasets declared or found under data/", findings, {"datasets": [], "paths": set(), "expanded_dirs": sorted(expanded_dirs)}
 
     dataset_stats: list[dict[str, Any]] = []
     # cohort_prefix -> bucket (train|val|test) -> set of IDs
@@ -2735,7 +2786,7 @@ def _check_data_gate(
     else:
         total_rows = sum(d["rows"] for d in dataset_stats)
         summary = f"{len(dataset_stats)} dataset(s) verified ({total_rows} rows)"
-    return status, summary, findings, {"datasets": dataset_stats, "paths": seen_files}
+    return status, summary, findings, {"datasets": dataset_stats, "paths": seen_files, "expanded_dirs": sorted(expanded_dirs)}
 
 
 def _walk_numeric_nodes(obj: Any, prefix: str, sink: list[tuple[str, dict[str, Any]]]) -> None:
@@ -3330,8 +3381,76 @@ def _check_figures_gate(
                     findings.append(_make_finding("FIGURES", "FAIL", "FIGURES.PATH_ESCAPE", f"{fid}:{check_target}", err or "unsafe path"))
                 elif not safe_p.is_file() or safe_p.stat().st_size == 0:
                     findings.append(_make_finding("FIGURES", "FAIL", "FIGURES.MISSING_ASSET", check_target, f"asset {fid} missing or 0 bytes"))
+                else:
+                    hash_key = "document_sha256" if f_str in _EMBEDDED_FIGURE_SENTINELS else "figure_sha256"
+                    expected_sha = fig.get(hash_key)
+                    if expected_sha is not None and str(expected_sha).strip():
+                        expected_norm = str(expected_sha).strip().lower()
+                        actual_sha, _ = _stream_sha256_and_size(safe_p)
+                        if actual_sha != expected_norm:
+                            findings.append(
+                                _make_finding(
+                                    "FIGURES",
+                                    "FAIL",
+                                    "FIGURES.HASH_MISMATCH",
+                                    check_target,
+                                    f"{hash_key} mismatch for {fid}: expected {expected_norm}, got {actual_sha}",
+                                )
+                            )
             elif f_str in _EMBEDDED_FIGURE_SENTINELS:
                 findings.append(_make_finding("FIGURES", "WARN", "FIGURES.MISSING_ASSET", f"{fsrc}:{fid}", f"embedded asset {fid} missing document_path"))
+
+        # Check optional generating_script / source_data embedded SHA-256 digests
+        ref_specs: list[Any] = []
+        if fig.get("generating_script") is not None:
+            ref_specs.append(fig.get("generating_script"))
+        if isinstance(fig.get("source_data"), list):
+            ref_specs.extend(fig.get("source_data"))
+        for ref_item in ref_specs:
+            if not isinstance(ref_item, dict):
+                continue
+            ref_path = str(ref_item.get("path") or "").strip()
+            raw_ref_sha = ref_item.get("sha256")
+            if not ref_path or raw_ref_sha is None:
+                continue
+            ref_sha = str(raw_ref_sha).strip().lower()
+            if not ref_sha:
+                continue
+            checked_something = True
+            ref_safe, ref_err = _safe_under_root(ref_path, root)
+            if ref_err or ref_safe is None:
+                findings.append(
+                    _make_finding(
+                        "FIGURES",
+                        "FAIL",
+                        "FIGURES.PATH_ESCAPE",
+                        f"{fid}:{ref_path}",
+                        ref_err or "unsafe path",
+                    )
+                )
+                continue
+            if not ref_safe.is_file():
+                findings.append(
+                    _make_finding(
+                        "FIGURES",
+                        "FAIL",
+                        "FIGURES.MISSING_ASSET",
+                        ref_path,
+                        f"referenced file {ref_path} for {fid} missing",
+                    )
+                )
+                continue
+            actual_ref_sha, _ = _stream_sha256_and_size(ref_safe)
+            if actual_ref_sha != ref_sha:
+                findings.append(
+                    _make_finding(
+                        "FIGURES",
+                        "FAIL",
+                        "FIGURES.HASH_MISMATCH",
+                        ref_path,
+                        f"sha256 mismatch for {fid} reference {ref_path}: expected {ref_sha}, got {actual_ref_sha}",
+                    )
+                )
 
         supports = fig.get("supports_claims")
         if isinstance(supports, list) and supports:
@@ -3715,7 +3834,12 @@ def verify_analysis(
             "ok": False,
             "verdict": "FAIL",
             "project_root": str(project_root),
+            "project_id": None,
+            "project_scopes": [],
             "checked_at": datetime.now(timezone.utc).isoformat(),
+            "inputs_manifest": [],
+            "inputs_digest": _compute_inputs_digest([]),
+            "discovery": [],
             "counts": {"fail": 1, "warn": 0, "skip": 3, "pass": 0},
             "gates": {g: {"status": "FAIL" if g == "DATA" else "SKIP", "summary": "invalid project root"} for g in ("DATA", "STATS", "RUNS", "FIGURES")},
             "findings": [_make_finding("DATA", "FAIL", "DATA.INVALID_ROOT", str(project_root), "project root missing or unsafe")],
@@ -3737,12 +3861,14 @@ def verify_analysis(
             return None
         return loaded or {}
 
+    proj_manifest = _safe_load(Path(".research") / "project_manifest.yml", "RUNS", "RUNS.PATH_ESCAPE", "RUNS.INVALID_YAML")
     data_dict = _safe_load(Path(".research") / "data_dictionary.yml", "DATA", "DATA.PATH_ESCAPE", "DATA.INVALID_YAML") or {}
     exp_matrix = _safe_load(Path(".research") / "experiment_matrix.yml", "RUNS", "RUNS.PATH_ESCAPE", "RUNS.INVALID_YAML") or {}
 
     claims_entries: list[tuple[str, dict[str, Any]]] = []
     figures_entries: list[tuple[str, dict[str, Any]]] = []
     run_files: list[Path] = []
+    scanned_project_dirs: list[str] = []
 
     def _scan_meta_scope(prefix: Path) -> None:
         cl = _safe_load(prefix / ".paper" / "claims.yml", "RUNS", "RUNS.PATH_ESCAPE", "RUNS.INVALID_YAML")
@@ -3764,6 +3890,7 @@ def verify_analysis(
     if projects_root.is_dir() and not _is_linked_or_escaped(projects_root, root):
         for pdir in sorted(projects_root.iterdir()):
             if pdir.is_dir() and not _is_linked_or_escaped(pdir, root):
+                scanned_project_dirs.append(pdir.name)
                 rel_p = pdir.relative_to(root)
                 _scan_meta_scope(rel_p)
                 pruns = pdir / "runs"
@@ -3800,12 +3927,188 @@ def verify_analysis(
         verdict = "PASS"
     ok = (fail_n == 0) and (not strict or (warn_n == 0 and pass_n > 0))
 
+    project_id = _extract_project_id(proj_manifest)
+    scope_set: set[str] = set()
+    if project_id:
+        scope_set.add(project_id)
+    for pid_dir in scanned_project_dirs:
+        cleaned_pid = _clean_project_id(pid_dir)
+        if cleaned_pid:
+            scope_set.add(cleaned_pid)
+    project_scopes = sorted(scope_set)
+
+    excluded_dest_norm: str | None = None
+    if write_report is not None:
+        wrp = Path(write_report)
+        wr_abs = wrp if wrp.is_absolute() else (root / wrp)
+        try:
+            excluded_dest_norm = os.path.normcase(str(wr_abs.resolve()))
+        except OSError:
+            excluded_dest_norm = None
+
+    manifest_by_rel: dict[str, tuple[int, dict[str, Any]]] = {}
+
+    def _record_input(raw_path: Path | str, role: str) -> None:
+        safe_p, err = _safe_under_root(raw_path, root)
+        if err or safe_p is None or not safe_p.is_file():
+            return
+        try:
+            resolved_norm = os.path.normcase(str(safe_p.resolve()))
+        except OSError:
+            return
+        if excluded_dest_norm is not None and resolved_norm == excluded_dest_norm:
+            return
+        rel_posix = _rel_display(safe_p, root)
+        if not rel_posix or rel_posix.startswith("..") or os.path.isabs(rel_posix):
+            return
+        prio = _INPUT_ROLE_PRIORITY.get(role, 99)
+        prev = manifest_by_rel.get(rel_posix)
+        if prev is not None and prev[0] <= prio:
+            return
+        try:
+            sha, size = _stream_sha256_and_size(safe_p)
+        except OSError:
+            return
+        manifest_by_rel[rel_posix] = (prio, {"path": rel_posix, "sha256": sha, "size": size, "role": role})
+
+    for meta_rel in (
+        ".research/project_manifest.yml",
+        ".research/data_dictionary.yml",
+        ".research/experiment_matrix.yml",
+        ".paper/claims.yml",
+        ".paper/figures.yml",
+    ):
+        _record_input(meta_rel, "metadata")
+    for csrc, _ in claims_entries:
+        _record_input(csrc, "metadata")
+    for fsrc, fdata in figures_entries:
+        _record_input(fsrc, "metadata")
+        for grp_key in ("figures", "tables"):
+            grp = fdata.get(grp_key)
+            if not isinstance(grp, list):
+                continue
+            for fig in grp:
+                if not isinstance(fig, dict):
+                    continue
+                fpath = str(fig.get("file") or fig.get("path") or "").strip()
+                target_f = str(fig.get("document_path") or "").strip() if fpath in _EMBEDDED_FIGURE_SENTINELS else fpath
+                if target_f:
+                    _record_input(target_f, "figure")
+                gscript = fig.get("generating_script")
+                if isinstance(gscript, str) and gscript.strip():
+                    _record_input(gscript.strip(), "figure")
+                elif isinstance(gscript, dict) and str(gscript.get("path") or "").strip():
+                    _record_input(str(gscript["path"]).strip(), "figure")
+                sdata = fig.get("source_data")
+                if isinstance(sdata, list):
+                    for s_item in sdata:
+                        if isinstance(s_item, str) and s_item.strip():
+                            _record_input(s_item.strip(), "data")
+                        elif isinstance(s_item, dict) and str(s_item.get("path") or "").strip():
+                            _record_input(str(s_item["path"]).strip(), "data")
+    for exp in exp_matrix.get("experiments", []) if isinstance(exp_matrix.get("experiments"), list) else []:
+        if not isinstance(exp, dict):
+            continue
+        status_str = str(exp.get("status") or "").strip().lower()
+        if status_str not in _COMPLETE_STATUSES:
+            continue
+        for key in ("output_path", "result_path", "metrics_path"):
+            val = exp.get(key)
+            if isinstance(val, str) and val.strip():
+                _record_input(val.strip(), "result")
+        for item in exp.get("outputs", []) if isinstance(exp.get("outputs"), list) else []:
+            rel_out = item.get("path") if isinstance(item, dict) else item
+            if isinstance(rel_out, str) and rel_out.strip():
+                _record_input(rel_out.strip(), "result")
+        for item in exp.get("inputs", []) if isinstance(exp.get("inputs"), list) else []:
+            rel_in = item.get("path") if isinstance(item, dict) else item
+            if isinstance(rel_in, str) and rel_in.strip():
+                _record_input(rel_in.strip(), "data")
+    for _cl_src, claims_data in claims_entries:
+        for cl in claims_data.get("claims", []) if isinstance(claims_data.get("claims"), list) else []:
+            if not isinstance(cl, dict):
+                continue
+            ev_type = str(cl.get("evidence_type") or "").strip()
+            c_status = str(cl.get("status") or "").strip()
+            if c_status == "supported" and ev_type in {"dataset_output", "run_receipt"}:
+                for art in cl.get("evidence_artifacts", []) if isinstance(cl.get("evidence_artifacts"), list) else []:
+                    art_p = art.get("path") if isinstance(art, dict) else art
+                    if isinstance(art_p, str) and art_p.strip():
+                        _record_input(art_p.strip(), "result")
+    for dp in d_ctx.get("paths", set()):
+        _record_input(dp, "data")
+    for rp in res_seen:
+        _record_input(rp, "result")
+    for rf in run_files:
+        _record_input(rf, "run")
+        if _is_linked_or_escaped(rf, root):
+            continue
+        try:
+            receipt = json.loads(rf.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(receipt, dict):
+            continue
+        for inp in receipt.get("inputs") or [] if isinstance(receipt.get("inputs"), list) else []:
+            inp_p = inp.get("path") if isinstance(inp, dict) else inp
+            if isinstance(inp_p, str) and inp_p.strip():
+                _record_input(inp_p.strip(), "data")
+        for out in receipt.get("outputs") or [] if isinstance(receipt.get("outputs"), list) else []:
+            out_p = out.get("path") if isinstance(out, dict) else out
+            if isinstance(out_p, str) and out_p.strip():
+                _record_input(out_p.strip(), "result")
+        execution = receipt.get("execution")
+        if isinstance(execution, dict) and isinstance(execution.get("script_path"), str) and execution["script_path"].strip():
+            _record_input(execution["script_path"].strip(), "run")
+        design_rev = receipt.get("design_revision")
+        if isinstance(design_rev, dict) and isinstance(design_rev.get("brief_path"), str) and design_rev["brief_path"].strip():
+            _record_input(design_rev["brief_path"].strip(), "metadata")
+
+    inputs_manifest = [manifest_by_rel[k][1] for k in sorted(manifest_by_rel.keys())]
+    inputs_digest = _compute_inputs_digest(inputs_manifest)
+
+    discovery: list[dict[str, str]] = [
+        {"root": ".", "pattern": ".research/project_manifest.yml"},
+        {"root": ".", "pattern": ".research/data_dictionary.yml"},
+        {"root": ".", "pattern": ".research/experiment_matrix.yml"},
+        {"root": ".", "pattern": ".paper/claims.yml"},
+        {"root": ".", "pattern": ".paper/figures.yml"},
+        {"root": ".research/runs", "pattern": "*.json"},
+        {"root": ".", "pattern": ".research/projects/*/.paper/claims.yml"},
+        {"root": ".", "pattern": ".research/projects/*/.paper/figures.yml"},
+        {"root": ".", "pattern": ".research/projects/*/runs/*.json"},
+    ]
+    for pid_dir in scanned_project_dirs:
+        discovery.append({"root": f".research/projects/{pid_dir}", "pattern": ".paper/claims.yml"})
+        discovery.append({"root": f".research/projects/{pid_dir}", "pattern": ".paper/figures.yml"})
+        discovery.append({"root": f".research/projects/{pid_dir}/runs", "pattern": "*.json"})
+    if not data_paths:
+        for droot in ["data", *d_ctx.get("expanded_dirs", [])]:
+            for pat in ("*.csv", "*.tsv", "*.jsonl", "*.json"):
+                discovery.append({"root": droot, "pattern": pat})
+    if not result_paths:
+        for pat in ("*.json", "*.csv", "*.tsv"):
+            discovery.append({"root": "results", "pattern": pat})
+    deduped_discovery: list[dict[str, str]] = []
+    seen_rules: set[tuple[str, str]] = set()
+    for rule in discovery:
+        key = (rule["root"], rule["pattern"])
+        if key not in seen_rules:
+            seen_rules.add(key)
+            deduped_discovery.append(rule)
+    discovery = deduped_discovery
+
     report: dict[str, Any] = {
         "schema_version": TOOL_VERSION,
         "ok": ok,
         "verdict": verdict,
         "project_root": str(root),
+        "project_id": project_id,
+        "project_scopes": project_scopes,
         "checked_at": datetime.now(timezone.utc).isoformat(),
+        "inputs_manifest": inputs_manifest,
+        "inputs_digest": inputs_digest,
+        "discovery": discovery,
         "counts": {"fail": fail_n, "warn": warn_n, "pass": pass_n, "skip": skip_n},
         "gates": gates,
         "findings": findings,

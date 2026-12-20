@@ -8,7 +8,37 @@
     "ok": { "type": "boolean" },
     "verdict": { "type": "string", "enum": ["PASS", "WARN", "FAIL", "SKIP"] },
     "project_root": { "type": "string" },
+    "project_id": { "type": ["string", "null"] },
+    "project_scopes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "checked_at": { "type": "string" },
+    "inputs_manifest": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "size", "role"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+          "size": { "type": "integer", "minimum": 0 },
+          "role": { "type": "string", "enum": ["metadata", "data", "result", "run", "figure"] }
+        }
+      }
+    },
+    "inputs_digest": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+    "discovery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["root", "pattern"],
+        "properties": {
+          "root": { "type": "string", "minLength": 1 },
+          "pattern": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "counts": {
       "type": "object",
       "required": ["fail", "warn", "pass", "skip"],

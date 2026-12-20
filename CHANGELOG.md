@@ -12,6 +12,20 @@
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-20
+
+### Added
+- Additive snapshot provenance fields on `analysis_audit.json` (`schema_version` remains `"analysis_verifier.v1"`): `project_id`, `project_scopes`, chunked-streaming `inputs_manifest` (with `path`, `sha256`, `size`, `role`, excluding the report file itself), `inputs_digest`, and replayable `discovery` rules. Updated both copies of `analysis-audit.schema.json` and added a stdlib reference validator contract test.
+- Authoritative `FIGURES.HASH_MISMATCH` verification in `analysis_verifier.py` for `figure_sha256`, `document_sha256`, `generating_script.sha256`, and `source_data[].sha256`, plus optional `print_width_in`, `min_print_pt`, and explicit `palette` fields in `figures.schema.json`.
+- Version-aware `WritingAdapter.manuscript_check` forwarding for `academic-writing-skills >= 2.5.0` (`--analysis-audit`, `--require-analysis-audit`, `--analysis-waiver`, `--analysis-accept-warn`), explicit `analysis_audit: "not_performed"` reporting (or `adapter_outdated` when audit flags are requested) on `< 2.5.0` bundles, `checked_files` tracking for `.research/analysis_audit.json`, and 180s submission timeout.
+- Added `tests/fixtures/unsafe_paths_vectors.json`, `tests/test_analysis_audit_v115_contract.py`, and `tests/test_writing_adapter_v240.py`.
+
+### Changed
+- Published Python package version `1.15.0` alongside plugin cache version `0.5.67` (incorporates `notebooklm-py==0.8.7` from #343, `rookie-cookies>=0.5.9,<1` from #324, and `peter-evans/create-pull-request@8.1.4` from #366).
+
+### Fixed
+- Raised `node -e "require.resolve('docx')"` probe timeout from 10s to 30s in `tests/test_v140_stage3_remediation.py` to prevent Windows CI runner contention flakes.
+
 ## [1.14.0] - 2026-12-19
 
 ### Added

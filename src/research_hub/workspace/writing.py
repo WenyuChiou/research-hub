@@ -544,7 +544,7 @@ class WritingAdapter:
             verified.verify_file(rel_sibling)
         return script
 
-    def _run_verified_script(self, verified: WritingAdapter, workspace, script_name: str, script_args: list[str], *, label: str) -> tuple[int, dict | list]:
+    def _run_verified_script(self, verified: WritingAdapter, workspace, script_name: str, script_args: list[str], *, label: str, timeout: int = 90) -> tuple[int, dict | list]:
         rel_script = PREFIX + "scripts/" + script_name
         if rel_script not in verified.manifest.get("files", {}):
             raise WorkspaceError(f"Writing bundle lacks required script {script_name}", "adapter_invalid")
@@ -552,7 +552,7 @@ class WritingAdapter:
         bootstrap = "import runpy,sys; sys.path.insert(0,sys.argv[1]); sys.argv=sys.argv[2:]; runpy.run_path(sys.argv[0],run_name='__main__')"
         args = [sys.executable, "-I", "-c", bootstrap, str(script.parent), str(script), *script_args]
         try:
-            result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=90, cwd=workspace.root, shell=False)
+            result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=timeout, cwd=workspace.root, shell=False)
         except subprocess.TimeoutExpired as exc:
             raise WorkspaceError(f"{label} timed out; no PASS recorded", "timeout") from exc
         raw_out = result.stdout.strip()
@@ -1072,6 +1072,15 @@ class WritingAdapter:
             "semantic_acceptance": "not_performed",
         }
 
+    @staticmethod
+    def _skill_version_at_least(manifest: dict, target: tuple[int, int, int]) -> bool:
+        raw = str(manifest.get("skill_version") or "").strip()
+        parts = re.findall(r"\d+", raw.split("-", 1)[0])
+        if len(parts) < 2:
+            return False
+        parsed = (int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) >= 3 else 0)
+        return parsed >= target
+
     def manuscript_check(
         self,
         workspace,
@@ -1085,10 +1094,28 @@ class WritingAdapter:
         bib: str | None = None,
         highlights: str | None = None,
         abstract: str | None = None,
+        analysis_audit: str | None = None,
+        require_analysis_audit: bool = False,
+        analysis_waiver: str | None = None,
+        analysis_accept_warn: list[str] | None = None,
     ) -> dict:
         if stage not in CHECK_STAGES:
             raise WorkspaceError("Unsupported check stage; choose draft, revision, or submission")
+        if not isinstance(require_analysis_audit, bool):
+            raise WorkspaceError("require_analysis_audit must be a boolean")
         verified = WritingAdapter(self.root)
+        supports_analysis_audit = self._skill_version_at_least(verified.manifest, (2, 5, 0))
+        requested_audit_controls = (
+            require_analysis_audit
+            or analysis_audit is not None
+            or analysis_waiver is not None
+            or bool(analysis_accept_warn)
+        )
+        if requested_audit_controls and not supports_analysis_audit:
+            raise WorkspaceError(
+                "Installed academic-writing-skills bundle (<2.5.0) does not support analysis_audit verification; upgrade academic-writing-skills to >=2.5.0",
+                "adapter_outdated",
+            )
         state = self.bind(workspace, project_id)
         manuscript_path = self._resolve_manuscript(workspace, project_id, manuscript)
         checked_files: dict[str, str] = {
@@ -1120,14 +1147,47 @@ class WritingAdapter:
                 checked_files[resolved.relative_to(workspace.root).as_posix()] = file_hash(resolved)
                 script_args += [flag, str(resolved)]
 
+        if supports_analysis_audit:
+            if analysis_audit is not None:
+                if not isinstance(analysis_audit, str) or not analysis_audit.strip():
+                    raise WorkspaceError("analysis_audit must be a non-empty relative path")
+                resolved_aa = safe_path(workspace.root, analysis_audit, exists=True)
+                checked_files[resolved_aa.relative_to(workspace.root).as_posix()] = file_hash(resolved_aa)
+                script_args += ["--analysis-audit", str(resolved_aa)]
+            else:
+                default_aa = workspace.root / ".research" / "analysis_audit.json"
+                if default_aa.is_file():
+                    resolved_aa = safe_path(workspace.root, ".research/analysis_audit.json", exists=True)
+                    checked_files[resolved_aa.relative_to(workspace.root).as_posix()] = file_hash(resolved_aa)
+            if require_analysis_audit:
+                script_args.append("--require-analysis-audit")
+            if analysis_waiver is not None:
+                if not isinstance(analysis_waiver, str) or not analysis_waiver.strip():
+                    raise WorkspaceError("analysis_waiver must be a non-empty string")
+                script_args += ["--analysis-waiver", analysis_waiver]
+            if analysis_accept_warn is not None:
+                if (
+                    not isinstance(analysis_accept_warn, list)
+                    or any(not isinstance(code, str) or not code.strip() for code in analysis_accept_warn)
+                ):
+                    raise WorkspaceError("analysis_accept_warn must be a list of non-empty warning code strings")
+                if analysis_accept_warn:
+                    script_args += ["--analysis-accept-warn", ",".join(c.strip() for c in analysis_accept_warn)]
+
+        check_timeout = 180 if stage == "submission" else 90
         returncode, report = self._run_verified_script(
-            verified, workspace, "manuscript_check.py", script_args, label="Unified manuscript check"
+            verified, workspace, "manuscript_check.py", script_args, label="Unified manuscript check", timeout=check_timeout
         )
         if file_hash(state) != state_hash or any(
             file_hash(safe_path(workspace.root, rel, exists=True)) != expected
             for rel, expected in checked_files.items()
         ):
             raise WorkspaceError("Input changed during manuscript check; report is stale", "stale_input")
+        if not supports_analysis_audit:
+            analysis_audit_status = "not_performed"
+        else:
+            aa_meta = (report.get("metadata") or {}).get("analysis_audit") if isinstance(report, dict) else None
+            analysis_audit_status = aa_meta.get("status") if isinstance(aa_meta, dict) and aa_meta.get("status") else "not_performed"
         return {
             "ok": returncode == 0,
             "exit_code": returncode,
@@ -1137,6 +1197,7 @@ class WritingAdapter:
             "adapter_sha256": verified.sha256,
             "manuscript_state_sha256": state_hash,
             "checked_files": checked_files,
+            "analysis_audit": analysis_audit_status,
             "semantic_acceptance": "not_performed",
         }
 
