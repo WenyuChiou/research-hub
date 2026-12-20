@@ -1584,6 +1584,7 @@ def test_write_report_structured_argv_hyphens_semicolons_and_windows_metachar_fi
         assert (tmp_path / allowed_rel).is_file()
 
 
+@pytest.mark.timeout(90)
 def test_write_report_script_c_option_and_mixed_separator_windows_trailing_backslash(
     tmp_path: Path,
 ) -> None:

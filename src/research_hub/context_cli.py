@@ -19,7 +19,6 @@ import glob as _glob
 import json
 import os
 import re
-import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -201,30 +200,19 @@ def _is_linked_or_escaped(target: Path, workspace_root: Path) -> bool:
         rel = abs_target.relative_to(abs_root)
     except ValueError:
         return True
+    cur = abs_root
     try:
-        root_st = abs_root.lstat()
-        if stat.S_ISLNK(root_st.st_mode) or bool(getattr(root_st, "st_file_attributes", 0) & 0x400):
+        if cur.is_symlink() or (cur.exists() and (getattr(cur.lstat(), "st_file_attributes", 0) & 0x400)):
             return True
     except OSError:
         return True
-    cur = abs_root
-    all_exist = True
     for part in rel.parts:
         cur = cur / part
         try:
-            st = cur.lstat()
-        except (FileNotFoundError, NotADirectoryError):
-            all_exist = False
-            break
-        except OSError as exc:
-            if getattr(exc, "winerror", None) in (2, 3, 123):
-                all_exist = False
-                break
+            if cur.is_symlink() or (cur.exists() and (getattr(cur.lstat(), "st_file_attributes", 0) & 0x400)):
+                return True
+        except OSError:
             return True
-        if stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400):
-            return True
-    if not all_exist:
-        return False
     try:
         return abs_target.resolve() != (abs_root.resolve() / rel)
     except OSError:

@@ -2408,12 +2408,12 @@ def _safe_under_root(candidate: str | Path, resolved_root: Path) -> tuple[Path |
     target = raw if raw.is_absolute() else (resolved_root / raw)
     if _is_linked_or_escaped(target, resolved_root):
         return None, "path escapes workspace or traverses symlink/junction"
-    abs_target = Path(os.path.abspath(target))
     try:
-        rel = abs_target.relative_to(resolved_root)
-    except ValueError:
+        resolved = target.resolve()
+        resolved.relative_to(resolved_root)
+    except (OSError, ValueError):
         return None, "path escapes workspace root"
-    return resolved_root / rel, None
+    return resolved, None
 
 
 def _parse_float(value: Any) -> float | None:
