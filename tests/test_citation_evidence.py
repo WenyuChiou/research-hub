@@ -332,3 +332,77 @@ def test_vancouver_initials_keep_the_numbered_paper(tmp_path, author, surname):
     result = extract_manuscript_citations(ms, bib_path=bib)
     assert result["occurrences"][0]["ref_id"] == "paper"
     assert result["references"][0]["doi"] == "10.1000/urban"
+
+
+def _surname_citations(tmp_path, authors, text):
+    ms, bib = tmp_path / "paper.md", tmp_path / "paper.bib"
+    ms.write_text(text, encoding="utf-8")
+    bib.write_text("".join(
+        f"@article{{ref{i}, author={{{name}}}, year={{2023}}, title={{Study {i}}}, doi={{10.1000/example{i}}}}}\n"
+        for i, name in enumerate(authors)
+    ), encoding="utf-8")
+    result = extract_manuscript_citations(ms, bib_path=bib)
+    return [o["ref_id"] for o in result["occurrences"]]
+
+
+@pytest.mark.parametrize(("author", "surname"), [("Al Gore", "Gore"), ("Van Nguyen", "Nguyen"),
+                                                 ("João da Silva", "Silva"), ("da Silva, João", "Silva")])
+def test_human_name_variants_keep_author_year_and_numbered_links(tmp_path, author, surname):
+    assert _surname_citations(tmp_path, [author], f"See ({surname}, 2023).") == ["ref0"]
+    assert _surname_citations(
+        tmp_path, [author], f"See [1].\n\n# References\n\n[1] {surname}, A. (2023). Study 0. Science."
+    ) == ["ref0"]
+
+
+def test_short_surname_match_requires_a_unique_author_and_exact_names_win(tmp_path):
+    names = ["João da Silva", "Maria de Silva"]
+    text = "See (Silva, 2023). Also (da Silva, 2023). And (de Silva, 2023)."
+    assert _surname_citations(tmp_path, names, text) == [None, "ref0", "ref1"]
+    assert _surname_citations(tmp_path, names + ["Eva Silva"], text) == ["ref2", "ref0", "ref1"]
+    assert _surname_citations(tmp_path, ["João da Silva"], "See (de Silva, 2023).") == [None]
+    assert _surname_citations(
+        tmp_path, ["João da Silva", "Jane Jones and Eva Silva"], "See (Silva, 2023)."
+    ) == ["ref0"]
+
+
+def test_omitted_particle_requires_an_unambiguous_exact_title(tmp_path):
+    bib = "@article{urban, author={João da Silva}, year={2023}, title={Urban models}, doi={10.1000/urban}}"
+    rendered = "Silva J. (2023a). Urban models. Hydrology."
+    result = _title_merge(tmp_path, [bib], [rendered])
+    assert [(r["ref_number"], r["doi"]) for r in result["references"]] == [(1, "10.1000/urban")]
+    for entries, text in [
+        ([bib], "de " + rendered),
+        ([bib], rendered.replace("Urban models", "Urban models in Europe")),
+        ([bib, bib.replace("urban", "other").replace("da Silva", "de Silva")], rendered),
+    ]:
+        result = _title_merge(tmp_path, entries, [text])
+        assert len(result["references"]) == len(entries) + 1
+
+
+def test_exact_surname_beats_an_optional_particle_in_title_matching(tmp_path):
+    bib = "@article{urban, author={João da Silva}, year={2023}, title={Urban models}, doi={10.1000/urban}}"
+    bare = bib.replace("urban", "bare").replace("João da", "Eva")
+    result = _title_merge(tmp_path, [bib, bare], ["Silva J. (2023a). Urban models. Hydrology."])
+    assert [(r["ref_id"], r["ref_number"]) for r in result["references"]] == [("urban", None), ("bare", 1)]
+
+
+@pytest.mark.parametrize(("name", "display"), [("O'Connor", "O’Connor"), ("García-Ruiz", "García‑Ruiz")])
+def test_typographic_name_variants_do_not_drop_numbered_dois(tmp_path, name, display):
+    assert _surname_citations(
+        tmp_path, [f"{name}, Alex"], f"See [1].\n\n# References\n\n[1] {display}, A. (2023). Study 0. Science."
+    ) == ["ref0"]
+
+
+def test_rendered_particle_matches_without_rewriting_bibtex_author(tmp_path):
+    ids = _surname_citations(tmp_path, ["Silva, João"],
+        "See [1]. Also (da Silva, 2023a).\n\n# References\n\n[1] da Silva, J. (2023a). Study 0. Science.")
+    assert ids == ["ref0", "ref0"]
+
+
+def test_compound_particle_can_start_a_sentence(tmp_path):
+    assert _surname_citations(
+        tmp_path, ["Joost van der Meer", "Jan Meer"], "See (Van der Meer, 2023). And (Meer, 2023).",
+    ) == ["ref0", "ref1"]
+    assert _surname_citations(
+        tmp_path, ["Joost van der Meer", "Jan Meer"], "Van der Meer (2023) reported the outcome.",
+    ) == ["ref0"]

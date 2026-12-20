@@ -710,7 +710,8 @@ def _parse_bibtex_authors(raw: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _extract_surname(author: str) -> str:
+def _extract_surname(author: str, *, omit_particles: bool = False) -> str:
+    author = author.replace("’", "'").replace("‑", "-").replace("‐", "-")
     first, comma, _ = author.partition(",")
     tokens = re.sub(r"\s+et\s+al\.?$", "", first.strip(), flags=re.IGNORECASE).split()
     if not tokens:
@@ -725,12 +726,19 @@ def _extract_surname(author: str) -> str:
     while len(tokens) > 1 and initial(tokens[-1]):
         tokens.pop()
     if comma and not initial(tokens[0]):
-        last = " ".join(tokens)
+        start = 0
     else:
         start = len(tokens) - 1
-        while start and tokens[start - 1].lower() in _PARTICLES and not initial(tokens[start - 1]):
+        # Al Gore and Van Nguyen have capitalized given names.
+        while start and tokens[start - 1] in _PARTICLES:
             start -= 1
-        last = " ".join(tokens[start:])
+        # "Van der Meer" retains the capitalized first part of the compound.
+        if start and start < len(tokens) - 1 and tokens[start - 1].lower() in _PARTICLES:
+            start -= 1
+    if omit_particles:
+        while start < len(tokens) - 1 and tokens[start].lower() in _PARTICLES:
+            start += 1
+    last = " ".join(tokens[start:])
     last = unicodedata.normalize("NFKD", last).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-zA-Z0-9'-]", "", last).lower()
 
@@ -1026,12 +1034,20 @@ def _merge_reference_lists(
     def title_key(ref: dict[str, Any]) -> tuple[str, str, str]:
         return normalize_title_unicode(ref["title"]), ref["first_author_surname"], ref["year"]
 
+    def short_key(ref, key):
+        authors = ref.get("authors")
+        short = _extract_surname(authors[0], omit_particles=True) if authors else ""
+        return key[0], short or key[1], key[2]
+
     merged = [for_matching(ref) for ref in bib_refs]
     rendered = [for_matching(ref) for ref in indoc_refs]
     bib_keys = [title_key(ref) for ref in merged]
     rendered_keys = [title_key(ref) for ref in rendered]
     bib_counts, rendered_counts = Counter(bib_keys), Counter(rendered_keys)
-    for r, key in zip(rendered, rendered_keys):
+    short_bib = [short_key(ref, key) for ref, key in zip(merged, bib_keys)]
+    short_rendered = [short_key(ref, key) for ref, key in zip(rendered, rendered_keys)]
+    short_bib_counts, short_rendered_counts = Counter(short_bib), Counter(short_rendered)
+    for r, key, short in zip(rendered, rendered_keys, short_rendered):
         matched_idx: int | None = None
         title_candidates = []
         for idx, existing in enumerate(merged):
@@ -1049,17 +1065,22 @@ def _merge_reference_lists(
             if idx >= len(bib_keys) or existing["source_kind"] != "bib":
                 continue
             bib_key = bib_keys[idx]
-            if not key[0] or not bib_key[0] or (key[1] and bib_key[1] and key[1] != bib_key[1]):
+            if not key[0] or not bib_key[0]:
                 continue
-            if "_citation_year" in r or "_citation_year" in existing:
-                # Map a style-specific suffix to a bare year only for a one-to-one
-                # match. Fuzzy matching can collapse titles that differ by a subtitle.
+            both_labeled = "_citation_year" in r and "_citation_year" in existing
+            if both_labeled and _citation_year(r) != _citation_year(existing):
+                continue
+            if key[1] and bib_key[1] and key[1] != bib_key[1]:
+                # A missing particle is safe only for one exact title/year on
+                # each side. Never equate two different explicit particles.
+                if (not all(short) or short != short_bib[idx]
+                        or short[1] not in (key[1], bib_key[1])
+                        or short_bib_counts[short] != 1 or short_rendered_counts[short] != 1):
+                    continue
+            elif "_citation_year" in r or "_citation_year" in existing:
                 if not all(key) or bib_key != key:
                     continue
-                if "_citation_year" in r and "_citation_year" in existing:
-                    if _citation_year(r) != _citation_year(existing):
-                        continue
-                elif bib_counts[key] != 1 or rendered_counts[key] != 1:
+                if not both_labeled and (bib_counts[key] != 1 or rendered_counts[key] != 1):
                     continue
             else:
                 # Reserve exact matches on either side before considering fuzzy titles.
@@ -1076,6 +1097,9 @@ def _merge_reference_lists(
         if matched_idx is not None:
             ex = merged[matched_idx]
             ex["source_kind"] = "bib+in_doc"
+            # Keep a longer rendered surname for citation matching only.
+            if key[1] != short[1] and ex["first_author_surname"] == short[1]:
+                ex["_citation_surname"] = key[1]
             if r["ref_number"] is not None and ex["ref_number"] is None:
                 ex["ref_number"] = r["ref_number"]
             for field_name in ("doi", "arxiv_id", "url", "title", "year", "venue"):
@@ -1280,10 +1304,12 @@ def _extract_sentence_citations(sentence: str) -> list[dict[str, Any]]:
 
     # 5. Author-year narrative: Smith et al. (2023), Öztürk (2023), Chen & Lin (2024), van der Berg (2021)
     # Note: match BEFORE parenthetical so "(2023)" isn't re-inspected.
+    narrative_name = (
+        rf"(?:(?:[Vv]an|[Vv]on|de|del|di|da|du|la|le)\s+(?:(?:der|den|la)\s+)?)?"
+        rf"{_UC_CHAR_CLASS}{_NAME_BODY_CLASS}"
+    )
     narr_re = re.compile(
-        rf"\b((?:{_UC_CHAR_CLASS}{_NAME_BODY_CLASS}|"
-        rf"(?:van|von|de|del|di|da|du|la|le)\s+(?:der\s+|den\s+)?{_UC_CHAR_CLASS}{_NAME_BODY_CLASS})"
-        rf"(?:\s+(?:et\s+al\.?|(?:\&|and)\s+(?:(?:van|von|de|del|di|da|du|la|le)\s+(?:der\s+|den\s+)?)?{_UC_CHAR_CLASS}{_NAME_BODY_CLASS}))?)"
+        rf"\b({narrative_name}(?:\s+(?:et\s+al\.?|(?:&|and)\s+{narrative_name}))?)"
         r"\s*\(((?:19|20)\d{2}[a-z]?)(?:,\s*([^)]+))?\)"
     )
     for m in narr_re.finditer(sentence):
@@ -1364,19 +1390,26 @@ def _match_occurrence_to_ref(
         primary_surname = authors_hint[0].lower()
         year_4 = year_hint[:4]
         candidates: list[dict[str, Any]] = []
+        shortened: list[dict[str, Any]] = []
+        coauthors: list[dict[str, Any]] = []
         for ref in references:
             ref_year = _citation_year(ref)
             if not ref_year:
                 continue
             if ref_year != year_hint and (len(year_hint) > 4 or ref_year[:4] != year_4):
                 continue
-            ref_surnames = [_extract_surname(a) for a in (ref.get("authors") or [])]
-            if ref.get("first_author_surname"):
-                if ref["first_author_surname"].lower() == primary_surname:
-                    candidates.append(ref)
-                    continue
-            if primary_surname in ref_surnames:
+            authors = ref.get("authors") or []
+            first = ref.get("first_author_surname") or (_extract_surname(authors[0]) if authors else "")
+            if first.lower() == primary_surname or ref.get("_citation_surname") == primary_surname:
                 candidates.append(ref)
+            elif authors and _extract_surname(authors[0], omit_particles=True) == primary_surname:
+                shortened.append(ref)
+            elif any(_extract_surname(a) == primary_surname for a in authors[1:]):
+                coauthors.append(ref)
+        if not candidates and shortened:
+            return unique(shortened)
+        if not candidates:
+            candidates = coauthors
         if len(candidates) == 1:
             return candidates[0]
         if len(candidates) > 1:
@@ -1591,6 +1624,7 @@ def extract_manuscript_citations(
 
     for ref in references:
         ref.pop("_citation_year", None)
+        ref.pop("_citation_surname", None)
 
     uncited_references = [
         {
