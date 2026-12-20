@@ -24,8 +24,8 @@ If Hub is installed, run the last command in a directory where `workspace-demo` 
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
-git fetch --no-tags origin 741b3691952b3ef683441d926c862f876946a162
-git checkout --detach 741b3691952b3ef683441d926c862f876946a162
+git fetch --no-tags origin 15e8ec56264fa5dfdc8775794abd5798235bb3e6
+git checkout --detach 15e8ec56264fa5dfdc8775794abd5798235bb3e6
 python -m pip install -e .
 python -m research_hub open --demo --root ./workspace-demo
 ```

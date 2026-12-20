@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checked_on": "2026-12-19",
+  "checked_on": "2026-12-20",
   "semantic_source": "workspace-visuals.json",
   "concept_generator": "diagram-design v2.6.259 (HTML + inline SVG -> self_check.py --offline -> Playwright @2x PNG); no generated UI screenshots",
   "visual_review": "The development wheel supplied the 18 bilingual workspace captures listed with a revision below. The offline review-demo has two sources and no saved text. The import view uses the three AI Research Skills example files in a separate project. Historical hero and social composites are illustrations. The retained showcase-v170 files are historical examples. No connected account or scientific review is implied.",
@@ -44,7 +44,7 @@
     },
     "workspace-ui.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "73ad14da9b4a10763ab1e564598063b08d1f4e547d5d907b05a4e8ab0b25d5a8",
       "theme": "light",
       "route": "#literature",
@@ -53,7 +53,7 @@
     },
     "workspace-ui.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "9da6bba5c30064d7c579a20f1ca056a3c6ee1639a51c7cb6f41794b193cc8844",
       "theme": "light",
       "route": "#literature",
@@ -62,7 +62,7 @@
     },
     "showcase-overview-radar.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "092770d69cf60928268f5234d451513fbd43287386c486aaedc3b460dbc54255",
       "theme": "light",
       "route": "#overview",
@@ -71,7 +71,7 @@
     },
     "showcase-overview-radar.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "31f48f07f3a0f313ecca9cd41f40fa64950c7391f1b04b87bfc9fc441705f47c",
       "theme": "light",
       "route": "#overview",
@@ -80,7 +80,7 @@
     },
     "showcase-dark-desk.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "4cb2eadd13d9dd1be8808d5b506c44f50f58fbedf3c921facb0e89850a715621",
       "theme": "dark",
       "route": "#literature",
@@ -89,7 +89,7 @@
     },
     "showcase-dark-desk.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "8ed8494f3581d456228dce5b4f0027238b503698104a9f910c1257b103e47ca5",
       "theme": "dark",
       "route": "#literature",
@@ -98,7 +98,7 @@
     },
     "showcase-dark-matrix.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "c163fd126c2991d01279d05c196df4e5ee6a4664de7e0e122ca2a4c4e3777452",
       "theme": "dark",
       "route": "#literature",
@@ -107,7 +107,7 @@
     },
     "showcase-dark-matrix.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "e75e4dd71bb539060a79f0aebe1ceea53b303ed6d323df44b840f68bc677ff75",
       "theme": "dark",
       "route": "#literature",
@@ -116,7 +116,7 @@
     },
     "showcase-settings-sync.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "9b422abb6da7b9c2221079be5824f0fff89185dc33b9d818a2ee334d65bc095e",
       "theme": "light",
       "route": "#literature",
@@ -125,7 +125,7 @@
     },
     "showcase-settings-sync.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "e31b10716cfcc4e93bf2ad7be1bd4c85846530dc0d764b42c7b9024d62652c5d",
       "theme": "light",
       "route": "#literature",
@@ -142,7 +142,7 @@
     },
     "showcase-writing-tools.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "660225309abbedc9b5319365155b515e602cf9bc719f6d6e47226b0a8215e293",
       "theme": "light",
       "route": "#manuscript",
@@ -151,16 +151,16 @@
     },
     "showcase-submission-readiness.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
-      "sha256": "0112c9174acc5d52bb2e70ce36400f0572d0e44cb2775abbe9d181ccd8fb6ca6",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "sha256": "0a201b8298ea83cf93e25c44e8eb06dd4e27496c1909d21a7bdb58b6462f0d96",
       "theme": "light",
       "route": "#review",
       "scrollY": 1423,
-      "bytes": 347470
+      "bytes": 346407
     },
     "showcase-writing-tools.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "a0543e3fc431569248fb0422ba1da0482313f293458a909e48d94ecbdd0f385a",
       "theme": "light",
       "route": "#manuscript",
@@ -169,25 +169,25 @@
     },
     "showcase-submission-readiness.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
-      "sha256": "d0601e6c343b9df94daa9848cb24def10b53c42efeb96c19a1494066edd91174",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "sha256": "2ac7f4c9fde9131e2ba020d2295290033c5bacdba7897011d4bd3d9ed372c53a",
       "theme": "light",
       "route": "#review",
       "scrollY": 1408,
-      "bytes": 346341
+      "bytes": 345288
     },
     "showcase-search.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
-      "sha256": "9c596eb10ea389a5481a235979504e4de821fc8a87c808f5f406a6703c8f92a0",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "sha256": "e6420b79632f0909f6d895c23df7eca96a7ad0b855d3fadd54c3dd750fcc05ca",
       "theme": "light",
       "route": "#literature",
       "scrollY": 0,
-      "bytes": 430938
+      "bytes": 432346
     },
     "showcase-search.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "sha256": "2ff81c5f817ae9601456b247570f128bb681d9d5572d5e48a9e1d2f2bcddd1b0",
       "theme": "light",
       "route": "#literature",
@@ -196,7 +196,7 @@
     },
     "showcase-import.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "theme": "light",
       "route": "#evidence",
       "scrollY": 0,
@@ -205,18 +205,18 @@
     },
     "showcase-import.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "741b3691952b3ef683441d926c862f876946a162",
+      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
       "theme": "light",
       "route": "#evidence",
       "scrollY": 0,
       "fixture": "import_example",
-      "sha256": "cfb8412c44b7287cc2929d422fafe8a0c5f18968f535b5b9024182fb6297fd44"
+      "sha256": "c1f2aed460b826e7f5ae9f2f97a50b4230636b12a523410cef0cc1651e9e152b"
     }
   },
   "workspace_build": {
-    "revision": "741b3691952b3ef683441d926c862f876946a162",
+    "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
     "wheel": "research_hub_pipeline-1.13.0-py3-none-any.whl",
-    "wheel_sha256": "5f1574505fd2e247739e18c20fe44f0e4015c33a2c2e75bc5ff7379a27bbeb7d",
+    "wheel_sha256": "d8eeaa5f9cab5c4c83cdea97e6faae7951df99dd01608f159d2fcf17adb175e6",
     "package_files_compared": 333,
     "browser": "Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)",
     "playwright": "1.62.0",
@@ -290,7 +290,7 @@
     "project": "review-demo",
     "import_example": {
       "project": "paper",
-      "catalog_revision": "638893301ef01fba4c4aa372ecb0f798e843881e",
+      "catalog_revision": "5bec05e07c139e68ae906e3284097a4e5de4e87f",
       "inputs": {
         "example-paper-memory-claims.yml": "c93198958adf37cc2cba0e0a0acb22bbef0f0a0fa537906b52a163afe70bf9c6",
         "example-paper-memory-figures.yml": "d60d1565e0f04d4c75e88af0c7fe620c05e08ca2d9548e87fcd5a304ddc3f4e8",
