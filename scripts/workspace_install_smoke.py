@@ -12,6 +12,23 @@ import time
 from urllib.request import urlopen
 
 
+def check_demo_snapshot(direct, actual):
+    """The pristine demo has one unchanged manuscript and no human reviews."""
+    assert "claim_reviews" not in direct
+    artifacts = direct["artifacts"]
+    assert all("observed_sha256" not in item for item in artifacts)
+    manuscripts = [item for item in artifacts if item["role"] == "main_manuscript"]
+    assert len(manuscripts) == 1 and manuscripts[0]["current"]
+    # Only the local web view carries review notes and the observed file hash.
+    # Compare the entire response so missing or unexpected fields still fail.
+    expected = [
+        {**item, "observed_sha256": item["sha256"]}
+        if item["role"] == "main_manuscript" else item
+        for item in artifacts
+    ]
+    assert actual == {**direct, "claim_reviews": [], "artifacts": expected}
+
+
 def run():
     import research_hub
     from research_hub.doctor import check_installation_version
@@ -52,8 +69,8 @@ def run():
                 assert len(urlopen(base + asset, timeout=5).read()) > 100
             checks.append("Bundled React JS/CSS served from wheel")
             actual = json.load(urlopen(base + "/api/v1/projects/summation-demo", timeout=10))
-            assert actual == direct
-            checks.append("REST/domain project parity")
+            check_demo_snapshot(direct, actual)
+            checks.append("REST/domain project parity with web-only review and manuscript fields")
         finally:
             server.shutdown()
             server.server_close()

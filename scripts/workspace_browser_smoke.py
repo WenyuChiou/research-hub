@@ -93,7 +93,7 @@ class WorkspacePage:
         navigation = self.page.get_by_role("navigation")
         target = navigation.get_by_role("link", name=label, exact=True)
         if not target.is_visible():
-            navigation.locator("details.secondary-navigation > summary").click()
+            navigation.locator("button.secondary-navigation-toggle").click()
         target.click()
         expect(self.page.get_by_role("heading", name=label, level=1, exact=True)).to_be_visible()
         expect(self.page.get_by_role("heading", level=1)).to_have_text(label)
@@ -103,8 +103,11 @@ class WorkspacePage:
                 advanced_toggle.click()
 
     def choose(self, project):
-        self.page.get_by_role("combobox", name="Choose a project").select_option(project)
-        expect(self.page.get_by_role("main")).to_contain_text(project)
+        switcher = self.page.get_by_role("combobox", name="Choose a project")
+        switcher.select_option(value=project)
+        expect(switcher).to_have_value(project)
+        title = switcher.locator("option:checked").inner_text()
+        expect(self.page.get_by_role("main").locator(".breadcrumb strong")).to_have_text(title)
 
 
 def check_revision_delivery(screen, service, fixtures, checks, output):

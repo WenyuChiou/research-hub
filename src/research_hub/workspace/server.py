@@ -150,6 +150,16 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     {"project_id": segments[3], "source_record_id": query["source_record_id"][0]}))
 
             if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "paper-import-check"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Import checks accept no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "web-paper-import-check", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
+                    and segments[4] == "paper-memory"):
+                if urlsplit(self.path).query:
+                    raise WorkspaceError("Paper memory accepts no query parameters", "invalid_request")
+                return self._result(self.server._call("project", "web-paper-memory", {"project_id": segments[3]}))
+            if (len(segments) == 5 and segments[:3] == ["api", "v1", "projects"]
                     and segments[4] == "submission-readiness"):
                 if urlsplit(self.path).query:
                     raise WorkspaceError("Submission readiness accepts no query parameters", "invalid_request")
@@ -216,7 +226,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if len(segments) == 4 and segments[:2] == ["api", "v1"]:
                 resource = {"projects": "project", "tasks": "task", "actions": "action"}.get(segments[2])
                 if resource:
-                    return self._result(self.server._call(resource, "show", {f"{resource}_id": segments[3]}))
+                    operation = "web-show" if resource == "project" else "show"
+                    return self._result(self.server._call(resource, operation, {f"{resource}_id": segments[3]}))
             if path in {"/", "/app", "/app/"}:
                 target = safe_path(self.server.static, "index.html", exists=True)
                 html = target.read_text(encoding="utf-8")
@@ -427,6 +438,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         "ledger": "ledger", "triad": "triad", "scoped-pass": "scoped-pass",
                         "check": "check", "apply-pass": "apply-pass", "figure-style": "figure-style",
                         "paper-authority": "paper-authority", "delivery": "prepare",
+                        "claim-review": "claim-review",
+                        "paper-import-preview": "paper-import-preview",
+                        "paper-import-apply": "paper-import-apply",
                         "curate-batch": "curate-batch", "screen-batch": "screen-batch",
                         "submission-readiness": "submission-readiness", "submission-waiver": "submission-waiver",
                         "dependencies": "dependencies-add", "direction-review": "direction-review-check",
@@ -448,7 +462,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         }
                         else "project"
                     )
-                    if operation == "submission-waiver":
+                    if operation in {"submission-waiver", "claim-review"}:
                         proof = self._require_human()
                 elif parts[2] == "tasks":
                     resource = "task"

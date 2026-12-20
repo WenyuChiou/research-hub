@@ -885,6 +885,7 @@ def test_e2e_mode3_zotero_only_idempotent_fail_closed_and_clean(tmp_path):
         zotero_client=zot,
         obsidian_mode="off",
         enrichment=enrichment,
+        approve_candidates=["cand-zot-ok", "cand-zot-404"],
         verify_identifier_fn=_verify_online,
         apply=True,
     )
@@ -906,7 +907,9 @@ def test_e2e_mode3_zotero_only_idempotent_fail_closed_and_clean(tmp_path):
 
     # Existing items reused with minimal rh:* tags + user:keep preserved
     z1_tags = {t["tag"] for t in zot.item("ZEXIST_DOI")["data"]["tags"]}
-    assert {"user:keep", "rh:ms:flood-tex", "rh:cite:supported", "rh:role:methodology_model"} <= z1_tags
+    # A linked PDF key without readable text cannot corroborate the proposed quote.
+    assert "rh:cite:supported" not in z1_tags
+    assert {"user:keep", "rh:ms:flood-tex", "rh:cite:unverified_no_fulltext", "rh:role:methodology_model"} <= z1_tags
     assert sub_colls[0]["key"] in zot.item("ZEXIST_DOI")["data"]["collections"]
     assert sub_colls[0]["key"] in zot.item("ZEXIST_TITLE")["data"]["collections"]
 
@@ -933,6 +936,7 @@ def test_e2e_mode3_zotero_only_idempotent_fail_closed_and_clean(tmp_path):
         zotero_client=zot,
         obsidian_mode="off",
         enrichment=enrichment,
+        approve_candidates=["cand-zot-ok", "cand-zot-404"],
         verify_identifier_fn=_verify_online,
         apply=True,
     )

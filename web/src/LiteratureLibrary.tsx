@@ -1,3 +1,4 @@
+import { DoiComparison } from "./DoiComparison";
 import { NativeSummaryReader } from "./NativeSummaryReader";
 import {
   AgentHandoffModal,
@@ -1548,7 +1549,7 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
             return (
               <details className={`catalog-disclosure catalog-health-disclosure${selectedScope ? " has-active" : ""}`}>
                 <summary className="catalog-disclosure-pill">
-                  <span>{t("catalogHealthCoverage")}</span>
+                  <span>{t("catalogHealthIncluded")}</span>
                   <span className="catalog-disclosure-meta">{summaryStats.included}/{sources.length}</span>
                 </summary>
                 <div className="catalog-health-strip">
@@ -2421,6 +2422,9 @@ export function LiteratureLibrary({ sources: rawSources, screenings, curations, 
                 {(selectedAuthors || selectedVenue) && selected.data.locator_kind !== "local-copy" && selected.data.locator ? " · " : ""}
                 {selected.data.locator_kind !== "local-copy" && <SourceLink locator={selected.data.locator} title={t("catalogOriginalSource")} />}
               </p>
+            )}
+            {projectId && !note && !pageSuspended && libraryScope !== "obsidian" && (
+              <DoiComparison projectId={projectId} source={selected} locale={locale} />
             )}
             {(sourceTags(selected).length > 0 || (onCurate && !note)) && (
               <div className="catalog-detail-tags">

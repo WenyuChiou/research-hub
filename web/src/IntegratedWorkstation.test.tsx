@@ -156,6 +156,16 @@ describe("Integrated Workstation: Theme, Settings SyncSlot, Visual Overview, Mat
     // Wait for project detail to load on Overview
     expect(await screen.findByText(projectOne.goal)).toBeVisible();
 
+    const search = screen.getByRole("button", { name: "Search workspace" });
+    expect(search).toHaveAttribute("aria-keyshortcuts", "Control+k Meta+k");
+    expect(search).toHaveTextContent("Search workspace");
+    expect(search).toHaveTextContent("Ctrl+K");
+    expect(search.closest(".sidebar-footer")).toBeNull();
+    await user.click(search);
+    expect(screen.getByRole("dialog", { name: "Command Palette" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(search).toHaveFocus());
+
     // 1. Zero initial localStorage writes; deterministic light default
     expect(window.localStorage.length).toBe(0);
     expect(document.documentElement.dataset.theme).toBe("light");
@@ -169,7 +179,7 @@ describe("Integrated Workstation: Theme, Settings SyncSlot, Visual Overview, Mat
     await user.click(screen.getByRole("button", { name: "Setup" }));
     const settingsDialog = screen.getByRole("dialog", { name: "Setup" });
     expect(within(settingsDialog).getByText(/Quick Sync to Connected Apps/i)).toBeVisible();
-    expect(within(settingsDialog).getByText("Overleaf .bib")).toBeVisible();
+    expect(await within(settingsDialog).findByText("Overleaf .bib")).toBeVisible();
 
     await user.click(within(settingsDialog).getByRole("tab", { name: /Appearance/i }));
     await user.click(within(settingsDialog).getByRole("radio", { name: /繁體中文/ }));
@@ -208,7 +218,7 @@ describe("Integrated Workstation: Theme, Settings SyncSlot, Visual Overview, Mat
     await user.click(screen.getByRole("button", { name: "匯出與同步" }));
     const handoffDialog = screen.getByRole("dialog", { name: "匯出、軟體同步與交接" });
     await user.click(within(handoffDialog).getByRole("tab", { name: "同步至軟體" }));
-    expect(within(handoffDialog).getByRole("button", { name: "產生 NLM 匯入包" })).toBeEnabled();
+    expect(await within(handoffDialog).findByRole("button", { name: "產生 NLM 匯入包" })).toBeEnabled();
     expect(within(handoffDialog).getByRole("button", { name: "預覽同步 (Dry-run)" })).toBeEnabled();
     await user.keyboard("{Escape}");
 

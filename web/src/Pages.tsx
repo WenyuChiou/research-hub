@@ -1,3 +1,7 @@
+import { ImportCheck } from "./ImportCheck";
+import { PaperImport } from "./PaperImport";
+import { PaperMemory, paperFile, paperLabels } from "./PaperMemory";
+import { ClaimReview } from "./ClaimReview";
 import { LibraryCollection } from "./LibraryCollection";
 import {
   inspectQuickPasteInput,
@@ -15,8 +19,10 @@ export {
   type QuickPasteResult,
 };
 import { buildShortCiteKeyMap, formatShortCiteKey } from "./citations";
-import { applySourceCurations, buildLiteratureSummaryStats, categoryName, readingScopeTone, type ScopeTone } from "./LiteratureLibrary";
+import { applySourceCurations, buildLiteratureSummaryStats, categoryName, latestScreeningMap, readingScopeTone, type ScopeTone } from "./LiteratureLibrary";
 import {
+  claimEvidenceProgress,
+  eligibleClaimSources,
   EvidenceBlindSpotRadar,
   ResearchStageStepper,
 } from "./VisualInsights";
@@ -56,8 +62,7 @@ import {
   type MessageKey,
 } from "./i18n";
 import { TaskCard, TaskComposer } from "./Tasks";
-import { ManuscriptTools } from "./ManuscriptTools";
-import { DeliveryPanel, SubmissionReadinessPanel } from "./Delivery";
+import { deferPanel } from "./deferPanel";
 import { WorkspaceHygieneCard } from "./WorkspaceHygieneCard";
 import { ReturningWork } from "./ReturningWork";
 import { AbstractDraftComposer } from "./AbstractDraft";
@@ -83,6 +88,16 @@ import type {
   Task,
 } from "./types";
 
+const ManuscriptTools = deferPanel(
+  () => import("./ManuscriptTools").then((module) => module.ManuscriptTools),
+);
+const SubmissionReadinessPanel = deferPanel(
+  () => import("./Delivery").then((module) => module.SubmissionReadinessPanel),
+);
+const DeliveryPanel = deferPanel(
+  () => import("./Delivery").then((module) => module.DeliveryPanel),
+);
+
 export interface RecoveredPreparation {
   task: Task;
   workspaceInstance: string;
@@ -95,6 +110,7 @@ export interface RecoveredText {
 export type RecoveredWork = RecoveredPreparation | RecoveredText;
 
 export interface PagesProps {
+  evidenceTarget?: string;
   discoveryArtifact?: string | null;
   invalidDiscoveryLink?: boolean;
   composerSessions?: ComposerSessions;
@@ -165,7 +181,17 @@ function ManualAddSourceForm({
   );
 }
 
+// Preserve drafts and scroll positions after a visit. Do not build the DOM
+// or start effects for a different page just to hide it on initial load.
+function WorkspacePage({ active, children }: { active: boolean; children: () => ReactNode }) {
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  if (!active && !visited) return null;
+  return <div hidden={!active} className="page-content">{children()}</div>;
+}
+
 export function ProjectPages({
+  evidenceTarget,
   discoveryArtifact = null,
   invalidDiscoveryLink = false,
   composerSessions: providedSessions,
@@ -188,6 +214,14 @@ export function ProjectPages({
   onLiteratureViewModeChange,
   requestedLiteratureView,
 }: PagesProps) {
+  const file = paperFile(detail.paper_authority);
+  const [claimLimit, setClaimLimit] = useState(20);
+  // A direct jump can land beyond the initial batch. Keep its editor mounted
+  // even after a second jump, without rendering all intervening cards.
+  const [revealed, setRevealed] = useState<Set<string>>(() => new Set(evidenceTarget ? [evidenceTarget] : []));
+  if (evidenceTarget && !revealed.has(evidenceTarget)) {
+    setRevealed(new Set(revealed).add(evidenceTarget));
+  }
   const localEpoch = useRef(0);
   const navigationEpoch = providedEpoch ?? localEpoch;
   const [localSessions] = useState(() => new ComposerSessions());
@@ -405,23 +439,26 @@ export function ProjectPages({
   const [abstractSourceId, setAbstractSourceId] = useState<string | null>(null);
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const [searchWarnings, setSearchWarnings] = useState<string[]>([]);
-  const records = (kind: string) =>
-    detail.records.filter((record) => record.kind === kind);
-  const sources = useMemo(
-    () => detail.records.filter((record) => record.kind === "source"),
-    [detail.records],
-  );
+  // Keep inputs to the library's selection, citation and search indexes
+  // stable across UI-only renders, including projects with no curations.
+  const records = useMemo(() => {
+    const groups = new Map<string, ResearchRecord[]>();
+    for (const record of detail.records) {
+      const group = groups.get(record.kind);
+      if (group) group.push(record);
+      else groups.set(record.kind, [record]);
+    }
+    const empty: ResearchRecord[] = [];
+    return (kind: string) => groups.get(kind) ?? empty;
+  }, [detail.records]);
+  const sources = records("source");
   const sourceById = useMemo(
     () => new Map(sources.map((item) => [item.id, item])),
     [sources],
   );
   const allCuratedSources = useMemo(
-    () =>
-      applySourceCurations(
-        sources,
-        detail.records.filter((record) => record.kind === "source_curation"),
-      ),
-    [sources, detail.records],
+    () => applySourceCurations(sources, records("source_curation")),
+    [sources, records],
   );
   const shortCiteKeyMap = useMemo(
     () => buildShortCiteKeyMap(allCuratedSources),
@@ -479,6 +516,19 @@ export function ProjectPages({
     };
   }, [curatedActiveSources]);
   const next = nextOperation(detail);
+  const reviewByLink = useMemo(() => {
+    const map = new Map<string, NonNullable<ProjectDetail["claim_reviews"]>[number]>();
+    for (const entry of detail.claim_reviews ?? []) map.set(entry.claim_id + "/" + entry.source_id, entry);
+    return map;
+  }, [detail.claim_reviews]);
+  const claimProgress = useMemo(
+    () => claimEvidenceProgress(
+      records("claim"), allCuratedSources,
+      detail.stale_impact, detail.stage_gates, reviewByLink, records("screening"),
+    ),
+    [records, allCuratedSources, detail.stale_impact, detail.stage_gates, reviewByLink],
+  );
+  const inspectClaim = next.operation !== "frame" && claimProgress.firstReviewId;
   const pending =
     detail.tasks.find((task) => task.status === "awaiting_human") ??
     detail.tasks.find((task) => ["running", "blocked"].includes(task.status));
@@ -651,7 +701,10 @@ export function ProjectPages({
         t={t}
         onReview={(taskId) => navigate("review", `review-task-${taskId}`)}
       />
-      <div hidden={page !== "overview"} className="page-content">
+      <WorkspacePage active={page === "overview"}>{() => <>
+        {file && <button className="button secondary small" type="button" onClick={() => navigate("evidence")}>
+          {paperLabels(locale).open} · claims.yml
+        </button>}
         {page === "overview" &&
           (() => {
             const staleCount = detail.stale_impact?.stale_count ?? 0;
@@ -699,6 +752,7 @@ export function ProjectPages({
             tasks={detail.tasks}
             staleImpact={detail.stale_impact}
             stageGates={detail.stage_gates}
+            progress={claimProgress}
             currentPage={page}
             locale={locale}
             onNavigate={(targetPage) => navigate(targetPage)}
@@ -712,14 +766,14 @@ export function ProjectPages({
                 ? statusLabel(pending.status, t)
                 : needSources
                   ? t("search")
-                  : t(operationLabel(next.operation))}
+                  : inspectClaim ? t("audit") : t(operationLabel(next.operation))}
             </h2>
             <p>
               {pending
                 ? t("executionNote")
                 : needSources
                   ? t("noSources")
-                  : t(next.hint)}
+                  : inspectClaim ? t("checkClaimHint") : t(next.hint)}
             </p>
           </div>
           <div className="next-step-actions">
@@ -728,6 +782,7 @@ export function ProjectPages({
               onClick={() => {
                 if (pending) navigate("review");
                 else if (needSources) navigate("literature");
+                else if (inspectClaim) navigate("evidence", `record-${inspectClaim}`);
                 else {
                   setOperation(next.operation);
                   navigate("review");
@@ -738,7 +793,7 @@ export function ProjectPages({
                 ? t("viewReview")
                 : needSources
                   ? t("viewLiterature")
-                  : t("prepareTask")}
+                  : inspectClaim ? t("browseEvidence") : t("prepareTask")}
             </button>
           </div>
           {page === "overview" && curatedActiveSources.length === 0 && !pending && (
@@ -995,9 +1050,9 @@ export function ProjectPages({
             </Panel>
           </aside>
         </div>
-      </div>
+      </>}</WorkspacePage>
 
-      <div hidden={page !== "literature"} className="page-content">
+      <WorkspacePage active={page === "literature"}>{() => <>
         <LibraryCollection sources={sources} screenings={records("screening")} curations={records("source_curation")} claims={records("claim")} locale={locale} t={t} categoryHost={categoryHost}
           projectId={detail.project.id}
           projectTitle={detail.project.title}
@@ -1388,23 +1443,26 @@ export function ProjectPages({
             </div>
           )}
         </div>
-      </div>
+      </>}</WorkspacePage>
 
-      <div hidden={page !== "evidence"} className="page-content">
+      <WorkspacePage active={page === "evidence"}>{() => <>
         {(() => {
           const claimRecords = records("claim");
           const curatedById = new Map(allCuratedSources.map((s) => [s.id, s]));
-          let linkedCount = 0;
+          const linkedCount = claimProgress.linked;
+          const staleNodes = new Map(detail.stale_impact?.stale_nodes?.filter((n) => n.kind === "claim").map((n) => [n.id, n]));
+          const staleIds = new Set(detail.stale_impact?.stale_claim_ids);
+          const violations = new Map(detail.stage_gates?.claim_grounding?.violations?.map((v) => [v.claim_id, v]));
+          const artifactsById = new Map(detail.artifacts.map((a) => [a.id, a]));
+          const screened = latestScreeningMap(detail.records);
+          const eligible = eligibleClaimSources(allCuratedSources, screened);
+          const remaining = claimRecords.slice(claimLimit).filter((r) => !revealed.has(r.id)).length;
           let cautionCount = 0;
           for (const cl of claimRecords) {
             const ids = Array.isArray(cl.data.source_ids) ? cl.data.source_ids : [];
-            if (ids.length > 0) {
-              linkedCount++;
-              const hasNonFullText = ids.some((id) => {
-                const s = curatedById.get(String(id));
-                return !s || readingScopeTone(s) !== "full";
-              });
-              if (hasNonFullText) cautionCount++;
+            const linked = ids.filter((id) => eligible.has(String(id)));
+            if (linked.some((id) => readingScopeTone(eligible.get(String(id))!) !== "full")) {
+              cautionCount++;
             }
           }
           const unlinkedCount = claimRecords.length - linkedCount;
@@ -1420,7 +1478,47 @@ export function ProjectPages({
           };
           return (
             <>
-              {page === "evidence" && (
+              {page === "evidence" && detail.paper_authority?.status === "absent"
+                && detail.paper_authority.warning && detail.paper_authority.configured_scope == null && (
+                  <p className="muted">{pickLocale(locale ?? "en", {
+                    en: "Shared paper files found. To use a separate folder for this project, run this from the workspace root.",
+                    "zh-TW": "找到共用的論文檔案。若要使用此專案的獨立資料夾，請在工作區根目錄執行下列指令。",
+                    "zh-CN": "找到共享的论文文件。若要使用本项目的独立文件夹，请在工作区根目录运行以下命令。",
+                  })} <code>research-hub project paper-authority --root . --project {detail.project.id} --scope project</code></p>
+                )}
+              {page === "evidence" && detail.paper_authority?.status === "absent"
+                && (detail.paper_authority.configured_scope === "project" ||
+                  (detail.paper_authority.configured_scope == null && !detail.paper_authority.warning))
+                && workspace.capabilities.prepare_reconciliation?.workspace_instance_id && (
+                  <PaperImport
+                    key={JSON.stringify([detail.project.id, workspace.capabilities.prepare_reconciliation.workspace_instance_id])}
+                    project={detail.project.id}
+                    title={detail.project.title}
+                    observationRevision={observationRevision}
+                    namespace={workspace.capabilities.prepare_reconciliation.workspace_instance_id}
+                    locale={locale}
+                    onSaved={onSaved}
+                  />
+                )}
+              {page === "evidence" && file && (
+                <PaperMemory
+                  key={JSON.stringify([detail.project.id, file.dir, file.hash, observationRevision])}
+                  project={detail.project.id}
+                  dir={file.dir}
+                  hash={file.hash}
+                  locale={locale}
+                  onCheck={() => navigate("review", "review-submission-readiness")}
+                />
+              )}
+              {page === "evidence" && detail.paper_authority?.status === "active"
+                && detail.paper_authority.scope === "project" && (
+                  <ImportCheck
+                    key={JSON.stringify(["receipt", detail.project.id, file?.dir, file?.hash, observationRevision])}
+                    project={detail.project.id}
+                    locale={locale}
+                  />
+                )}
+              {page === "evidence" && (claimRecords.length > 0 || curatedActiveSources.length > 0) && (
                 <EvidenceBlindSpotRadar
                   sources={allCuratedSources}
                   screenings={records("screening")}
@@ -1434,10 +1532,10 @@ export function ProjectPages({
               )}
               <div className="page-grid">
                 <Panel
-                  title={t("claims")}
+                  title={file ? paperLabels(locale).workspace : t("claims")}
                   meta={<span className="count">{claimRecords.length}</span>}
                 >
-                  <dl className="evidence-summary-inline">
+                  {(!file || claimRecords.length > 0) && <dl className="evidence-summary-inline">
                     <div>
                       <dt>{t("evidenceTotalClaims")}</dt>
                       <dd>{claimRecords.length}</dd>
@@ -1454,27 +1552,17 @@ export function ProjectPages({
                       <dt>{t("evidenceUnsupportedClaims")}</dt>
                       <dd>{unlinkedCount}</dd>
                     </div>
-                  </dl>
+                  </dl>}
                   {claimRecords.length ? (
                     <div className="record-list evidence-claim-list">
                       {claimRecords.map((record, index) => {
+                        if (index >= claimLimit && !revealed.has(record.id)) return null;
                         const linkedIds = Array.isArray(record.data.source_ids)
-                          ? record.data.source_ids
+                          ? [...new Set(record.data.source_ids)]
                           : [];
-                        const staleNode = detail.stale_impact?.stale_nodes?.find(
-                          (n) => n.kind === "claim" && n.id === record.id,
-                        );
-                        const claimViolation =
-                          detail.stage_gates?.claim_grounding?.violations?.find(
-                            (v) => v.claim_id === record.id,
-                          );
-                        const isStaleClaim =
-                          Boolean(staleNode) ||
-                          Boolean(
-                            detail.stale_impact?.stale_claim_ids?.includes(
-                              record.id,
-                            ),
-                          );
+                        const staleNode = staleNodes.get(record.id);
+                        const claimViolation = violations.get(record.id);
+                        const isStaleClaim = Boolean(staleNode) || staleIds.has(record.id);
                         return (
                           <article
                             className="research-record evidence-claim-card"
@@ -1526,24 +1614,41 @@ export function ProjectPages({
                                         </span>
                                       );
                                     }
+                                    const binding = source.data.intake as {artifact_id?: string} | undefined;
+                                    const candidate = binding?.artifact_id && artifactsById.get(binding.artifact_id);
+                                    const file = candidate ? linkedSourceArtifact(source, [candidate], detail.project.id) : undefined;
                                     const tone = readingScopeTone(source);
                                     const year = textValue(source.data.year).trim();
+                                    const showKey = Boolean(year || textValue(source.data.authors).trim());
                                     return (
                                       <div key={String(id)} className="evidence-source-card">
                                         <div className="evidence-source-main">
-                                          <SourceLink
-                                            locator={source.data.locator}
-                                            title={textValue(source.data.title)}
-                                          />
-                                          <div className="evidence-source-badges">
-                                            <button
-                                              type="button"
-                                              className={`cite-key-chip${tone === "full" ? " is-fulltext" : ""}`}
-                                              aria-label={`${t("evidenceJumpToPaper")}: ${textValue(source.data.title)}`}
-                                              onClick={() => openLiteratureSource(source)}
-                                            >
-                                              {formatShortCiteKey(source, shortCiteKeyMap)}
+                                          {safeSourceUrl(source.data.locator) ? (
+                                            <SourceLink locator={source.data.locator} title={textValue(source.data.title)} />
+                                          ) : (
+                                            <button className="button text-button evidence-source-title" type="button"
+                                              onClick={() => openLiteratureSource(source)}>
+                                              {textValue(source.data.title) || t("screeningSourceUnavailable")}
                                             </button>
+                                          )}
+                                          <div className="evidence-source-badges">
+                                            {!eligible.has(source.id) && (
+                                              <span className="badge warn">
+                                                {source.data.archived === true
+                                                  ? pickLocale(locale ?? "en", { en: "Archived", "zh-TW": "已封存", "zh-CN": "已归档" })
+                                                  : t("catalogExcludedTab")}
+                                              </span>
+                                            )}
+                                            {showKey && (
+                                              <button
+                                                type="button"
+                                                className={`cite-key-chip${tone === "full" ? " is-fulltext" : ""}`}
+                                                aria-label={`${t("evidenceJumpToPaper")}: ${textValue(source.data.title)}`}
+                                                onClick={() => openLiteratureSource(source)}
+                                              >
+                                                {formatShortCiteKey(source, shortCiteKeyMap)}
+                                              </button>
+                                            )}
                                             {year && (
                                               <>
                                                 <span className="evidence-source-sep" aria-hidden="true">
@@ -1554,9 +1659,9 @@ export function ProjectPages({
                                                 </span>
                                               </>
                                             )}
-                                            <span className="evidence-source-sep" aria-hidden="true">
-                                              ·
-                                            </span>
+                                            {showKey && (
+                                              <span className="evidence-source-sep" aria-hidden="true">·</span>
+                                            )}
                                             <span className={`catalog-scope-text is-${tone}`}>
                                               {scopeLabelFor(source)}
                                             </span>
@@ -1569,6 +1674,21 @@ export function ProjectPages({
                                         >
                                           {t("evidenceJumpToPaper")}
                                         </button>
+                                        <ClaimReview
+                                          projectId={detail.project.id}
+                                          workspaceRoot={workspace.workspace_root}
+                                          revision={detail.revision}
+                                          claimId={record.id}
+                                          source={"intake" in source.data && !file
+                                            ? { ...source, data: { ...source.data, abstract: undefined } }
+                                            : source}
+                                          artifact={file}
+                                          review={reviewByLink.get(record.id + "/" + source.id)}
+                                          excluded={!eligible.has(source.id)}
+                                          canReview={workspace.capabilities.approval.status === "available"}
+                                          locale={locale ?? "en"}
+                                          onSaved={() => onSaved(t("saved"))}
+                                        />
                                       </div>
                                     );
                                   })}
@@ -1586,9 +1706,22 @@ export function ProjectPages({
                           </article>
                         );
                       })}
+                      {remaining > 0 && (
+                        <button type="button" className="button secondary" onClick={() => setClaimLimit((n) => n + 20)}>
+                          {pickLocale(locale ?? "en", {
+                            en: `Show more claims (${remaining} remaining)`,
+                            "zh-TW": `顯示更多主張（還有 ${remaining} 條）`,
+                            "zh-CN": `显示更多主张（还有 ${remaining} 条）`,
+                          })}
+                        </button>
+                      )}
                     </div>
                   ) : (
-                    <EmptyState>{t("noClaims")}</EmptyState>
+                    <EmptyState>{file ? pickLocale(locale ?? "en", {
+                      en: "You can record separate workspace claims linked to your sources.",
+                      "zh-TW": "可另外記錄工作區主張並連結來源。",
+                      "zh-CN": "可单独记录工作区论点并关联来源。",
+                    }) : t("noClaims")}</EmptyState>
                   )}
                 </Panel>
                 <Panel title={t("addClaim")}>
@@ -1604,11 +1737,14 @@ export function ProjectPages({
                       },
                     ]}
                     onSubmit={async (data) => {
-                      await saveRecord("claim", {
+                      const created = await saveRecord("claim", {
                         text: data.get("text"),
                         source_ids: data.getAll("source_ids"),
                         uncertainty: data.get("uncertainty"),
                       });
+                      if (created?.id) {
+                        setRevealed((ids) => new Set(ids).add(created.id));
+                      }
                     }}
                   >
                     <div className="field field-wide">
@@ -1640,9 +1776,9 @@ export function ProjectPages({
             </>
           );
         })()}
-      </div>
+      </>}</WorkspacePage>
 
-      <div hidden={page !== "design"} className="page-content">
+      <WorkspacePage active={page === "design"}>{() => <>
         <div className="page-grid">
           <Panel title={t("stageGatesTitle")}>
             {(() => {
@@ -2061,10 +2197,12 @@ export function ProjectPages({
           </Panel>
           {artifactPanel}
         </div>
-      </div>
+      </>}</WorkspacePage>
 
-      <div hidden={page !== "manuscript"} className="page-content">
+      <WorkspacePage active={page === "manuscript"}>{() => <>
         <ManuscriptTools
+          when={page === "manuscript"}
+          locale={locale}
           detail={detail}
           writingCapability={workspace.capabilities.writing}
           t={t}
@@ -2103,7 +2241,7 @@ export function ProjectPages({
             <Panel title={t("manuscriptState")}>
               {detail.manuscript ? (
                 <InspectJson title={t("inspect")} value={detail.manuscript} />
-              ) : (
+              ) : detail.artifacts.some((a) => a.role === "main_manuscript" && a.path) ? null : (
                 <EmptyState>{t("noManuscript")}</EmptyState>
               )}
               <button
@@ -2143,9 +2281,9 @@ export function ProjectPages({
             </Panel>
           </div>
         </div>
-      </div>
+      </>}</WorkspacePage>
 
-      <div hidden={page !== "review"} className="page-content">
+      <WorkspacePage active={page === "review"}>{() => <>
         <button
           className="button secondary"
           onClick={() => navigate("overview")}
@@ -2246,6 +2384,8 @@ export function ProjectPages({
         </div>
         <div id="review-submission-readiness" tabIndex={-1}>
           <SubmissionReadinessPanel
+            when={page === "review"}
+            locale={locale}
             projectId={detail.project.id}
             projectRevision={detail.revision}
             workspaceRoot={workspace.workspace_root}
@@ -2255,6 +2395,8 @@ export function ProjectPages({
         </div>
         <div id="review-local-delivery" tabIndex={-1}>
           <DeliveryPanel
+            when={page === "review"}
+            locale={locale}
             projectId={detail.project.id}
             tasks={detail.tasks}
             actions={detail.actions ?? []}
@@ -2263,7 +2405,7 @@ export function ProjectPages({
             onSaved={onSaved}
           />
         </div>
-      </div>
+      </>}</WorkspacePage>
     </>
   );
 }

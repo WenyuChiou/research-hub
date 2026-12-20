@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from pathlib import Path
 import uuid
 import sqlite3
@@ -28,6 +29,9 @@ class WorkspaceService:
     def __init__(self, root):
         self.workspace = Workspace(root)
         self.tasks = TaskService(self.workspace)
+        self._paper_preview_key = secrets.token_bytes(32)
+        # WorkspaceServer reuses this service for its lifetime, including across request threads.
+        self._paper_preview: dict[str, tuple] = {}
 
     def _text_intake(self):
         from .text_intake import TextIntake
@@ -279,12 +283,16 @@ class WorkspaceService:
         )
         raw_year = getattr(paper, "year", None)
         year = raw_year if type(raw_year) is int else None
-        out_doi = normalize_doi(getattr(paper, "doi", "") or "") or norm_doi
+        # Preserve the legacy prefill, but never let an echoed request count
+        # as independent DOI evidence in a saved-record comparison.
+        provider_doi = normalize_doi(getattr(paper, "doi", "") or "") or None
+        out_doi = provider_doi or norm_doi
         formatted = {
             "source_id": out_doi,
             "title": getattr(paper, "title", "") or "",
             "locator": f"https://doi.org/{out_doi}",
             "doi": out_doi,
+            "provider_doi": provider_doi,
             "authors": authors,
             "year": year,
             "venue": venue,
@@ -328,6 +336,23 @@ class WorkspaceService:
                 if operation == "discovery-view":
                     return view_profile(self.workspace, project_id, **values)
                 return replay_profile(self.workspace, project_id, **values)
+            if operation == "web-paper-memory":
+                from .paper_view import paper_memory_view
+                return paper_memory_view(self.workspace, project_id, cache=self._paper_preview)
+            if operation == "web-paper-import-check":
+                from .paper_import import check_paper_import
+                if values:
+                    raise WorkspaceError("Import checks only accept the selected project.")
+                return check_paper_import(self.workspace, project_id)
+            if operation in {"paper-import-preview", "paper-import-apply"}:
+                from .paper_import import import_paper
+                return import_paper(self.workspace, project_id, values,
+                                    apply=operation == "paper-import-apply", key=self._paper_preview_key)
+            if operation == "web-show":
+                return self.workspace.snapshot(project_id, include_claim_reviews=True)
+            if operation == "claim-review":
+                from .claim_reviews import save_review
+                return save_review(self.workspace, project_id, values, proof=proof)
             if operation == "show":
                 return self.workspace.snapshot(project_id)
             if operation == "blind-spots":

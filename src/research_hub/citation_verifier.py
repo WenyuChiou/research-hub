@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import html
@@ -30,24 +31,9 @@ except ImportError:  # pragma: no cover - rapidfuzz is a declared dependency
         def token_set_ratio(left: str, right: str) -> float:
             return SequenceMatcher(None, left, right).ratio() * 100.0
 
-        @staticmethod
-        def partial_ratio(left: str, right: str) -> float:
-            if not left or not right:
-                return 0.0
-            short, long = (left, right) if len(left) <= len(right) else (right, left)
-            if short in long:
-                return 100.0
-            best = 0.0
-            win = len(short)
-            for idx in range(0, max(1, len(long) - win + 1)):
-                score = SequenceMatcher(None, short, long[idx : idx + win]).ratio() * 100.0
-                if score > best:
-                    best = score
-            return best
-
     fuzz = _FuzzFallback()
 
-from research_hub.dedup import DedupHit, DedupIndex, normalize_title
+from research_hub.dedup import DedupHit, DedupIndex, normalize_title_unicode
 from research_hub.run_provenance import _has_any_linked_ancestor, _is_linked_node
 from research_hub.security import ValidationError, atomic_write_text, safe_join, validate_slug
 from research_hub.utils.doi import extract_arxiv_id, normalize_doi
@@ -724,15 +710,35 @@ def _parse_bibtex_authors(raw: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _extract_surname(author: str) -> str:
-    text = author.strip()
-    if not text:
+def _extract_surname(author: str, *, omit_particles: bool = False) -> str:
+    author = author.replace("’", "'").replace("‑", "-").replace("‐", "-")
+    first, comma, _ = author.partition(",")
+    tokens = re.sub(r"\s+et\s+al\.?$", "", first.strip(), flags=re.IGNORECASE).split()
+    if not tokens:
         return ""
-    if "," in text:
-        last = text.split(",", 1)[0].strip()
+    # A rendered bibliography can give "Smith J." or "Smith J.-A." even
+    # when BibTeX gives "Smith, Jane". The parser may strip the last period.
+    # Require separators inside grouped initials so "Jane LI" keeps LI.
+    def initial(token: str) -> bool:
+        parts = re.split(r"\.?-|\.", token.removesuffix("."))
+        return all(len(part) == 1 and part.isupper() for part in parts)
+
+    while len(tokens) > 1 and initial(tokens[-1]):
+        tokens.pop()
+    if comma and not initial(tokens[0]):
+        start = 0
     else:
-        tokens = [t for t in text.split() if t]
-        last = tokens[-1] if tokens else ""
+        start = len(tokens) - 1
+        # Al Gore and Van Nguyen have capitalized given names.
+        while start and tokens[start - 1] in _PARTICLES:
+            start -= 1
+        # "Van der Meer" retains the capitalized first part of the compound.
+        if start and start < len(tokens) - 1 and tokens[start - 1].lower() in _PARTICLES:
+            start -= 1
+    if omit_particles:
+        while start < len(tokens) - 1 and tokens[start].lower() in _PARTICLES:
+            start += 1
+    last = " ".join(tokens[start:])
     last = unicodedata.normalize("NFKD", last).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-zA-Z0-9'-]", "", last).lower()
 
@@ -1010,14 +1016,43 @@ def _parse_in_doc_references(ref_lines: list[str]) -> list[dict[str, Any]]:
     return entries
 
 
+def _citation_year(ref: dict[str, Any]) -> str:
+    return str(ref.get("_citation_year") or ref.get("year") or "").strip().lower()
+
+
 def _merge_reference_lists(
     bib_refs: list[dict[str, Any]],
     indoc_refs: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    merged: list[dict[str, Any]] = [dict(r) for r in bib_refs]
-    for r in indoc_refs:
+    def for_matching(ref: dict[str, Any]) -> dict[str, Any]:
+        # A bibliography's disambiguator belongs to this manuscript, not the publication date.
+        label = _citation_year(ref)
+        if re.fullmatch(r"\d{4}[a-z]", label):
+            return {**ref, "year": label[:4], "_citation_year": label}
+        return dict(ref)
+
+    def title_key(ref: dict[str, Any]) -> tuple[str, str, str]:
+        return normalize_title_unicode(ref["title"]), ref["first_author_surname"], ref["year"]
+
+    def short_key(ref, key):
+        authors = ref.get("authors")
+        short = _extract_surname(authors[0], omit_particles=True) if authors else ""
+        return key[0], short or key[1], key[2]
+
+    merged = [for_matching(ref) for ref in bib_refs]
+    rendered = [for_matching(ref) for ref in indoc_refs]
+    bib_keys = [title_key(ref) for ref in merged]
+    rendered_keys = [title_key(ref) for ref in rendered]
+    bib_counts, rendered_counts = Counter(bib_keys), Counter(rendered_keys)
+    short_bib = [short_key(ref, key) for ref, key in zip(merged, bib_keys)]
+    short_rendered = [short_key(ref, key) for ref, key in zip(rendered, rendered_keys)]
+    short_bib_counts, short_rendered_counts = Counter(short_bib), Counter(short_rendered)
+    for r, key, short in zip(rendered, rendered_keys, short_rendered):
         matched_idx: int | None = None
+        title_candidates = []
         for idx, existing in enumerate(merged):
+            if _identifier_match(r, existing) is False:
+                continue
             if r["cite_key"] and existing["cite_key"] and r["cite_key"] == existing["cite_key"]:
                 matched_idx = idx
                 break
@@ -1027,27 +1062,56 @@ def _merge_reference_lists(
             if r["arxiv_id"] and existing["arxiv_id"] and r["arxiv_id"] == existing["arxiv_id"]:
                 matched_idx = idx
                 break
-            if (
-                r["title"]
-                and existing["title"]
-                and (not r["year"] or not existing["year"] or r["year"][:4] == existing["year"][:4])
-                and fuzz.token_set_ratio(normalize_title(r["title"]), normalize_title(existing["title"])) >= 88
-            ):
-                matched_idx = idx
-                break
+            if idx >= len(bib_keys) or existing["source_kind"] != "bib":
+                continue
+            bib_key = bib_keys[idx]
+            if not key[0] or not bib_key[0]:
+                continue
+            both_labeled = "_citation_year" in r and "_citation_year" in existing
+            if both_labeled and _citation_year(r) != _citation_year(existing):
+                continue
+            if key[1] and bib_key[1] and key[1] != bib_key[1]:
+                # A missing particle is safe only for one exact title/year on
+                # each side. Never equate two different explicit particles.
+                if (not all(short) or short != short_bib[idx]
+                        or short[1] not in (key[1], bib_key[1])
+                        or short_bib_counts[short] != 1 or short_rendered_counts[short] != 1):
+                    continue
+            elif "_citation_year" in r or "_citation_year" in existing:
+                if not all(key) or bib_key != key:
+                    continue
+                if not both_labeled and (bib_counts[key] != 1 or rendered_counts[key] != 1):
+                    continue
+            else:
+                # Reserve exact matches on either side before considering fuzzy titles.
+                if key != bib_key and (bib_counts[key] or rendered_counts[bib_key]):
+                    continue
+                if r["year"] and existing["year"] and r["year"] != existing["year"]:
+                    continue
+                if fuzz.token_set_ratio(key[0], bib_key[0]) < 88:
+                    continue
+            title_candidates.append(idx)
+        # A later DOI, arXiv ID or cite key takes precedence over a title.
+        if matched_idx is None and len(title_candidates) == 1:
+            matched_idx = title_candidates[0]
         if matched_idx is not None:
             ex = merged[matched_idx]
             ex["source_kind"] = "bib+in_doc"
+            # Keep a longer rendered surname for citation matching only.
+            if key[1] != short[1] and ex["first_author_surname"] == short[1]:
+                ex["_citation_surname"] = key[1]
             if r["ref_number"] is not None and ex["ref_number"] is None:
                 ex["ref_number"] = r["ref_number"]
             for field_name in ("doi", "arxiv_id", "url", "title", "year", "venue"):
                 if not ex.get(field_name) and r.get(field_name):
                     ex[field_name] = r[field_name]
+            if "_citation_year" in r and ex.get("year") == r["year"]:
+                ex["_citation_year"] = r["_citation_year"]
             if not ex["authors"] and r["authors"]:
                 ex["authors"] = r["authors"]
                 ex["first_author_surname"] = r["first_author_surname"]
         else:
-            merged.append(dict(r))
+            merged.append(r)
     return merged
 
 
@@ -1118,15 +1182,7 @@ def _parse_author_year_clause(clause: str) -> dict[str, Any] | None:
     # Extract first author surname (strip "et al." and secondary authors)
     first_chunk = re.split(r"\s*(?:&|\band\b|,)\s*", before, maxsplit=1)[0].strip()
     first_chunk = re.sub(r"\bet\s+al\.?", "", first_chunk, flags=re.IGNORECASE).strip()
-    tokens = [t for t in first_chunk.split() if t]
-    if not tokens:
-        return None
-    # Handle "Smith J." vs "van der Waals" vs "Smith"
-    if len(tokens) >= 2 and len(tokens[-1].rstrip(".")) == 1:
-        surname_raw = tokens[-2]
-    else:
-        surname_raw = tokens[-1]
-    surname = _extract_surname(surname_raw)
+    surname = _extract_surname(first_chunk)
     if not surname or surname in _NON_AUTHOR_TOKENS:
         return None
 
@@ -1248,10 +1304,12 @@ def _extract_sentence_citations(sentence: str) -> list[dict[str, Any]]:
 
     # 5. Author-year narrative: Smith et al. (2023), Öztürk (2023), Chen & Lin (2024), van der Berg (2021)
     # Note: match BEFORE parenthetical so "(2023)" isn't re-inspected.
+    narrative_name = (
+        rf"(?:(?:[Vv]an|[Vv]on|de|del|di|da|du|la|le)\s+(?:(?:der|den|la)\s+)?)?"
+        rf"{_UC_CHAR_CLASS}{_NAME_BODY_CLASS}"
+    )
     narr_re = re.compile(
-        rf"\b((?:{_UC_CHAR_CLASS}{_NAME_BODY_CLASS}|"
-        rf"(?:van|von|de|del|di|da|du|la|le)\s+(?:der\s+|den\s+)?{_UC_CHAR_CLASS}{_NAME_BODY_CLASS})"
-        rf"(?:\s+(?:et\s+al\.?|(?:\&|and)\s+(?:(?:van|von|de|del|di|da|du|la|le)\s+(?:der\s+|den\s+)?)?{_UC_CHAR_CLASS}{_NAME_BODY_CLASS}))?)"
+        rf"\b({narrative_name}(?:\s+(?:et\s+al\.?|(?:&|and)\s+{narrative_name}))?)"
         r"\s*\(((?:19|20)\d{2}[a-z]?)(?:,\s*([^)]+))?\)"
     )
     for m in narr_re.finditer(sentence):
@@ -1307,22 +1365,24 @@ def _extract_sentence_citations(sentence: str) -> list[dict[str, Any]]:
 def _match_occurrence_to_ref(
     occ: dict[str, Any],
     references: list[dict[str, Any]],
+    warnings: list[str],
+    occ_id: str,
 ) -> dict[str, Any] | None:
+    def unique(matches: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if len(matches) > 1:
+            warnings.append(f"Ambiguous reference for {occ_id}. Check the citation key or year suffix.")
+        return matches[0] if len(matches) == 1 else None
+
     ckey = occ.get("cite_key", "")
     if ckey:
-        for ref in references:
-            if ref.get("cite_key") == ckey:
-                return ref
-        ckey_low = ckey.lower()
-        for ref in references:
-            if (ref.get("cite_key") or "").lower() == ckey_low:
-                return ref
+        exact = [ref for ref in references if ref.get("cite_key") == ckey]
+        return unique(exact or [
+            ref for ref in references if (ref.get("cite_key") or "").lower() == ckey.lower()
+        ])
 
     rnum = occ.get("ref_number")
     if rnum is not None:
-        for ref in references:
-            if ref.get("ref_number") == rnum:
-                return ref
+        return unique([ref for ref in references if ref.get("ref_number") == rnum])
 
     authors_hint = occ.get("authors_hint") or []
     year_hint = (occ.get("year_hint") or "").strip().lower()
@@ -1330,24 +1390,31 @@ def _match_occurrence_to_ref(
         primary_surname = authors_hint[0].lower()
         year_4 = year_hint[:4]
         candidates: list[dict[str, Any]] = []
+        shortened: list[dict[str, Any]] = []
+        coauthors: list[dict[str, Any]] = []
         for ref in references:
-            ref_year = str(ref.get("year") or "").strip().lower()
+            ref_year = _citation_year(ref)
             if not ref_year:
                 continue
-            if ref_year != year_hint and ref_year[:4] != year_4:
+            if ref_year != year_hint and (len(year_hint) > 4 or ref_year[:4] != year_4):
                 continue
-            ref_surnames = [_extract_surname(a) for a in (ref.get("authors") or [])]
-            if ref.get("first_author_surname"):
-                if ref["first_author_surname"].lower() == primary_surname:
-                    candidates.append(ref)
-                    continue
-            if primary_surname in ref_surnames:
+            authors = ref.get("authors") or []
+            first = ref.get("first_author_surname") or (_extract_surname(authors[0]) if authors else "")
+            if first.lower() == primary_surname or ref.get("_citation_surname") == primary_surname:
                 candidates.append(ref)
+            elif authors and _extract_surname(authors[0], omit_particles=True) == primary_surname:
+                shortened.append(ref)
+            elif any(_extract_surname(a) == primary_surname for a in authors[1:]):
+                coauthors.append(ref)
+        if not candidates and shortened:
+            return unique(shortened)
+        if not candidates:
+            candidates = coauthors
         if len(candidates) == 1:
             return candidates[0]
         if len(candidates) > 1:
             # Prefer exact year suffix match (e.g. 2023a) and secondary author match
-            exact_yr = [c for c in candidates if str(c.get("year") or "").strip().lower() == year_hint]
+            exact_yr = [c for c in candidates if _citation_year(c) == year_hint]
             pool = exact_yr or candidates
             if len(authors_hint) > 1:
                 sec = authors_hint[1].lower()
@@ -1356,8 +1423,8 @@ def _match_occurrence_to_ref(
                     if any(_extract_surname(a) == sec for a in (c.get("authors") or []))
                 ]
                 if sec_hits:
-                    return sec_hits[0]
-            return pool[0]
+                    return unique(sec_hits)
+            return unique(pool)
     return None
 
 
@@ -1472,6 +1539,7 @@ def extract_manuscript_citations(
     manuscript_path: Path | str,
     *,
     bib_path: Path | str | None = None,
+    discover_bib: bool = True,
 ) -> dict[str, Any]:
     """Extract citation occurrences, bibliography entries, and bidirectional checks."""
     raw_ms = Path(manuscript_path).expanduser()
@@ -1497,13 +1565,14 @@ def extract_manuscript_citations(
         return {"ok": False, "error": f"Failed to parse manuscript {ms_resolved}: {exc}"}
 
     try:
-        bib_files = _discover_bib_files(ms_resolved, bib_path)
+        explicit_bib = bib_path is not None and str(bib_path).strip()
+        bib_files = _discover_bib_files(ms_resolved, bib_path) if discover_bib or explicit_bib else []
+        bib_refs: list[dict[str, Any]] = []
+        for bf in bib_files:
+            bib_refs.extend(_parse_bib_file(bf))
     except Exception as exc:
-        return {"ok": False, "error": f"Failed to locate bibliography: {exc}"}
+        return {"ok": False, "error_input": "bib", "error": f"Failed to read bibliography: {exc}"}
 
-    bib_refs: list[dict[str, Any]] = []
-    for bf in bib_files:
-        bib_refs.extend(_parse_bib_file(bf))
     indoc_refs = _parse_in_doc_references(ref_lines)
     references = _merge_reference_lists(bib_refs, indoc_refs)
     for ref in references:
@@ -1512,6 +1581,7 @@ def extract_manuscript_citations(
     occurrences: list[dict[str, Any]] = []
     cited_not_in_references: list[dict[str, Any]] = []
     sections_seen: list[str] = []
+    warnings: list[str] = []
 
     for section, block_text in body_blocks:
         if section not in sections_seen:
@@ -1521,7 +1591,7 @@ def extract_manuscript_citations(
             for tok in tokens:
                 occ_id = f"occ-{len(occurrences) + 1}"
                 category, cited_aspect = classify_citation_role(sentence, section)
-                matched_ref = _match_occurrence_to_ref(tok, references)
+                matched_ref = _match_occurrence_to_ref(tok, references, warnings, occ_id)
                 occ = {
                     "occurrence_id": occ_id,
                     "manuscript_section": section,
@@ -1552,6 +1622,10 @@ def extract_manuscript_citations(
                         "sentence": sentence,
                     })
 
+    for ref in references:
+        ref.pop("_citation_year", None)
+        ref.pop("_citation_surname", None)
+
     uncited_references = [
         {
             "ref_id": ref["ref_id"],
@@ -1576,7 +1650,7 @@ def extract_manuscript_citations(
         "cited_not_in_references": cited_not_in_references,
         "uncited_references": uncited_references,
         "bib_paths": [str(p) for p in bib_files],
-        "warnings": [],
+        "warnings": warnings,
     }
 
 
@@ -1821,19 +1895,32 @@ def _extract_year_str(val: Any) -> str:
     return m.group(1) if m else ""
 
 
-def _ref_matches_record(ref: dict[str, Any], rec: dict[str, Any]) -> bool:
+def _identifier_match(ref: dict[str, Any], rec: dict[str, Any]) -> bool | None:
+    """A conflicting identifier outweighs any title, file name or library key."""
     ref_doi = normalize_doi(str(ref.get("doi") or ""))
     rec_doi = normalize_doi(str(rec.get("doi") or ""))
-    if ref_doi and rec_doi and ref_doi == rec_doi:
-        return True
+    if ref_doi and rec_doi and ref_doi != rec_doi:
+        return False
 
-    ref_arxiv = extract_arxiv_id(str(ref.get("arxiv_id") or "") or str(ref.get("url") or ""))
-    rec_arxiv = extract_arxiv_id(str(rec.get("arxiv_id") or "") or str(rec.get("url") or "") or rec_doi)
-    if ref_arxiv and rec_arxiv and ref_arxiv == rec_arxiv:
-        return True
+    def arxiv(record: dict[str, Any]) -> str:
+        url = str(record.get("url") or "")
+        return extract_arxiv_id(str(record.get("arxiv_id") or (url if "arxiv.org/" in url else "")))
 
-    ref_title = normalize_title(str(ref.get("title") or ""))
-    rec_title = normalize_title(str(rec.get("title") or ""))
+    ref_arxiv, rec_arxiv = arxiv(ref), arxiv(rec)
+    if ref_arxiv and rec_arxiv:
+        return ref_arxiv == rec_arxiv
+    if ref_doi and rec_doi:
+        return True
+    return None
+
+
+def _ref_matches_record(ref: dict[str, Any], rec: dict[str, Any]) -> bool:
+    match = _identifier_match(ref, rec)
+    if match is not None:
+        return match
+
+    ref_title = normalize_title_unicode(str(ref.get("title") or ""))
+    rec_title = normalize_title_unicode(str(rec.get("title") or ""))
     if ref_title and rec_title:
         ref_year = _extract_year_str(ref.get("year"))
         rec_year = _extract_year_str(rec.get("year"))
@@ -1966,30 +2053,53 @@ def _scan_workspace_sources(project_root: Path) -> list[dict[str, Any]]:
     return corpus
 
 
+def _independent_passages(text: str) -> list[str]:
+    """Exclude metadata and Hub's own citation echoes, leaving the note untouched."""
+    _, body = _parse_frontmatter_dict(text)
+    # _render_new_paper_note adds a bibliographic header even when no text was read.
+    body = re.sub(
+        r"\A\s*# [^\n]+\n\n\*\*Authors:\*\* [^\n]+\n\*\*Year:\*\* [^\n]+\n"
+        r"(?:\*\*DOI:\*\* [^\n]+\n)?", "", body, count=1,
+    )
+    # Split instead of joining the two sides into an invented contiguous quote.
+    parts = re.split(r"<!-- research-hub:citation-usage:[^:\n]+:start -->", body)
+    passages = [parts[0]]
+    for part in parts[1:]:
+        tail = re.split(r"<!-- research-hub:citation-usage:[^:\n]+:end -->", part, maxsplit=1)
+        if len(tail) == 2:
+            passages.append(tail[1])
+    return [p for p in passages if p.strip()]
+
+
 def _normalize_quote_text(text: str) -> str:
-    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    folded = folded.replace("\u201c", '"').replace("\u201d", '"').replace("\u2018", "'").replace("\u2019", "'")
-    folded = re.sub(r"[^a-zA-Z0-9]+", " ", folded.lower()).strip()
-    return re.sub(r"\s+", " ", folded)
+    # Preserve script, units, exponents, signs, case and comparison operators.
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+# Unicode word characters except Kana, Hangul and Han. Those scripts can
+# adjoin a literal quotation (including a number) without a separator.
+_QUOTE_WORD = re.compile(
+    r"[^\W\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U000323af]"
+)
 
 
 def _check_quote_against_sources(quote: str, source_texts: list[str]) -> bool | None:
-    if not quote or not quote.strip():
-        return None
-    if not source_texts:
+    if not quote or not quote.strip() or not source_texts:
         return None
     norm_quote = _normalize_quote_text(quote)
-    if not norm_quote:
+    if not any(c.isalnum() for c in norm_quote):
         return False
-    for src in source_texts:
-        norm_src = _normalize_quote_text(src)
-        if not norm_src:
-            continue
-        if norm_quote in norm_src:
-            return True
-        if float(fuzz.partial_ratio(norm_quote, norm_src)) >= 88.0:
-            return True
-    return False
+    # Avoid partial words and numeric fragments without requiring whitespace in CJK.
+    before = f"(?<!{_QUOTE_WORD.pattern})" if _QUOTE_WORD.match(norm_quote[0]) else ""
+    after = f"(?!{_QUOTE_WORD.pattern})" if _QUOTE_WORD.match(norm_quote[-1]) else ""
+    if norm_quote[0].isdigit():
+        before += r"(?<![+−.,-])(?<![+−-] )"
+    elif re.match(r"[.,]\d", norm_quote):
+        before += r"(?<![\d+−-])(?<![+−-] )"
+    if norm_quote[-1].isdigit():
+        after += r"(?![.,]\d| ?[%‰‱％٪])"
+    pattern = re.compile(before + re.escape(norm_quote) + after)
+    return any(pattern.search(_normalize_quote_text(src)) for src in source_texts)
 
 
 def _load_enrichment_packet(enrichment: dict[str, Any] | Path | str | None) -> dict[str, Any]:
@@ -2081,7 +2191,7 @@ def _assessment_matches_ref(
     ref_key_val = str(ref.get("ref_key") or ref_id).strip() if ref else ""
     ref_ckey = str(ref.get("cite_key") or "").strip() if ref else ""
     ref_doi = normalize_doi(str(ref.get("doi") or "")) if ref else ""
-    ref_title = normalize_title(str(ref.get("title") or "")) if ref else ""
+    ref_title = normalize_title_unicode(str(ref.get("title") or "")) if ref else ""
 
     item_ref_id = str(item.get("ref_id") or "").strip()
     if item_ref_id and ref_id and item_ref_id == ref_id:
@@ -2101,7 +2211,7 @@ def _assessment_matches_ref(
         return True
 
     if item.get("title") and ref_title:
-        if fuzz.token_set_ratio(normalize_title(str(item.get("title"))), ref_title) >= 88:
+        if fuzz.token_set_ratio(normalize_title_unicode(str(item.get("title"))), ref_title) >= 88:
             return True
 
     return False
@@ -2172,14 +2282,19 @@ def _build_bibtex_entry(ref: dict[str, Any]) -> str:
 def _render_citation_audit_md(report: dict[str, Any]) -> str:
     slug = report["manuscript_slug"]
     summary = report["summary"]
+    review = citation_review_summary(report)
+    target = f" [{review['first_occurrence']}]" if review["first_occurrence"] else ""
     lines: list[str] = [
         f"# Citation Audit — {slug}",
+        "",
+        f"**Next check{target}** — {review['next_action']}",
         "",
         f"- **Manuscript:** `{report['manuscript_path']}`",
         f"- **Generated:** `{report['generated_at']}`",
         f"- **Occurrences:** {summary['total_occurrences']} | **References:** {summary['total_references']}",
         f"- **Cited not in references:** {summary['cited_not_in_references']} | **Uncited references:** {summary['uncited_references']}",
-        f"- **Quote warnings:** {summary['quote_warnings']}",
+        f"- **Local quote matches:** {summary['quote_matches']} | **Quote warnings:** {summary['quote_warnings']}",
+        "- A match may come from a note. Check the original passage before accepting a claim.",
         "",
     ]
     if report["cited_not_in_references"]:
@@ -2211,8 +2326,8 @@ def _render_citation_audit_md(report: dict[str, Any]) -> str:
             lines.append("_None_")
             lines.append("")
             continue
-        lines.append("| Ref / Key | Section | Cited Aspect | Verdict | Quote Verified | Locator |")
-        lines.append("| --- | --- | --- | --- | --- | --- |")
+        lines.append("| Occurrence | Ref / Key | Section | Cited Aspect | Verdict | Local quote match | Locator |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
         for occ in items:
             ref_label = occ.get("ref_id") or occ.get("cite_key") or occ.get("raw_citation")
             sec = str(occ.get("manuscript_section") or "").replace("|", "\\|")
@@ -2221,7 +2336,7 @@ def _render_citation_audit_md(report: dict[str, Any]) -> str:
             qv = occ.get("quote_verified")
             qv_str = "true" if qv is True else ("false" if qv is False else "n/a")
             loc = str(occ.get("section_locator") or (f"p. {occ['pdf_page']}" if occ.get("pdf_page") else occ.get("locator") or ""))
-            lines.append(f"| {ref_label} | {sec} | {aspect} | {verdict} | {qv_str} | {loc} |")
+            lines.append(f"| {occ['occurrence_id']} | {ref_label} | {sec} | {aspect} | {verdict} | {qv_str} | {loc} |")
         lines.append("")
 
     if report["candidate_additions"]:
@@ -2268,10 +2383,19 @@ def verify_manuscript_citations(
     verify_online: bool = False,
     enrichment: dict[str, Any] | Path | str | None = None,
     write_local: bool = False,
+    inputs_only: bool = False,
     verify_fn: Callable[..., Any] | None = None,
     cfg: Any = None,
 ) -> dict[str, Any]:
     """Verify manuscript citations against Zotero, Obsidian, local corpus, and optional enrichment."""
+    if inputs_only:
+        if manuscript is None or not str(manuscript).strip():
+            return {"ok": False, "error_input": "manuscript",
+                    "error": "Supply the manuscript to check with inputs_only."}
+        if (verify_online or obsidian_vault is not None or zotero_client is not None
+                or zotero_mode not in {"auto", "off"} or obsidian_mode not in {"auto", "off"}):
+            return {"ok": False, "error": "inputs_only cannot use online verification or connectors."}
+        zotero_mode = obsidian_mode = "off"
     backends = detect_citation_backends(
         project_root,
         zotero_mode=zotero_mode,
@@ -2288,24 +2412,30 @@ def verify_manuscript_citations(
         }
 
     root_resolved = Path(project_root).expanduser().resolve()
+    # A stdio host can launch from any directory. Anchor each named input
+    # to this project without resolving away links before file validation.
+    if bib is not None and str(bib).strip():
+        bib = root_resolved / Path(bib).expanduser()
+    if isinstance(enrichment, (str, Path)):
+        enrichment = root_resolved / Path(enrichment).expanduser()
     ms_path: Path | None
     if manuscript is not None and str(manuscript).strip():
-        ms_path = Path(manuscript).expanduser()
-        if not ms_path.is_absolute():
-            ms_path = root_resolved / ms_path
+        ms_path = root_resolved / Path(manuscript).expanduser()
     else:
         ms_path = _discover_default_manuscript(root_resolved)
         if ms_path is None:
             return {
                 "ok": False,
+                "error_input": "manuscript",
                 "error": "No manuscript specified and could not uniquely auto-discover one under project_root.",
                 "backends": backends.to_dict(),
             }
 
-    extracted = extract_manuscript_citations(ms_path, bib_path=bib)
+    extracted = extract_manuscript_citations(ms_path, bib_path=bib, discover_bib=not inputs_only)
     if not extracted.get("ok"):
         return {
             "ok": False,
+            "error_input": extracted.get("error_input", "manuscript"),
             "error": extracted.get("error", "Extraction failed"),
             "backends": backends.to_dict(),
         }
@@ -2318,7 +2448,8 @@ def verify_manuscript_citations(
     try:
         packet = _load_enrichment_packet(enrichment)
     except Exception as exc:
-        return {"ok": False, "error": f"Failed to load enrichment packet: {exc}", "backends": backends.to_dict()}
+        return {"ok": False, "error_input": "enrichment",
+                "error": f"Failed to load enrichment packet: {exc}", "backends": backends.to_dict()}
 
     # Index Zotero, Obsidian, and local workspace sources
     zotero_records: list[dict[str, Any]] = []
@@ -2334,7 +2465,7 @@ def verify_manuscript_citations(
     if backends.obsidian.available and backends.obsidian.vault_root is not None:
         obsidian_notes = _scan_obsidian_notes(backends.obsidian.vault_root)
 
-    workspace_sources = _scan_workspace_sources(root_resolved)
+    workspace_sources = [] if inputs_only else _scan_workspace_sources(root_resolved)
 
     ref_by_id: dict[str, dict[str, Any]] = {}
     ref_local_texts: dict[str, list[str]] = {}
@@ -2389,27 +2520,31 @@ def verify_manuscript_citations(
         # Match Obsidian
         obs_hit = next((on for on in obsidian_notes if _ref_matches_record(ref, on)), None)
         if not obs_hit and zot_hit and zot_hit["key"]:
-            obs_hit = next((on for on in obsidian_notes if on["zotero_key"] == zot_hit["key"]), None)
+            obs_hit = next((on for on in obsidian_notes if on["zotero_key"] == zot_hit["key"] and _identifier_match(ref, on) is not False), None)
         ref["obsidian_path"] = str(obs_hit["path"]) if obs_hit else ""
         ref["obsidian_slug"] = obs_hit["slug"] if obs_hit else ""
         ref["obsidian_cluster"] = obs_hit["cluster"] if obs_hit else ""
         ref["obsidian_status"] = obs_hit["status"] if obs_hit else ""
         ref["obsidian_matched"] = bool(obs_hit)
         if obs_hit and obs_hit.get("text"):
-            texts.append(obs_hit["text"])
+            texts.extend(_independent_passages(obs_hit["text"]))
 
         # Match workspace sources/.research
         for ws_src in workspace_sources:
+            if _identifier_match(ref, ws_src) is False:
+                continue
             if _ref_matches_record(ref, ws_src) or (
                 obs_hit and ws_src["slug"] == obs_hit["slug"]
             ) or (
                 ref.get("cite_key") and ref["cite_key"].lower() == ws_src["slug"].lower()
             ):
                 if ws_src.get("text"):
-                    texts.append(ws_src["text"])
+                    texts.extend(_independent_passages(ws_src["text"]))
 
         ref_local_texts[rid] = texts
-        ref["has_local_fulltext"] = bool(texts)
+        ref["has_local_text"] = bool(texts)
+        # A note, extract or attachment key alone cannot establish completeness.
+        ref["has_local_fulltext"] = None if texts else False
 
         if verify_online:
             yr_int = int(ref["year"][:4]) if ref.get("year") and ref["year"][:4].isdigit() else None
@@ -2434,6 +2569,20 @@ def verify_manuscript_citations(
     for occ in extracted["occurrences"]:
         ref = ref_by_id.get(occ["ref_id"]) if occ.get("ref_id") else None
         assessment = _match_assessment(occ, ref, assessments)
+        if assessment and ref:
+            valid_keys = {ref["ref_id"], ref.get("cite_key"), occ.get("cite_key")}
+            stale_key = any(
+                assessment.get(key) and str(assessment[key]).strip() not in valid_keys
+                for key in ("ref_id", "ref_key", "cite_key")
+            )
+            section = str(assessment.get("manuscript_section") or "").strip().casefold()
+            stale_section = section and section != occ["manuscript_section"].strip().casefold()
+            if stale_key or stale_section or _identifier_match(assessment, ref) is False:
+                warnings.append(f"Ignored assessment with conflicting reference or section for {occ['occurrence_id']}")
+                assessment = None
+        if not ref:
+            # A positional ID from an enrichment packet cannot resolve a missing citation.
+            assessment = None
 
         verdict = "unverified_no_fulltext"
         evidence_quote = ""
@@ -2461,10 +2610,14 @@ def verify_manuscript_citations(
             revision_note = str(assessment.get("revision_note") or "").strip()
 
             local_texts = ref_local_texts.get(ref["ref_id"], []) if ref else []
-            if evidence_quote and local_texts:
-                q_ok = _check_quote_against_sources(evidence_quote, local_texts)
-                quote_verified = bool(q_ok)
-                if not quote_verified:
+            if evidence_quote:
+                quote_verified = _check_quote_against_sources(evidence_quote, local_texts)
+                if quote_verified is None:
+                    quote_warnings += 1
+                    warnings.append(f"No local text to check the quote for {occ['occurrence_id']}")
+                    if verdict == "supported":
+                        verdict = "unverified_no_fulltext"
+                elif not quote_verified:
                     quote_warnings += 1
                     warn_msg = (
                         f"Quote verification failed for {ref['ref_id']} ({occ['occurrence_id']}): "
@@ -2510,7 +2663,7 @@ def verify_manuscript_citations(
             "arxiv_id": extract_arxiv_id(str(cand.get("arxiv_id") or "") or str(cand.get("url") or "")),
             "url": str(cand.get("url") or ""),
             "pdf_url": str(cand.get("pdf_url") or ""),
-            "approved": bool(cand.get("approved", False)),
+            "approved": False,  # An enrichment packet proposes additions only.
         })
 
     by_category_counts = {
@@ -2563,6 +2716,7 @@ def verify_manuscript_citations(
             "zotero_matched": sum(1 for r in extracted["references"] if r.get("zotero_matched")),
             "obsidian_matched": sum(1 for r in extracted["references"] if r.get("obsidian_matched")),
             "quote_warnings": quote_warnings,
+            "quote_matches": sum(o["quote_verified"] is True for o in extracted["occurrences"]),
             "candidate_additions": len(candidate_additions),
             "quarantined_items": 0,
             "by_category": by_category_counts,
@@ -2604,7 +2758,7 @@ def _parse_approve_candidates(approve_candidates: list[str] | str | None) -> tup
             return True, set()
         return False, {tok.strip() for tok in stripped.split(",") if tok.strip()}
     ids = {str(x).strip() for x in approve_candidates if str(x).strip()}
-    if "all" in {x.lower() for x in ids}:
+    if len(ids) == 1 and next(iter(ids)).lower() == "all":
         return True, set()
     return False, ids
 
@@ -2978,7 +3132,7 @@ def sync_manuscript_citations(
     cfg: Any = None,
 ) -> dict[str, Any]:
     """Idempotent 4-mode citation sync to Obsidian and Zotero (dry-run by default)."""
-    effective_dry_run = (not apply) if dry_run is None else bool(dry_run)
+    effective_dry_run = apply is not True or bool(dry_run)
 
     backends = detect_citation_backends(
         project_root,
@@ -3028,6 +3182,18 @@ def sync_manuscript_citations(
         target_cluster = validate_slug(f"ms-{slug}"[:64].strip("-_"), field="cluster")
 
     approve_all, approve_ids = _parse_approve_candidates(approve_candidates)
+    candidates = verified["candidate_additions"]
+    candidate_ids = {c["candidate_id"] for c in candidates}
+    ref_ids = {ref["ref_id"] for ref in verified["references"]}
+    if (len(candidate_ids) != len(candidates) or candidate_ids & ref_ids
+            or any(cid != cid.strip() or not cid or cid.lower() == "all" or "," in cid
+                   for cid in candidate_ids)):
+        return {"ok": False, "error": "Use unique, unambiguous candidate IDs distinct from reference IDs."}
+    if not approve_ids <= candidate_ids:
+        return {"ok": False, "error": "Unknown candidate selection. Preview the current candidate IDs."}
+    for cand in candidates:
+        cand["approved"] = approve_all or cand["candidate_id"] in approve_ids
+
     quarantined_items: list[dict[str, Any]] = []
     warnings: list[str] = list(verified.get("warnings") or [])
     obs_actions: list[dict[str, Any]] = []
@@ -3067,10 +3233,9 @@ def sync_manuscript_citations(
             "occurrences": occs,
         })
 
-    for cand in verified.get("candidate_additions") or []:
+    for cand in candidates:
         cid = cand["candidate_id"]
-        is_approved = bool(cand.get("approved")) or approve_all or (cid in approve_ids)
-        if not is_approved:
+        if not cand["approved"]:
             continue
         synthetic_occ = {
             "occurrence_id": f"cand-{cid}",
@@ -3471,7 +3636,13 @@ def sync_manuscript_citations(
         "zotero_actions": zot_actions,
         "quarantined_items": quarantined_items,
         "warnings": warnings,
+        "candidate_additions": [
+            {key: cand[key] for key in ("candidate_id", "title", "doi", "arxiv_id",
+                                        "target_section", "category", "cited_aspect", "approved")}
+            for cand in candidates
+        ],
         "summary": {
+            "candidates_selected": sum(c["approved"] for c in candidates),
             "items_considered": len(sync_items),
             "quarantined_count": len(quarantined_items),
             "obsidian_action_count": len(obs_actions),
@@ -3492,24 +3663,77 @@ def _resolve_cli_project_root(args: argparse.Namespace, cfg: Any) -> Path:
     return Path.cwd()
 
 
+def citation_review_summary(report: dict[str, Any]) -> dict[str, Any]:
+    """Project an audit onto counts and one actionable issue, without private strings."""
+    if not report.get("ok"):
+        hints = {
+            "manuscript": "Choose a readable manuscript using a project-relative or absolute path.",
+            "bib": "Check the bibliography file using a project-relative or absolute path.",
+            "enrichment": "Check the enrichment JSON or YAML and its project-relative or absolute path.",
+        }
+        if report.get("error_input") in hints:
+            return {"ok": False, "error": hints[report["error_input"]]}
+        return {"ok": False, "error": "Citation audit failed. Check inputs and backend settings locally."}
+
+    occurrences = report["occurrences"]
+    summary = report["summary"]
+    first = None
+    # A late contradiction takes priority over repeated warnings in earlier sections.
+    priorities = [
+        ("Review the contradictory assessment against the original source.",
+         lambda o: o["verdict"] == "contradicted"),
+        ("Resolve the missing or ambiguous reference.",
+         lambda o: not o.get("ref_id")),
+        ("Compare the disputed quote with the cited version.",
+         lambda o: o["quote_verified"] is False),
+        ("Review whether the claim needs qualification.",
+         lambda o: o["verdict"] == "nuance_needed"),
+        ("Read the cited passage before relying on this claim.",
+         lambda o: o["verdict"] == "unverified_no_fulltext"),
+    ]
+    for action, matches in priorities:
+        first = next((o["occurrence_id"] for o in occurrences if matches(o)), None)
+        if first:
+            break
+    else:
+        if not occurrences:
+            action = "No citations detected. Check the document and citation format."
+        elif summary["uncited_references"]:
+            action = "Review the uncited bibliography entries."
+        elif report["warnings"]:
+            action = "Inspect the audit warnings before using the results."
+        else:
+            action = "Confirm that the original passages support the claims in context."
+
+    return {
+        "ok": True,
+        "summary": summary,
+        "next_action": action,
+        "first_occurrence": first,
+        "warning_count": len(report["warnings"]),
+        "backends": {k: report["backends"][k]["available"] for k in ("zotero", "obsidian")},
+        "written_file_count": len(report["written_files"]),
+    }
+
+
 def _format_verify_human(report: dict[str, Any]) -> str:
     if not report.get("ok"):
         return f"[verify-citations] ERROR: {report.get('error', 'unknown error')}"
+    review = citation_review_summary(report)
     s = report["summary"]
-    b = report["backends"]
+    first = review["first_occurrence"]
+    target = f" [{first}]" if first else ""
     lines = [
-        f"[verify-citations] slug={report['manuscript_slug']} format={report['format']}",
-        f"  Backends: zotero={b['zotero']['available']} ({b['zotero']['reason']}), "
-        f"obsidian={b['obsidian']['available']} ({b['obsidian']['reason']})",
-        f"  Occurrences: {s['total_occurrences']} | References: {s['total_references']} | "
-        f"Cited-not-in-refs: {s['cited_not_in_references']} | Uncited-refs: {s['uncited_references']}",
-        f"  Matched: zotero={s['zotero_matched']} | obsidian={s['obsidian_matched']} | "
-        f"Quote warnings: {s['quote_warnings']}",
+        f"[verify-citations]{target} {review['next_action']}",
+        f"  {s['total_occurrences']} citations | {s['contradicted']} contradicted | "
+        f"{s['nuance_needed']} need qualification | {s['unverified_no_fulltext']} unverified | "
+        f"{s['supported']} assessed as supported",
+        f"  {s['quote_matches']} local quote matches | {s['quote_warnings']} unchecked or differing quotes | "
+        f"{s['cited_not_in_references']} unresolved references | {s['uncited_references']} uncited",
+        f"  {review['warning_count']} warnings. Use --json for details.",
     ]
-    for w in report.get("warnings") or []:
-        lines.append(f"  [WARN] {w}")
-    for wf in report.get("written_files") or []:
-        lines.append(f"  Wrote: {wf}")
+    if report["written_files"]:
+        lines.append(f"  Audit: {report['written_files'][1]}")
     return "\n".join(lines)
 
 
@@ -3518,6 +3742,9 @@ def _format_sync_human(report: dict[str, Any]) -> str:
         return f"[sync-citations] ERROR: {report.get('error', 'unknown error')}"
     mode_lbl = "DRY-RUN" if report.get("dry_run") else "APPLIED"
     lines = [f"[sync-citations] {mode_lbl} slug={report['manuscript_slug']}"]
+    if candidates := report.get("candidate_additions"):
+        selected = report["summary"]["candidates_selected"]
+        lines.append(f"  Candidates selected: {selected}/{len(candidates)}. Review IDs with --json.")
     if report.get("zotero_backup_reminder"):
         lines.append(f"  Reminder: {report['zotero_backup_reminder']}")
     lines.append(
@@ -3544,6 +3771,7 @@ def context_verify_citations(args: argparse.Namespace, cfg: Any) -> int:
         verify_online=bool(getattr(args, "verify_online", False)),
         enrichment=getattr(args, "enrich_from", None),
         write_local=bool(getattr(args, "write_local", False)),
+        inputs_only=bool(getattr(args, "inputs_only", False)),
         cfg=cfg,
     )
     if getattr(args, "json", False):
@@ -3587,14 +3815,18 @@ def context_sync_citations(args: argparse.Namespace, cfg: Any) -> int:
 def add_citation_cli_arguments(parser: argparse.ArgumentParser, *, is_sync: bool) -> None:
     """Register shared citation verifier / sync arguments on an argparse parser."""
     parser.add_argument("--project", "--vault", dest="project", default=None, help="Project root (default: current working directory)")
-    parser.add_argument("--manuscript", default=None, help="Manuscript file (.md/.txt/.tex/.docx)")
-    parser.add_argument("--bib", default=None, help="Companion .bib file")
+    parser.add_argument("--manuscript", default=None, help="Manuscript file, project-relative or absolute (.md/.txt/.tex/.docx)")
+    parser.add_argument("--bib", default=None, help="Companion .bib file, project-relative or absolute")
     parser.add_argument("--manuscript-slug", default=None, help="Explicit manuscript slug")
     parser.add_argument("--zotero", choices=["auto", "off", "require"], default="auto", help="Zotero backend mode")
     parser.add_argument("--obsidian", choices=["auto", "off", "require"], default="auto", help="Obsidian backend mode")
     parser.add_argument("--obsidian-vault", default=None, help="Explicit Obsidian vault root")
-    parser.add_argument("--enrich-from", default=None, help="Agent enrichment JSON/YAML file")
+    parser.add_argument("--enrich-from", default=None, help="Agent enrichment JSON/YAML file, project-relative or absolute")
     if not is_sync:
+        parser.add_argument("--inputs-only", action="store_true", help=(
+            "Read only --manuscript and explicitly supplied --bib or --enrich-from inputs. "
+            "Skip automatic bibliographies, project sources, connectors and online checks."
+        ))
         parser.add_argument("--verify-online", action="store_true", help="Verify identifiers/titles online")
         parser.add_argument("--write-local", action="store_true", help="Write .paper/citation_audit.* and .bib")
     else:

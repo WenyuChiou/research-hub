@@ -4226,13 +4226,24 @@ def verify_manuscript_citations(
     verify_online: bool = False,
     enrichment: dict[str, Any] | str | None = None,
     write_local: bool = False,
+    view: Literal["full", "summary"] = "full",
+    inputs_only: bool = False,
 ) -> dict[str, Any]:
-    """Extract and verify manuscript citations against Zotero, Obsidian, local sources, and optional enrichment."""
+    """Check citations. Start with view="summary" for counts and one next check without manuscript text.
+
+    Relative manuscript, bib and enrichment file paths start at project_root.
+    Set inputs_only=True to read only the named manuscript and explicit bibliography or enrichment.
+    Otherwise the project and configured connectors may be consulted. Full results contain excerpts and paths.
+    A local quote match alone cannot establish scientific support.
+    """
+    from research_hub.citation_verifier import citation_review_summary, verify_manuscript_citations as _verify_citations
+
+    if view not in ("full", "summary"):
+        return {"ok": False, "error": "Choose summary or full for view."}
     try:
         validated_ms = _validate_mcp_args(manuscript_slug=manuscript_slug or None)["manuscript_slug"]
-        from research_hub.citation_verifier import verify_manuscript_citations as _verify_citations
 
-        return _verify_citations(
+        report = _verify_citations(
             project_root=project_root,
             manuscript=manuscript,
             bib=bib,
@@ -4243,8 +4254,12 @@ def verify_manuscript_citations(
             verify_online=verify_online,
             enrichment=enrichment,
             write_local=write_local,
+            inputs_only=inputs_only,
         )
+        return citation_review_summary(report) if view == "summary" else report
     except Exception as exc:  # pragma: no cover - defensive boundary
+        if view == "summary":
+            return citation_review_summary({"ok": False})
         return {"ok": False, "error": str(exc)}
 
 
@@ -4266,7 +4281,11 @@ def sync_manuscript_citations(
     dry_run: bool | None = None,
     clean: bool = False,
 ) -> dict[str, Any]:
-    """Idempotent 4-mode citation sync to Obsidian and Zotero (dry-run by default unless apply=True)."""
+    """Preview citation sync to Obsidian and Zotero. Check the selected IDs, writes and backup reminder.
+
+    Only use apply=True after explicit approval. dry_run=True always previews. Select approved
+    additions with approve_candidates (IDs or "all"). Packet flags do not select candidates.
+    """
     try:
         validated = _validate_mcp_args(
             manuscript_slug=manuscript_slug or None,

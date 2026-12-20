@@ -140,6 +140,7 @@ export interface ResearchRecord {
   data: Record<string, unknown>;
 }
 export interface Artifact {
+  observed_sha256?: string | null;
   registered_at?: string;
   project_id?: string;
   source_record_id?: string;
@@ -418,7 +419,21 @@ export interface ProjectDependenciesResponse {
   stale_impact: StaleImpactSummary;
 }
 
+export interface ClaimReviewEntry {
+  id: string;
+  claim_id: string;
+  source_id: string;
+  verdict: "supported" | "partial" | "contradicted" | "insufficient";
+  locator: string;
+  rationale: string;
+  recorded_at: string;
+  current: boolean;
+  start?: number;
+  end?: number;
+}
+
 export interface ProjectDetail {
+  claim_reviews?: ClaimReviewEntry[];
   ok: true;
   project: Project;
   artifacts: Artifact[];

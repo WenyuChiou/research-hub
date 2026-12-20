@@ -12,6 +12,22 @@
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-19
+
+### Added
+- Compare the saved DOI, title and year on request. Locate exact quotes in saved text or abstracts and record a human assessment for each linked source.
+- Preview project file imports, keep original lists and attachments, and compare saved copies with a local import receipt.
+- Use the labeled workspace search on desktop or mobile to find local papers, switch projects or run commands.
+
+### Changed
+- Published Python package version `1.14.0` alongside plugin cache version `0.5.66`.
+- The workstation separates included studies and linked references from confirmed evidence. The first review points to the unsupported claim.
+- The citation CLI surfaces one priority check first. Use MCP `view="summary"` for counts and an occurrence ID without returning manuscript excerpts. The existing full result remains available. Use `--inputs-only` or `inputs_only=True` to skip automatic corpus and connector reads.
+
+### Fixed
+- **BREAKING:** Citation sync requires explicit `apply=True` for writes. `dry_run=True` always previews. Migrate candidate approvals from enrichment flags to `--approve-candidates` or `approve_candidates` after reviewing the preview.
+- Citation checks preserve multilingual text, units and numeric results. They ignore generated usage blocks, flag ambiguous references and reject conflicting identifiers. A supplied quote without readable local text stays unverified. Use `has_local_text` for availability. `has_local_fulltext` can now be null for unknown coverage.
+
 ## [1.13.0] - 2026-12-18
 
 ### Added

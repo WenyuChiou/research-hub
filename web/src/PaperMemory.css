@@ -1,0 +1,75 @@
+.paper-memory {
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line, #d9d9e0);
+  border-radius: 12px;
+  background: var(--white);
+  overflow-wrap: anywhere;
+}
+.paper-memory-title,
+.file-claim {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+}
+.paper-memory-title h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.paper-memory-title button {
+  margin-inline-start: auto;
+}
+.paper-memory p,
+.paper-memory details {
+  margin: 10px 0 4px;
+}
+.paper-memory code {
+  font-size: 0.8rem;
+}
+.paper-memory summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+.file-claim {
+  margin-top: 12px;
+}
+.file-claim strong {
+  font-size: 0.85rem;
+}
+.file-claim span {
+  flex: 1 1 24rem;
+}
+.file-claim div {
+  flex-basis: 100%;
+  font-size: 0.9rem;
+}
+
+.paper-memory-title .has-gaps {
+  padding: 1px 9px;
+  border-radius: 6px;
+  background: var(--lbl-amber-bg);
+  color: var(--lbl-amber-fg);
+}
+
+.import-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-bottom: 12px;
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+.paper-memory:has(+ .import-check) { margin-bottom: 0; border-radius: 12px 12px 0 0; }
+.paper-memory + .import-check, .workspace-evidence .import-check:not(.paper-import *) {
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  background: var(--white);
+}
+.paper-memory + .import-check { border-radius: 0 0 12px 12px; margin-top: -1px; }
+.import-check details { flex-basis: 100%; min-width: 0; }
+.import-check summary { cursor: pointer; padding-block: 5px; }
+.import-check code { white-space: normal; overflow-wrap: anywhere; }
+.import-check strong { color: var(--muted); }
+.import-check .has-gaps { color: var(--lbl-amber-fg); background: var(--lbl-amber-bg); }

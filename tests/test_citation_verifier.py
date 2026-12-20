@@ -501,6 +501,37 @@ def test_verify_quote_anti_hallucination_and_write_local(tmp_path):
 # 4. Clean Idempotent 4-Mode Sync & Fail-Closed Gate
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("source", ["rendered", "bib", "merged"])
+def test_year_suffix_is_local_to_citation_matching(tmp_path, source):
+    (tmp_path / "raw").mkdir()
+    ms = tmp_path / "paper.md"
+    text = "Urban (Smith, 2023a). Unknown (Smith, 2023b)."
+    if source != "bib":
+        text += "\n\n# References\n\n[1] Smith, J. (2023a). Urban models. Hydrology. 10.1000/urban\n"
+    ms.write_text(text, encoding="utf-8")
+    bib = None
+    if source != "rendered":
+        bib = tmp_path / "paper.bib"
+        year = "2023a" if source == "bib" else "2023"
+        bib.write_text(
+            "@article{urban, title={Urban models}, author={Smith, J.}, "
+            f"year={{{year}}}, doi={{10.1000/urban}}}}\n",
+            encoding="utf-8",
+        )
+    zot = FakeZotero()
+    args = dict(manuscript=ms, bib=bib, zotero_client=zot)
+    report = verify_manuscript_citations(tmp_path, **args, write_local=True)
+    ref, = report["references"]
+    assert [o["ref_id"] for o in report["occurrences"]] == [ref["ref_id"], None]
+    assert not any(k.startswith("_") for k in ref)
+    sync = sync_manuscript_citations(tmp_path, **args, apply=True, offline_trust_identifiers=True)
+    assert sync["ok"]
+    note, = (tmp_path / "raw").rglob("*.md")
+    item, = zot.created_items
+    assert (ref["year"], item["data"]["date"], note.name) == ("2023", "2023", "smith2023-urban-models.md")
+    assert "year = {2023}," in (tmp_path / ".paper/manuscript_citations.bib").read_text(encoding="utf-8")
+
+
 def test_sync_dry_run_authenticity_gate_and_idempotent_obsidian_zotero(tmp_path):
     proj = tmp_path / "vault"
     (proj / "raw" / "hydro").mkdir(parents=True)
@@ -616,7 +647,7 @@ def test_sync_dry_run_authenticity_gate_and_idempotent_obsidian_zotero(tmp_path)
         manuscript_slug="my-study",
         zotero_client=zot,
         enrichment=enrichment,
-        approve_candidates="cand-good",
+        approve_candidates="cand-good,cand-bad",
         verify_identifier_fn=_verify_id,
     )
     assert dry["ok"] is True
@@ -638,7 +669,7 @@ def test_sync_dry_run_authenticity_gate_and_idempotent_obsidian_zotero(tmp_path)
         manuscript_slug="my-study",
         zotero_client=zot,
         enrichment=enrichment,
-        approve_candidates="cand-good",
+        approve_candidates="cand-good,cand-bad",
         verify_identifier_fn=_verify_id,
         apply=True,
     )
@@ -698,7 +729,7 @@ def test_sync_dry_run_authenticity_gate_and_idempotent_obsidian_zotero(tmp_path)
         manuscript_slug="my-study",
         zotero_client=zot,
         enrichment=enrichment,
-        approve_candidates="cand-good",
+        approve_candidates="cand-good,cand-bad",
         verify_identifier_fn=_verify_id,
         apply=True,
     )

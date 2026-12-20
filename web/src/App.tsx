@@ -1,3 +1,4 @@
+import { WorkspaceIcon, searchModifier } from "./WorkspaceIcon";
 import { ResearchHubLogo } from "./BrandIcons";
 import { buildCiteKeyMap, formatPandocCite, makeCiteKey } from "./citations";
 import { CommandPalette, useCommandPaletteShortcut } from "./CommandPalette";
@@ -5,7 +6,7 @@ import { discoveryRoute } from "./Discovery";
 import { ComposerSessions } from "./composerSession";
 import { IntegrationsSetup } from "./IntegrationsSetup";
 import { useCompactReadingLayout } from "./readingLayout";
-import { SyncHooksPanel } from "./SyncHooksBar";
+import { DeferredSyncHooksPanel as SyncHooksPanel } from "./deferPanel";
 import { ThemeQuickButton } from "./ThemeToggle";
 import { KeyboardShortcutsModal, WorkstationInspectorRail } from "./WorkstationInspectorRail";
 import {
@@ -24,6 +25,7 @@ import { ErrorMessage, MutationForm } from "./components";
 import { applySourceCurations, latestScreeningMap, type ScopeTone } from "./LiteratureLibrary";
 import { useWebMcpBridge, type WebMcpFilterRequest } from "./webmcp";
 import { ProjectPages, type RecoveredWork } from "./Pages";
+import { artifactReference } from "./sourceStorage";
 import { en, projectWarningLabel, translator, type MessageKey } from "./i18n";
 import type {
   IntegrationLiveState,
@@ -48,70 +50,6 @@ const pages: Page[] = [
   "review",
 ];
 
-function NavIcon({ page }: { page: Page }) {
-  const shared = {
-    width: 14,
-    height: 14,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.8,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-    focusable: false,
-  };
-  switch (page) {
-    case "overview":
-      return (
-        <svg {...shared}>
-          <rect x="3" y="3" width="7" height="7" rx="1.5" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" />
-        </svg>
-      );
-    case "literature":
-      return (
-        <svg {...shared}>
-          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-        </svg>
-      );
-    case "evidence":
-      return (
-        <svg {...shared}>
-          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-          <rect x="9" y="3" width="6" height="4" rx="1" />
-          <path d="M9 12h6" />
-          <path d="M9 16h4" />
-        </svg>
-      );
-    case "design":
-      return (
-        <svg {...shared}>
-          <path d="M3 3v18h18" />
-          <path d="m7 14 4-4 3 3 5-6" />
-        </svg>
-      );
-    case "manuscript":
-      return (
-        <svg {...shared}>
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <path d="M14 2v6h6" />
-          <path d="M8 13h8" />
-          <path d="M8 17h5" />
-        </svg>
-      );
-    case "review":
-      return (
-        <svg {...shared}>
-          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-          <path d="m9 11 3 3L22 4" />
-        </svg>
-      );
-  }
-}
 function currentPage(): Page {
   const page = window.location.hash.slice(1).split("?", 1)[0];
   return pages.includes(page as Page) ? (page as Page) : "literature";
@@ -321,9 +259,11 @@ export default function App() {
   const compact = useCompactReadingLayout(next => {
     // Native CSS can hide a control before the matchMedia event is dispatched.
     const focused = document.activeElement === document.body ? lastReadingFocus.current : document.activeElement;
-    if (page === "literature" && !next && navigationToggle.current && navigationToggle.current === focused) sidebar.current?.querySelector<HTMLAnchorElement>(".brand")?.focus();
-    if (next && page === "literature" && sidebar.current?.contains(document.activeElement)) setNavigationOpen(true);
-  });
+    if (!next && focused && navigationToggle.current === focused) {
+      sidebar.current?.querySelector<HTMLAnchorElement>(".brand")?.focus();
+    }
+    setNavigationOpen(next && !!focused?.closest("#workspace-navigation, #workspace-tools"));
+  }, page === "literature" ? 1080 : 760);
   const [refreshCount, setRefreshCount] = useState(0);
   const [refreshSpinning, setRefreshSpinning] = useState(false);
   const refreshSpinTimer = useRef<number | null>(null);
@@ -399,6 +339,7 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
+      setNavigationOpen(false);
       navigationEpoch.current++;
       cancelHeadingFocus();
       if (window.location.hash === "#main-content") {
@@ -422,7 +363,12 @@ export default function App() {
       cancelHeadingFocus();
     };
   }, [cancelHeadingFocus, focusMain, queuePageFocus]);
+  const [evidenceTarget, setEvidenceTarget] = useState<{ project: string; id: string }>();
   const navigate = (next: Page, focusId?: string) => {
+    setNavigationOpen(false);
+    if (next === "evidence" && focusId?.startsWith("record-")) {
+      setEvidenceTarget({ project: selectedRef.current, id: focusId.slice(7) });
+    }
     navigationEpoch.current++;
     navigationTarget.current = focusId
       ? { projectId: selectedRef.current, page: next, id: focusId }
@@ -1170,6 +1116,13 @@ export default function App() {
     if (item === "review") return activeDetail.tasks.length;
     return 0;
   };
+  // Selecting the active page does not fire a hashchange.
+  const closeCurrentPage = (item: Page) => {
+    if (compact && navigationOpen && window.location.hash === `#${item}`) {
+      setNavigationOpen(false);
+      queuePageFocus();
+    }
+  };
   const navigationLinks = (items: Page[]) => (
     <>
       {items.map((item) => {
@@ -1182,12 +1135,13 @@ export default function App() {
             aria-label={t(item)}
             aria-describedby={count > 0 ? countId : undefined}
             onClick={() => {
+              closeCurrentPage(item);
               navigationEpoch.current++;
             }}
             aria-current={page === item ? "page" : undefined}
           >
             <span className="nav-symbol" aria-hidden="true">
-              <NavIcon page={item} />
+              <WorkspaceIcon name={item} />
             </span>
             <span className="nav-label-text">{t(item)}</span>
             {count > 0 && (
@@ -1204,8 +1158,9 @@ export default function App() {
     (project) => project.id === projectId,
   )?.title;
   const showCreate = newProject || workspace?.projects.length === 0;
+  const navigationHidden = compact && !navigationOpen;
   return (
-    <div className={`app-shell${page === "literature" ? " reading-desk-shell" : ""}${navigationOpen ? " navigation-open" : ""}${inspectorDocked ? " has-inspector-rail" : ""}`}
+    <div className={`app-shell${compact || page === "literature" ? " reading-desk-shell" : ""}${navigationOpen ? " navigation-open" : ""}${inspectorDocked ? " has-inspector-rail" : ""}`}
       onFocusCapture={event => { lastReadingFocus.current = event.target as Element; }}>
       <a className="skip-link" href="#main-content" onClick={focusMain}>
         {t("skip")}
@@ -1215,33 +1170,42 @@ export default function App() {
           setNavigationOpen(false); navigationToggle.current?.focus();
         }
       }}>
-        <a className="brand" href="#overview">
+        <a className="brand" href="#overview" onClick={() => closeCurrentPage("overview")}>
           <span className="brand-symbol" aria-hidden="true">
-            <ResearchHubLogo size={22} />
+            <ResearchHubLogo size={28} />
           </span>
           <span>
             {t("app")}
             <small>{t("workspace")}</small>
           </span>
         </a>
-        {page === "literature" && <button type="button" ref={navigationToggle} className="button secondary reading-navigation-toggle"
-          aria-expanded={navigationOpen} aria-controls="workspace-navigation"
-          onClick={() => setNavigationOpen(open => !open)}>{t("readingNavigation")}</button>}
+        <button
+          type="button"
+          className="button secondary cmd-palette-btn"
+          aria-label={t("commandPaletteOpen")}
+          aria-keyshortcuts="Control+k Meta+k"
+          aria-haspopup="dialog"
+          onClick={() => setPaletteOpen(true)}
+        >
+          <WorkspaceIcon name="search" size={18} />
+          <span>{t(compact ? "quickSearch" : "commandPaletteOpen")}</span>
+          {!compact && <kbd aria-hidden="true">{searchModifier()}+K</kbd>}
+        </button>
+        {compact && <button type="button" ref={navigationToggle} aria-label={t("readingNavigation")} className="button secondary reading-navigation-toggle"
+          aria-expanded={navigationOpen} aria-controls="workspace-navigation workspace-tools"
+          onClick={() => setNavigationOpen(open => !open)}><WorkspaceIcon name="menu" size={17} />{t("navigationMenu")}</button>}
         <div className="project-control">
           <div className="project-control-header">
             <label htmlFor="project-switcher">{t("projects")}</label>
             <button
               type="button"
               className="new-project icon-btn"
-              onClick={() => setNewProject(true)}
+              onClick={() => { setNavigationOpen(false); setNewProject(true); }}
               aria-label={t("newProject")}
               data-tooltip={t("newProject")}
               data-tooltip-pos="top-end"
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" focusable="false">
-                <path d="M12 5v14" />
-                <path d="M5 12h14" />
-              </svg>
+              <WorkspaceIcon name="plus" size={17} />
             </button>
           </div>
           <select
@@ -1259,6 +1223,7 @@ export default function App() {
               });
               window.history.replaceState({}, "", "#" + page);
               setExternalPaperRequest(null);
+              setNavigationOpen(false);
               setProjectId(event.target.value);
               setNewProject(false);
               setNotice(null);
@@ -1278,7 +1243,7 @@ export default function App() {
             <p className="selected-project-title">{selectedProjectTitle}</p>
           )}
         </div>
-        <nav id="workspace-navigation" aria-label={t("navigation")} hidden={page === "literature" && compact && !navigationOpen}>
+        <nav id="workspace-navigation" aria-label={t("navigation")} hidden={navigationHidden}>
           <p className="nav-group-label">{t("catalogResearchNav")}</p>
           {navigationLinks(pages.slice(0, 3))}
           <div className={`secondary-navigation${secondaryNavOpen ? " is-open" : ""}`}>
@@ -1294,7 +1259,7 @@ export default function App() {
           </div>
           <div ref={setCategoryHost} hidden={page !== "literature"} />
         </nav>
-        <div className="sidebar-footer">
+        <div id="workspace-tools" className="sidebar-footer" hidden={navigationHidden}>
           <div className="sidebar-footer-tools">
             <IntegrationsSetup
               workspace={workspace}
@@ -1331,20 +1296,6 @@ export default function App() {
               locale={locale}
               tooltipPos="top"
             />
-            <button
-              type="button"
-              className="button secondary icon-btn cmd-palette-btn"
-              aria-label={t("commandPaletteOpen")}
-              data-tooltip={t("commandPaletteOpen")}
-              data-tooltip-pos="top"
-              onClick={() => setPaletteOpen(true)}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" />
-              </svg>
-              <span className="cmd-palette-kbd" aria-hidden="true">⌘K</span>
-            </button>
           </div>
           <div
             className="language-switch"
@@ -1399,8 +1350,8 @@ export default function App() {
                 onClick={() => setInspectorOpen((openState) => !openState)}
                 aria-label={t("inspectorOpenBtn")}
               >
+                <WorkspaceIcon name="panel" size={17} />
                 <span>{t("inspectorOpenBtn")}</span>
-                <span className="inspector-kbd" aria-hidden="true">]</span>
               </button>
             )}
             <button
@@ -1411,7 +1362,7 @@ export default function App() {
               data-tooltip={t("shortcutsOpen")}
               data-tooltip-pos="bottom-end"
             >
-              <span aria-hidden="true" style={{ fontWeight: 600, fontSize: "0.8125rem" }}>?</span>
+              <WorkspaceIcon name="help" size={19} />
             </button>
             <button
               type="button"
@@ -1421,10 +1372,7 @@ export default function App() {
               data-tooltip={t("refresh")}
               data-tooltip-pos="bottom-end"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                <path d="M21 3v6h-6" />
-              </svg>
+              <WorkspaceIcon name="refresh" size={18} />
             </button>
           </div>
         </header>
@@ -1672,6 +1620,18 @@ export default function App() {
                         (warning) =>
                           !isCalmWorkspace || warning !== en.writingAuthorityUnbound,
                       );
+                      const savedTitles = new Map<string, string>();
+                      if (bannerWarnings.some((w) => w.startsWith("Source changed or unavailable: "))) {
+                        const titles = new Map(activeDetail.records.filter((r) => r.kind === "source")
+                          .map((r) => [r.id, r.data.title]));
+                        for (const file of activeDetail.artifacts) {
+                          const title = file.source_record_id && titles.get(file.source_record_id);
+                          if (file.origin === "hub-text-intake" && file.project_id === activeDetail.project.id &&
+                            !file.current && typeof title === "string" && title.trim()) {
+                            savedTitles.set("Source changed or unavailable: " + artifactReference(file), title);
+                          }
+                        }
+                      }
                       const showWritingDisclosure =
                         (page === "literature" || page === "overview") &&
                         Boolean(
@@ -1685,7 +1645,12 @@ export default function App() {
                               <ul>
                                 {bannerWarnings.map((warning, index) => (
                                   <li key={index}>
-                                    {projectWarningLabel(warning, t)}
+                                    {savedTitles.has(warning) ? (
+                                      <details>
+                                        <summary>{t("warningSourceChangedPrefix")}{savedTitles.get(warning)}</summary>
+                                        <span className="break-word">{projectWarningLabel(warning, t)}</span>
+                                      </details>
+                                    ) : projectWarningLabel(warning, t)}
                                   </li>
                                 ))}
                               </ul>
@@ -1702,6 +1667,7 @@ export default function App() {
                     })()}
                     <ProjectPages
                       key={projectId}
+                      evidenceTarget={evidenceTarget?.project === projectId ? evidenceTarget.id : undefined}
                       discoveryArtifact={
                         discovery.project === projectId
                           ? discovery.artifact

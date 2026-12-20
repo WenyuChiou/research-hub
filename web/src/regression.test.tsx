@@ -75,10 +75,11 @@ describe("final workspace regressions", () => {
         return response(selectedDetail);
       }),
     );
+    window.history.replaceState({}, "", "/#overview");
     render(<App />);
     await waitFor(() => expect(previousSignal).toBeDefined());
     await user.selectOptions(screen.getByRole("combobox", { name: "Choose a project" }), "selected");
-    await screen.findByText("Investigate evidence.");
+    expect(await screen.findByText("Investigate evidence.")).toBeVisible();
     expect(previousSignal!.aborted).toBe(true);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Review & delivery" }));
@@ -112,8 +113,8 @@ describe("final workspace regressions", () => {
         ),
     );
     render(<App />);
-    await screen.findByText("Investigate evidence.");
-    await user.click(screen.getByRole("link", { name: "Overview" }));
+    await user.click(await screen.findByRole("link", { name: "Overview" }));
+    expect(await screen.findByText("Investigate evidence.")).toBeVisible();
     const questionSection = screen.getByText("Record question", {
       selector: "summary",
     });
@@ -291,7 +292,7 @@ describe("final workspace regressions", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("preserves server task ordering and places task review before local delivery", () => {
+  it("preserves server task ordering and places task review before local delivery", async () => {
     const orderedTasks = [
       { ...task, id: "newest-task" },
       { ...task, id: "older-task", status: "declined" },
@@ -314,7 +315,7 @@ describe("final workspace regressions", () => {
       name: "Task activity",
       level: 2,
     });
-    const deliveryHeading = screen.getByRole("heading", {
+    const deliveryHeading = await screen.findByRole("heading", {
       name: "Local proposal delivery",
       level: 2,
     });

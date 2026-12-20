@@ -354,7 +354,15 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
                     receipt_digests=receipt_digests,
                 )
             )
-            claims_doc, _ = _load_yaml_doc(claims_path)
+            claims_doc, read_errors = _load_yaml_doc(claims_path)
+            pm_errors.extend(error for error in read_errors if error not in pm_errors)
+            try:
+                observed = file_hash(safe_path(workspace.root, claims_path, exists=True))
+            except (WorkspaceError, OSError):
+                observed = None
+            if not observed or observed != authority["files"].get("claims.yml"):
+                pm_errors.append("claims.yml changed during validation. Refresh and check again.")
+                claims_doc = None
             claims_list = claims_doc.get("claims") if isinstance(claims_doc, dict) and isinstance(claims_doc.get("claims"), list) else []
             # Catch rejected claims retaining figure_or_table links or missing run_ids in SQLite claims.
             rejected_with_links = [
@@ -396,6 +404,15 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
                     "items": draft_ids,
                     "waivable": True,
                 })
+            elif pm_errors:
+                checks.append({
+                    "id": "paper_memory.unresolved_gaps",
+                    "category": "paper_memory",
+                    "title": "Unresolved claim gaps (status: gap)",
+                    "status": "warn",
+                    "detail": "Cannot confirm the absence of gaps until claims.yml passes validation.",
+                    "waivable": True,
+                })
             else:
                 checks.append({
                     "id": "paper_memory.unresolved_gaps",
@@ -405,6 +422,8 @@ def assess_submission_readiness(workspace, project_id: str) -> dict[str, Any]:
                     "detail": "No unresolved gap or draft claims in .paper/claims.yml.",
                     "waivable": True,
                 })
+        elif "claims.yml" in authority["files"]:
+            pm_errors.append("claims.yml disappeared during validation. Refresh and check again.")
         if figures_path.is_file():
             pm_errors.extend(
                 validate_figures_file(

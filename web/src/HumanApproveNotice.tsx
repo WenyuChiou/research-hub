@@ -7,14 +7,22 @@ export function buildHumanApproveCommand(workspaceRoot?: string): string {
   return `research-hub open --root "${escaped}" --human-approve`;
 }
 
+/** Show the CLI's own choices without proposing a human decision. */
+export function decisionHelp(kind: "task" | "action", id: string) {
+  const selected = /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id) ? " " + id : "";
+  return `research-hub ${kind} decide${selected} --help`;
+}
+
 export function HumanApproveNotice({
   workspaceRoot,
   messageKey = "approvalUnavailable",
+  commandPrompt,
   className = "small muted",
   t,
 }: {
   workspaceRoot?: string;
   messageKey?: "approvalUnavailable" | "waiverHumanUnavailable";
+  commandPrompt?: string;
   className?: string;
   t: Translate;
 }) {
@@ -27,9 +35,9 @@ export function HumanApproveNotice({
 
   return (
     <div className="human-approve-notice">
-      <p className={className}>{t(messageKey)}</p>
+      {!commandPrompt && <p className={className}>{t(messageKey)}</p>}
       <div className="human-approve-cmd-row">
-        <span className="small muted">{t("approvalEnableCommand")}</span>{" "}
+        <span className="small muted">{commandPrompt ?? t("approvalEnableCommand")}</span>{" "}
         <code>{command}</code>{" "}
         <button
           type="button"
