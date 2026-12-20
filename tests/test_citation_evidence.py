@@ -285,3 +285,50 @@ def test_title_merge_prefers_exact_title_when_another_title_is_a_superset(tmp_pa
         "@article{short, author={Smith, J.}, year={2023}, title={Urban models}, doi={10.1000/urban}}",
     ], ["Smith, J. (2023). Urban models. Hydrology."])
     assert [(r["ref_id"], r["ref_number"]) for r in result["references"]] == [("long", None), ("short", 1)]
+
+
+@pytest.mark.parametrize("author", [
+    "Smith J.", "Smith J. A.", "Smith J.A.", "Smith J.-A.", "Smith J., Jones K.",
+    "Smith J. et al.", "Smith, Jane", "Jane Smith", "Jane O Smith", "J. Smith", "J. Smith, A. Chen",
+])
+def test_numbered_citations_keep_metadata_with_surname_first_initials(tmp_path, author):
+    ms = tmp_path / "paper.md"
+    ms.write_text(
+        "Urban [1]. Also (Smith, 2023a).\n\n# References\n\n"
+        f"[1] {author} (2023a). Urban models. Hydrology.\n", encoding="utf-8",
+    )
+    bib = tmp_path / "paper.bib"
+    bib.write_text(
+        "@article{urban, author={Smith, Jane}, year={2023}, title={Urban models}, doi={10.1000/urban}}",
+        encoding="utf-8",
+    )
+    result = extract_manuscript_citations(ms, bib_path=bib)
+    assert [o["ref_id"] for o in result["occurrences"]] == ["urban", "urban"]
+    ref, = result["references"]
+    assert (ref["year"], ref["doi"]) == ("2023", "10.1000/urban")
+    assert not result["uncited_references"]
+
+
+@pytest.mark.parametrize("name", ["Smith, Jane", "Smith J."])
+def test_initials_do_not_make_different_authors_interchangeable(tmp_path, name):
+    result = _title_merge(tmp_path, [
+        "@article{smith, author={" + name + "}, year={2023}, title={Urban models}, doi={10.1000/urban}}",
+    ], ["Jones J. (2023). Urban models. Hydrology."])
+    assert len(result["references"]) == 2
+    assert not result["references"][1]["doi"]
+
+
+@pytest.mark.parametrize(("author", "surname"), [
+    ("Smith J.", "Smith"), ("Öztürk İ.", "Öztürk"), ("Jane LI.", "Li"),
+])
+def test_vancouver_initials_keep_the_numbered_paper(tmp_path, author, surname):
+    bib = tmp_path / "paper.bib"
+    bib.write_text(
+        "@article{paper, author={" + surname + ", Jane}, year={2023}, "
+        "title={Urban models}, doi={10.1000/urban}}", encoding="utf-8",
+    )
+    ms = tmp_path / "paper.md"
+    ms.write_text(f"Urban [1].\n\n# References\n\n[1] {author} Urban models. Hydrology. 2023.\n", encoding="utf-8")
+    result = extract_manuscript_citations(ms, bib_path=bib)
+    assert result["occurrences"][0]["ref_id"] == "paper"
+    assert result["references"][0]["doi"] == "10.1000/urban"

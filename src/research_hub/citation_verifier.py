@@ -711,14 +711,26 @@ def _parse_bibtex_authors(raw: str) -> list[str]:
 
 
 def _extract_surname(author: str) -> str:
-    text = author.strip()
-    if not text:
+    first, comma, _ = author.partition(",")
+    tokens = re.sub(r"\s+et\s+al\.?$", "", first.strip(), flags=re.IGNORECASE).split()
+    if not tokens:
         return ""
-    if "," in text:
-        last = text.split(",", 1)[0].strip()
+    # A rendered bibliography can give "Smith J." or "Smith J.-A." even
+    # when BibTeX gives "Smith, Jane". The parser may strip the last period.
+    # Require separators inside grouped initials so "Jane LI" keeps LI.
+    def initial(token: str) -> bool:
+        parts = re.split(r"\.?-|\.", token.removesuffix("."))
+        return all(len(part) == 1 and part.isupper() for part in parts)
+
+    while len(tokens) > 1 and initial(tokens[-1]):
+        tokens.pop()
+    if comma and not initial(tokens[0]):
+        last = " ".join(tokens)
     else:
-        tokens = [t for t in text.split() if t]
-        last = tokens[-1] if tokens else ""
+        start = len(tokens) - 1
+        while start and tokens[start - 1].lower() in _PARTICLES and not initial(tokens[start - 1]):
+            start -= 1
+        last = " ".join(tokens[start:])
     last = unicodedata.normalize("NFKD", last).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-zA-Z0-9'-]", "", last).lower()
 
@@ -1146,15 +1158,7 @@ def _parse_author_year_clause(clause: str) -> dict[str, Any] | None:
     # Extract first author surname (strip "et al." and secondary authors)
     first_chunk = re.split(r"\s*(?:&|\band\b|,)\s*", before, maxsplit=1)[0].strip()
     first_chunk = re.sub(r"\bet\s+al\.?", "", first_chunk, flags=re.IGNORECASE).strip()
-    tokens = [t for t in first_chunk.split() if t]
-    if not tokens:
-        return None
-    # Handle "Smith J." vs "van der Waals" vs "Smith"
-    if len(tokens) >= 2 and len(tokens[-1].rstrip(".")) == 1:
-        surname_raw = tokens[-2]
-    else:
-        surname_raw = tokens[-1]
-    surname = _extract_surname(surname_raw)
+    surname = _extract_surname(first_chunk)
     if not surname or surname in _NON_AUTHOR_TOKENS:
         return None
 
