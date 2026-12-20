@@ -10,7 +10,7 @@
 
 <a id="workspace-preview"></a>
 
-**Literature · development build** [`15e8ec56`](https://github.com/WenyuChiou/research-hub/commit/15e8ec56264fa5dfdc8775794abd5798235bb3e6). This is the running `review-demo` project. [Install this build](#preview-build) to match the screenshot. The PyPI release may look different.
+**Literature · development build** [`d8ea50d2`](https://github.com/WenyuChiou/research-hub/commit/d8ea50d2200ceb6339e68e52618e14353f34c03a). This is the running `review-demo` project. [Install this build](#preview-build) to match the screenshot. The PyPI release may look different.
 
 [![Literature reader with Search workspace and Check DOI metadata](docs/images/workspace-ui.en.png)](docs/images/workspace-ui.en.png)
 
@@ -40,8 +40,8 @@ Run the first block, then the block for your platform. The pinned checkout inclu
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
-git fetch --no-tags origin 15e8ec56264fa5dfdc8775794abd5798235bb3e6
-git checkout --detach 15e8ec56264fa5dfdc8775794abd5798235bb3e6
+git fetch --no-tags origin d8ea50d2200ceb6339e68e52618e14353f34c03a
+git checkout --detach d8ea50d2200ceb6339e68e52618e14353f34c03a
 ```
 
 **macOS / Linux**
@@ -97,7 +97,7 @@ py -3 -m venv .venv
 
 - **Check DOI metadata** sends only the selected DOI to Crossref and, if needed, OpenAlex when you click **Compare metadata**. Compare the returned DOI, title and year. This leaves the saved source unchanged.
 - **Evidence → Review passage → Find exact quote** searches a linked source’s saved text or abstract. Compare the surrounding sentences. A matching quote alone cannot establish support. Saving your decision and reason requires local confirmation with `--human-approvals`.
-- **Evidence → Import research files** in a new project previews the [three sample files](https://github.com/WenyuChiou/ai-research-skills/blob/5bec05e07c139e68ae906e3284097a4e5de4e87f/docs/examples.md#hub-file-check). After confirmation, the project’s `.paper/` keeps the original lists in `originals/`, attachments in `evidence/` and separate working copies. **Check imported files** compares the copies to the local SHA-256 record. A missing record leaves older imports unverified.
+- **Evidence → Import research files** in a new project previews the [three sample files](https://github.com/WenyuChiou/ai-research-skills/blob/8bd6a5e444ecc24bc2c4487ff2aecbf5a83a56d5/docs/examples.md#hub-file-check). After confirmation, the project’s `.paper/` keeps the original lists in `originals/`, attachments in `evidence/` and separate working copies. **Check imported files** compares the copies to the local SHA-256 record. A missing record leaves older imports unverified.
 
 <details>
 <summary>See local search and file checks</summary>

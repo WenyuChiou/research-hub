@@ -10,7 +10,7 @@
 
 <a id="workspace-preview"></a>
 
-**文獻閱讀臺 · 開發版** [`15e8ec56`](https://github.com/WenyuChiou/research-hub/commit/15e8ec56264fa5dfdc8775794abd5798235bb3e6)。下圖是 `review-demo` 實際畫面。[安裝圖中版本](#preview-build)可重現此介面。PyPI 發行版的畫面與功能可能不同。
+**文獻閱讀臺 · 開發版** [`d8ea50d2`](https://github.com/WenyuChiou/research-hub/commit/d8ea50d2200ceb6339e68e52618e14353f34c03a)。下圖是 `review-demo` 實際畫面。[安裝圖中版本](#preview-build)可重現此介面。PyPI 發行版的畫面與功能可能不同。
 
 [![文獻閱讀臺，可見搜尋文獻與指令、比對 DOI 書目](docs/images/workspace-ui.zh-TW.png)](docs/images/workspace-ui.zh-TW.png)
 
@@ -40,8 +40,8 @@ research-hub open --demo
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
-git fetch --no-tags origin 15e8ec56264fa5dfdc8775794abd5798235bb3e6
-git checkout --detach 15e8ec56264fa5dfdc8775794abd5798235bb3e6
+git fetch --no-tags origin d8ea50d2200ceb6339e68e52618e14353f34c03a
+git checkout --detach d8ea50d2200ceb6339e68e52618e14353f34c03a
 ```
 
 **macOS / Linux**
@@ -97,7 +97,7 @@ py -3 -m venv .venv
 
 - 在文獻頁展開**比對 DOI 書目**，按下**比對書目**才會將該 DOI 傳給 Crossref，必要時再查 OpenAlex。核對 DOI、篇名、年份後，原有書目保持不變。
 - 在**證據 → 核對原文 → 尋找逐字引文**，可搜尋已連結來源的原文或摘要。請閱讀前後文，判斷是否支持主張。要儲存判讀與理由，需用 `--human-approvals` 啟動並在本機確認。
-- 新專案的**證據 → 匯入研究檔案**可預覽[三個範例檔](https://github.com/WenyuChiou/ai-research-skills/blob/5bec05e07c139e68ae906e3284097a4e5de4e87f/docs/examples.zh-TW.md#hub-file-check)。確認後，專案的 `.paper/` 會將原始清單放在 `originals/`、附件放在 `evidence/`，另建工作副本。按**核對匯入檔案**可比較本機 SHA-256 紀錄。早期匯入若無紀錄，無法回溯比對。
+- 新專案的**證據 → 匯入研究檔案**可預覽[三個範例檔](https://github.com/WenyuChiou/ai-research-skills/blob/8bd6a5e444ecc24bc2c4487ff2aecbf5a83a56d5/docs/examples.zh-TW.md#hub-file-check)。確認後，專案的 `.paper/` 會將原始清單放在 `originals/`、附件放在 `evidence/`，另建工作副本。按**核對匯入檔案**可比較本機 SHA-256 紀錄。早期匯入若無紀錄，無法回溯比對。
 
 <details>
 <summary>查看搜尋與核對檔案的實際畫面</summary>

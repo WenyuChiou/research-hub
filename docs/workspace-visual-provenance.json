@@ -44,16 +44,16 @@
     },
     "workspace-ui.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "73ad14da9b4a10763ab1e564598063b08d1f4e547d5d907b05a4e8ab0b25d5a8",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "23fc6e4570268e8a0376a734abba11ecd7121049d137a84abe6f9612713ff6d3",
       "theme": "light",
       "route": "#literature",
       "scrollY": 0,
-      "bytes": 450185
+      "bytes": 448046
     },
     "workspace-ui.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "9da6bba5c30064d7c579a20f1ca056a3c6ee1639a51c7cb6f41794b193cc8844",
       "theme": "light",
       "route": "#literature",
@@ -62,16 +62,16 @@
     },
     "showcase-overview-radar.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "092770d69cf60928268f5234d451513fbd43287386c486aaedc3b460dbc54255",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "4f23669925ea1533bf47c8a96adf929f29f1d7e2a02a822992bffc2c7f33db8b",
       "theme": "light",
       "route": "#overview",
       "scrollY": 0,
-      "bytes": 442588
+      "bytes": 440598
     },
     "showcase-overview-radar.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "31f48f07f3a0f313ecca9cd41f40fa64950c7391f1b04b87bfc9fc441705f47c",
       "theme": "light",
       "route": "#overview",
@@ -80,16 +80,16 @@
     },
     "showcase-dark-desk.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "4cb2eadd13d9dd1be8808d5b506c44f50f58fbedf3c921facb0e89850a715621",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "82873f404d67b6720a9263e951d125afb5a6ffb2bb0f468c70714fccd74a11a5",
       "theme": "dark",
       "route": "#literature",
       "scrollY": 0,
-      "bytes": 457350
+      "bytes": 455117
     },
     "showcase-dark-desk.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "8ed8494f3581d456228dce5b4f0027238b503698104a9f910c1257b103e47ca5",
       "theme": "dark",
       "route": "#literature",
@@ -98,16 +98,16 @@
     },
     "showcase-dark-matrix.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "c163fd126c2991d01279d05c196df4e5ee6a4664de7e0e122ca2a4c4e3777452",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "3425724827dce0fb6cd8ee0216dc9e3c9dd14b99b47e6f2f58563d405d9d4459",
       "theme": "dark",
       "route": "#literature",
       "scrollY": 0,
-      "bytes": 368480
+      "bytes": 366471
     },
     "showcase-dark-matrix.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "e75e4dd71bb539060a79f0aebe1ceea53b303ed6d323df44b840f68bc677ff75",
       "theme": "dark",
       "route": "#literature",
@@ -116,16 +116,16 @@
     },
     "showcase-settings-sync.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "9b422abb6da7b9c2221079be5824f0fff89185dc33b9d818a2ee334d65bc095e",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "4f3793aa754d8ed3222419e5216e8e0b81d22b0825a83cba7edb8cb2fa76ef75",
       "theme": "light",
       "route": "#literature",
       "scrollY": 0,
-      "bytes": 499719
+      "bytes": 496680
     },
     "showcase-settings-sync.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "e31b10716cfcc4e93bf2ad7be1bd4c85846530dc0d764b42c7b9024d62652c5d",
       "theme": "light",
       "route": "#literature",
@@ -142,25 +142,25 @@
     },
     "showcase-writing-tools.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "660225309abbedc9b5319365155b515e602cf9bc719f6d6e47226b0a8215e293",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "a365de8cdcbfd969a34f870b058c95962e13cdf985a7e683d9eaca9705923e5c",
       "theme": "light",
       "route": "#manuscript",
       "scrollY": 0,
-      "bytes": 372547
+      "bytes": 364593
     },
     "showcase-submission-readiness.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "0a201b8298ea83cf93e25c44e8eb06dd4e27496c1909d21a7bdb58b6462f0d96",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "0bb3994ee1ea89abb14078a18ce50fc5f566f0faece349b655ebab2e3ce4ff1e",
       "theme": "light",
       "route": "#review",
       "scrollY": 1423,
-      "bytes": 346407
+      "bytes": 345189
     },
     "showcase-writing-tools.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "a0543e3fc431569248fb0422ba1da0482313f293458a909e48d94ecbdd0f385a",
       "theme": "light",
       "route": "#manuscript",
@@ -169,16 +169,16 @@
     },
     "showcase-submission-readiness.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
-      "sha256": "2ac7f4c9fde9131e2ba020d2295290033c5bacdba7897011d4bd3d9ed372c53a",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
+      "sha256": "65f5279c7cf45f069ae34c19d3d00e4c00c8b90c77950dc9f9f81a8d6b34680b",
       "theme": "light",
       "route": "#review",
       "scrollY": 1408,
-      "bytes": 345288
+      "bytes": 345930
     },
     "showcase-search.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "e6420b79632f0909f6d895c23df7eca96a7ad0b855d3fadd54c3dd750fcc05ca",
       "theme": "light",
       "route": "#literature",
@@ -187,7 +187,7 @@
     },
     "showcase-search.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "sha256": "2ff81c5f817ae9601456b247570f128bb681d9d5572d5e48a9e1d2f2bcddd1b0",
       "theme": "light",
       "route": "#literature",
@@ -196,7 +196,7 @@
     },
     "showcase-import.en.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "theme": "light",
       "route": "#evidence",
       "scrollY": 0,
@@ -205,7 +205,7 @@
     },
     "showcase-import.zh-TW.png": {
       "kind": "actual-chromium-capture",
-      "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+      "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
       "theme": "light",
       "route": "#evidence",
       "scrollY": 0,
@@ -214,9 +214,9 @@
     }
   },
   "workspace_build": {
-    "revision": "15e8ec56264fa5dfdc8775794abd5798235bb3e6",
+    "revision": "d8ea50d2200ceb6339e68e52618e14353f34c03a",
     "wheel": "research_hub_pipeline-1.13.0-py3-none-any.whl",
-    "wheel_sha256": "d8eeaa5f9cab5c4c83cdea97e6faae7951df99dd01608f159d2fcf17adb175e6",
+    "wheel_sha256": "0a04c1eabf1b8cf4175f16ce4e2443e5f5865b4b6fc750d02aff3b035194a2d0",
     "package_files_compared": 333,
     "browser": "Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)",
     "playwright": "1.62.0",
@@ -290,7 +290,7 @@
     "project": "review-demo",
     "import_example": {
       "project": "paper",
-      "catalog_revision": "5bec05e07c139e68ae906e3284097a4e5de4e87f",
+      "catalog_revision": "8bd6a5e444ecc24bc2c4487ff2aecbf5a83a56d5",
       "inputs": {
         "example-paper-memory-claims.yml": "c93198958adf37cc2cba0e0a0acb22bbef0f0a0fa537906b52a163afe70bf9c6",
         "example-paper-memory-figures.yml": "d60d1565e0f04d4c75e88af0c7fe620c05e08ca2d9548e87fcd5a304ddc3f4e8",
