@@ -24,8 +24,8 @@
 ```sh
 git clone -c core.autocrlf=false https://github.com/WenyuChiou/research-hub.git
 cd research-hub
-git fetch --no-tags origin 3b847eaed8304ac4c204c870bfd871bbacb6fb81
-git checkout --detach 3b847eaed8304ac4c204c870bfd871bbacb6fb81
+git fetch --no-tags origin 741b3691952b3ef683441d926c862f876946a162
+git checkout --detach 741b3691952b3ef683441d926c862f876946a162
 python -m pip install -e .
 python -m research_hub open --demo --root ./workspace-demo
 ```
