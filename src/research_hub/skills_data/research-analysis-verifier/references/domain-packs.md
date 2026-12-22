@@ -24,3 +24,9 @@ Load only the section matching the active study after running `research-hub cont
 - CFA/SEM fit indices (`CFI`, `TLI`, `RMSEA`, `SRMR`) checked on full sample without undisclosed parceling/post-hoc MI overfitting.
 - Composite reliability (`alpha` / `omega`) reported per multi-item factor; reverse-coded items verified before scoring.
 - Common-method bias and measurement invariance tested before cross-group comparisons.
+
+## 5. Qualitative, Mixed-Methods & Conceptual Studies
+- Codebook version and revision log locked before finalizing thematic claims.
+- Inter-coder agreement, audit trail, or reflexivity/memo trail documented for qualitative coding claims.
+- Every direct participant or primary-text quote traces back to an exact interview/document locator without altering meaning.
+- For purely qualitative or conceptual manuscripts lacking quantitative `results/`, do not fabricate empty CSV/JSON files to satisfy numeric gates; pass `manuscript_check.py --analysis-waiver "not-applicable: qualitative study"` (or `"not-applicable: conceptual synthesis"`) after completing this pack.

@@ -1353,6 +1353,13 @@ def build_parser() -> argparse.ArgumentParser:
     context_analysis_p.add_argument("--write-report", default=None, help="Write JSON report atomically inside workspace")
     context_analysis_p.add_argument("--strict", action="store_true")
 
+    context_rev_p = context_subparsers.add_parser(
+        "revision-impact", help="Show read-only R1->R2 cascade of stale inputs across runs, claims, and figures",
+    )
+    context_rev_p.add_argument("--vault", "--project", dest="project", default=None)
+    context_rev_p.add_argument("--audit", default=None, help="Optional path to analysis_audit.json")
+    context_rev_p.add_argument("--json", action="store_true")
+
     from research_hub.citation_verifier import add_citation_cli_arguments
 
     context_verify_cit_p = context_subparsers.add_parser(
@@ -3331,7 +3338,7 @@ def _main_dispatch(args, parser) -> int:
         has_explicit_root = bool(getattr(args, "project", None) or getattr(args, "vault", None))
         if has_explicit_root:
             cfg = None
-        elif getattr(args, "context_command", None) == "check-analysis":
+        elif getattr(args, "context_command", None) in {"check-analysis", "revision-impact"}:
             cfg = _readonly_context_cfg()
         elif getattr(args, "context_command", None) in {"verify-citations", "sync-citations"}:
             cfg = None

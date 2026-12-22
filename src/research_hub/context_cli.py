@@ -1001,6 +1001,10 @@ def dispatch(args, cfg) -> int:
         from research_hub.analysis_verifier import context_check_analysis
 
         return context_check_analysis(args, cfg)
+    if sub == "revision-impact":
+        from research_hub.revision_impact import context_revision_impact
+
+        return context_revision_impact(args, cfg)
     if sub == "verify-citations":
         from research_hub.citation_verifier import context_verify_citations
 

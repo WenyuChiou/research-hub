@@ -138,9 +138,11 @@ See `references/citation-verification-and-sync.md` for full flags, JSON packet s
   The writing skill will polish later.
 - For figures, read just the caption + filename; don't OCR or describe
   visual content.
-- After running, hand off cleanly: tell the user "claims.yml and
-  figures.yml ready. Load `academic-writing-skills` next for any
-  writing/revision/audit pass."
+- After running, hand off cleanly: run Pass 2 `research-hub context check-analysis --project . --write-report .research/analysis_audit.json` (and `research-hub context revision-impact --project .` during R1→R2 revisions to list stale runs, figures, claims, and unhashed `embedded-in-supporting-information` sentinels), then tell the user "claims.yml and figures.yml ready. Load `academic-writing-skills` next for any writing/revision/audit pass."
+
+## PDF Extraction Quality Rule
+
+When ingesting text from external PDFs, optionally record `extraction_quality: clean | degraded | ocr` on source entries. Any numeric claim extracted from a `degraded` or `ocr` source must remain `unverified_extraction` until checked against the original page image or table.
 
 ## Output format for the user
 
