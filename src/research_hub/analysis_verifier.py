@@ -3373,7 +3373,11 @@ def _check_figures_gate(
         checked_something = False
         if fpath:
             f_str = str(fpath).strip()
-            check_target = str(fig.get("document_path") or "") if f_str in _EMBEDDED_FIGURE_SENTINELS else f_str
+            supp_target = str(fig.get("supp_file") or "").strip() if f_str == "embedded-in-supporting-information" else ""
+            if f_str in _EMBEDDED_FIGURE_SENTINELS:
+                check_target = supp_target or str(fig.get("document_path") or "").strip()
+            else:
+                check_target = f_str
             if check_target:
                 checked_something = True
                 safe_p, err = _safe_under_root(check_target, root)
@@ -3382,7 +3386,11 @@ def _check_figures_gate(
                 elif not safe_p.is_file() or safe_p.stat().st_size == 0:
                     findings.append(_make_finding("FIGURES", "FAIL", "FIGURES.MISSING_ASSET", check_target, f"asset {fid} missing or 0 bytes"))
                 else:
-                    hash_key = "document_sha256" if f_str in _EMBEDDED_FIGURE_SENTINELS else "figure_sha256"
+                    hash_key = (
+                        "figure_sha256"
+                        if (f_str not in _EMBEDDED_FIGURE_SENTINELS or supp_target)
+                        else "document_sha256"
+                    )
                     expected_sha = fig.get(hash_key)
                     if expected_sha is not None and str(expected_sha).strip():
                         expected_norm = str(expected_sha).strip().lower()
@@ -3397,6 +3405,26 @@ def _check_figures_gate(
                                     f"{hash_key} mismatch for {fid}: expected {expected_norm}, got {actual_sha}",
                                 )
                             )
+                    elif f_str == "embedded-in-supporting-information":
+                        findings.append(
+                            _make_finding(
+                                "FIGURES",
+                                "WARN",
+                                "FIGURES.UNHASHED_SUPP_SENTINEL",
+                                f"{fsrc}:{fid}",
+                                f"supporting-information asset {fid} points to {check_target} but lacks required {hash_key}",
+                            )
+                        )
+            elif f_str == "embedded-in-supporting-information":
+                findings.append(
+                    _make_finding(
+                        "FIGURES",
+                        "WARN",
+                        "FIGURES.UNHASHED_SUPP_SENTINEL",
+                        f"{fsrc}:{fid}",
+                        f"supporting-information asset {fid} uses unhashed sentinel; supply supp_file + figure_sha256 (or document_path + document_sha256)",
+                    )
+                )
             elif f_str in _EMBEDDED_FIGURE_SENTINELS:
                 findings.append(_make_finding("FIGURES", "WARN", "FIGURES.MISSING_ASSET", f"{fsrc}:{fid}", f"embedded asset {fid} missing document_path"))
 

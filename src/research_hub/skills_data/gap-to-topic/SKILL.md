@@ -35,16 +35,20 @@ Not for:
 - A narrative literature review — that's a writing task.
 - Building manuscript claim memory — that's `paper-memory-builder`.
 
-## What it produces
+## What it produces (3-Tier Progressive Disclosure)
 
-`.research/topic_dossier.md` and `.research/topic_dossier.docx` — a
+- **Tier 0 (Zero-file default):** When no `.research/` directory exists and the user has not asked to save files, deliver the 3-gate screening verdict directly in chat with zero mandatory installs or writes, ending with one line asking whether to save to `.research/`.
+- **Tier 1 (Lightweight single file):** On save request, write `.research/topic_dossier.md` first (plus `.bib` / `.gaps.yml` as needed) and optionally record `audience` (`primary`, `decision`) aligned with `audience-contract.md`.
+- **Tier 2 (Full package):** Generate `.research/topic_dossier.docx` on demand (optional, never blocking Day-1 chat triage).
+
+`.research/topic_dossier.md` and optional `.research/topic_dossier.docx` — a
 **research-grade decision memo** in Markdown and as a colour-coded Word
 document: first page enables a decision; the body supports verification; the
 appendices support a re-run. Reads top-to-bottom in Word with no decoding —
 no codes (`G1`/`G2` stay only in `.gaps.yml`), no decorative glyphs,
 plain-language verdicts, decision-relevant tables in the body and reference /
 log tables in the appendices. Verdict cells are colour-coded in the .docx
-(light red / yellow / green / grey by verdict phrase, bilingual en + zh-TW).
+(light red / yellow / green / grey by verdict phrase, en + zh-TW + zh-CN).
 
 | Section | What it covers |
 |---|---|
@@ -276,13 +280,12 @@ produce the matching Word deliverable:
 node /path/to/skills/gap-to-topic/scripts/dossier_to_docx.js topic_dossier [--no-toc]
 ```
 
-Prerequisite: `npm install -g docx` (or `cd scripts && npm install docx` for a
-local install). See `scripts/README.md` for full invocation details and the
-zh-TW case.
+Prerequisite (optional — Tier 2 only): `npm install -g docx` (or `cd scripts && npm install docx` for a
+local install). Skip `.docx` generation entirely in Tier 0/1 when `node` or `docx` is unavailable. See `scripts/README.md` for full invocation details.
 
 The script produces `topic_dossier.docx` alongside the `.md`. It colour-codes
 verdict cells (light red / yellow / green / grey), auto-selects font
-(Microsoft JhengHei for zh-TW filenames, Arial otherwise), skips Markdown
+(`Microsoft JhengHei` for `zh-TW`, `Microsoft YaHei` / `SimSun` for `zh-CN`, and `Arial` otherwise), skips Markdown
 separator rows, and inserts a TOC + page break after the first table (suppress
 with `--no-toc`).
 

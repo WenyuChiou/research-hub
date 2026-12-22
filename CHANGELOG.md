@@ -12,6 +12,18 @@
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-22
+
+### Added
+- Read-only R1 → R2 revision cascade analyzer (`research-hub context revision-impact [--json]`, schema `revision_impact.v1`, `src/research_hub/revision_impact.py`) tracing stale/added inputs from `.research/analysis_audit.json` through runs, `.paper/claims.yml`, `.paper/figures.yml`, unhashed supporting-information sentinels, and rebuttal sync actions.
+- Verifiable supporting-information figure support (`supp_file` + `figure_sha256`) and explicit `FIGURES.UNHASHED_SUPP_SENTINEL` warning in `analysis_verifier.py` when bare `embedded-in-supporting-information` lacks a verifiable backing file.
+- Added Qualitative, Mixed-Methods & Conceptual Studies sanity pack to `research-analysis-verifier/references/domain-packs.md` (with `not-applicable:` waiver handoff).
+- Added `tests/test_v1160_revision_impact_and_contracts.py`.
+
+### Changed
+- Bumped Python package version to `1.16.0` and plugin cache version to `0.5.68`.
+- Updated `research-analysis-verifier`, `paper-memory-builder`, `research-workflow-orchestrator`, `gap-to-topic`, and `research-design-helper` (synced to `src/research_hub/skills_data/`) for Two-Pass verifier ↔ memory-builder ordering, `extraction_quality` tagging, orchestrator single-step `NOT` clause & `R1 -> R2` revision re-entry + non-TTY `APPROVE <hash>` gate path, and 3-Tier Progressive Disclosure (with optional `.docx` + `zh-CN` fonts).
+
 ## [1.15.0] - 2026-12-20
 
 ### Added

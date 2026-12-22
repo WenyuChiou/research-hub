@@ -83,7 +83,11 @@ project: <from project_manifest.yml or asked at start>
 last_updated: <ISO date>
 stage: design
 status: draft     # draft | reviewed | confirmed | locked (whole-brief approval)
+# Optional (aligned with academic-writing-skills audience-contract.md):
+# audience: {primary: specialist_reviewer, decision: "...", budget: "full read"}
 ```
+
+**3-Tier Progressive Disclosure:** When no `.research/` directory exists and the user has not asked to persist files, walk through the core design questions in chat without writing files until requested (**Tier 0**). Persist `.research/design_brief.md` when asked or when continuing a managed project (**Tier 1/2**).
 
 Whole-brief approval uses a single lightweight frontmatter signal (`reviewed`,
 `confirmed`, or `locked`) with `placeholder_segments: []` and a non-`_TODO_`

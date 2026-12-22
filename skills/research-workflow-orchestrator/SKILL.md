@@ -1,6 +1,6 @@
 ---
 name: research-workflow-orchestrator
-description: Run a resumable end-to-end research workflow that automates low-risk work, pauses at explicit human decision gates, records provenance, and routes each stage to the appropriate research-hub skill or MCP tool.
+description: Run a resumable end-to-end multi-stage research workflow (trigger when coordinating 3+ stages across orient/scope/discover/synthesize/design/execute/write/release or resuming .research/workflow_state.yml) that automates low-risk work, pauses at explicit human decision gates, records provenance, and supports R1->R2 revision re-entry. NOT for single-step tasks (single paper summary -> paper-summarize; comparison table -> literature-triage-matrix; topic check -> gap-to-topic; study design -> research-design-helper).
 ---
 
 # research-workflow-orchestrator
@@ -111,9 +111,7 @@ Options: accept / decline / revise / cancel
   presented and accepted.
 - `cancel`: record cancellation and stop the workflow cleanly.
 
-An `accept` is valid only through a signed policy checkpoint or exact local-TTY
-hash confirmation. A bare actor label from an agent or MCP caller is not human
-authorization.
+An `accept` is valid through a signed policy checkpoint, exact local-TTY hash confirmation, or—on non-TTY chat hosts/personal agents—an explicit user reply matching `APPROVE <action_hash_prefix>` (minimum 8 hex chars) printed in the decision packet. A bare actor label from an agent or MCP caller is never human authorization.
 
 Approval is scoped to the described action. A later public, destructive, more
 expensive, or semantically different action needs a new decision.
@@ -127,9 +125,11 @@ expensive, or semantically different action needs a new decision.
 | `discover` | `literature-triage-matrix`, research-hub search, Zotero | need-to-query coverage and actual outcomes, deduplicated candidate set, unresolved scope/access limits |
 | `synthesize` | `paper-summarize`, `paper-memory-builder`, NotebookLM verifier | version/source-level claim-evidence map, assessed/total claims, contradictions and unassessed gaps |
 | `design` | `research-design-helper` | design dossier and explicit assumptions |
-| `execute` | project-specific code/experiment tools | reproducible command, outputs, validation |
-| `write` | academic writing skill chain | source-linked draft and review findings |
+| `execute` | project-specific code/experiment tools, `research-analysis-verifier` (Pass 1) | reproducible command, outputs, `DATA`/`STATS`/`RUNS` validation |
+| `write` | academic writing skill chain, `research-analysis-verifier` (Pass 2) | source-linked draft, `analysis_audit.json`, and review findings |
 | `release` | verification, Git/GitHub/submission tools | release checklist and human authorization |
+
+**R1 → R2 Revision Re-Entry Loop:** After reviewer comments arrive at `release`, re-enter `execute` or `write` by running `research-hub context revision-impact --project .` first to trace stale inputs → affected runs → claims → figures (including supporting-information sentinels) → rebuttal items before regenerating artifacts.
 
 Do not synthesize claims from unverified metadata or treat a NotebookLM brief as
 ground truth. Do not invent missing sources, results, approvals, or tool output.
