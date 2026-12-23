@@ -18,9 +18,13 @@
 
 **在自己的電腦上讀文獻、核對原文證據、管理論文草稿。**
 
-**AI 助手**
+**程式與命令列助手**
 
-<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28">
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-openclaw.svg" alt="OpenClaw" height="28">
+
+**個人助手**
+
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-duet.svg" alt="Claude Duet" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-muse.svg" alt="Muse" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-grok-bot.svg" alt="Grok Bot" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-dots.svg" alt="dots" height="28">
 
 **文獻與筆記**
 
