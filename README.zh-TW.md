@@ -20,11 +20,11 @@
 
 **AI 助手**
 
-<img src="docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="docs/images/chips/chip-cursor.svg" alt="Cursor" height="28">
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28">
 
 **文獻與筆記**
 
-<img src="docs/images/chips/chip-zotero.svg" alt="Zotero" height="28"> <img src="docs/images/chips/chip-obsidian.svg" alt="Obsidian" height="28"> <img src="docs/images/chips/chip-notebooklm.svg" alt="NotebookLM" height="28">
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-zotero.svg" alt="Zotero" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-obsidian.svg" alt="Obsidian" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-notebooklm.svg" alt="NotebookLM" height="28">
 
 ## 30 秒快速開始
 
@@ -147,7 +147,7 @@ py -3 -m venv .venv
 | **NotebookLM** | [設定瀏覽器](docs/setup.md)後執行 `research-hub notebooklm login --auto-detect` | 建立限定來源包並產生 `upload_receipt.json` |
 | **MCP、WebMCP 與匯出** | 掛載 [MCP／WebMCP](docs/ai-integrations.md) 或使用**代理交接** | 查詢流程、整理文獻庫或匯出 APA / BibTeX / RIS / CSL |
 
-- DOI 比對確認的是書目紀錄；論點是否成立請在**證據**頁對照原文。
+- DOI 比對確認的是書目紀錄；論點是否成立請在**證據**頁對照原文（未解析的 PDF 不計入全文閱讀）。
 - **Stage 4–6 溯源與引文驗證：** 支援 `context check-scope`、`context record-run`、`context revision-impact`、`--strict` 主張／圖表核對，以及 `context verify-citations`／`context sync-citations`。
 - **人類確認：** **可攜式交接**與**已連接 Codex** 提案皆先經 `awaiting_human` 審查再授權匯出；詳見 [paper-summarize](skills/paper-summarize/)（[CLI](docs/cli-reference.md#native-authored-source-summaries) · [契約](docs/native-source-summary.md)）。
 

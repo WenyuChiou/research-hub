@@ -20,11 +20,11 @@ English · [繁體中文](README.zh-TW.md) · [Workspace guide](docs/workspace-g
 
 **AI assistants**
 
-<img src="docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="docs/images/chips/chip-cursor.svg" alt="Cursor" height="28">
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28">
 
 **Library & notes**
 
-<img src="docs/images/chips/chip-zotero.svg" alt="Zotero" height="28"> <img src="docs/images/chips/chip-obsidian.svg" alt="Obsidian" height="28"> <img src="docs/images/chips/chip-notebooklm.svg" alt="NotebookLM" height="28">
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-zotero.svg" alt="Zotero" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-obsidian.svg" alt="Obsidian" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-notebooklm.svg" alt="NotebookLM" height="28">
 
 ## Quick start
 
@@ -147,7 +147,7 @@ Search the current project via **Search workspace** (`Ctrl+K` / `⌘+K`) using a
 | **NotebookLM** | [Browser setup](docs/setup.md) and `research-hub notebooklm login --auto-detect` | Build bounded source packs with `upload_receipt.json` |
 | **MCP, WebMCP & Export** | Connect [MCP / WebMCP](docs/ai-integrations.md) or **Agent Handoff** | Query flows, curate collections, or export APA / BibTeX / RIS / CSL |
 
-- A DOI check confirms the bibliographic record; use **Evidence** to check whether the source passage supports your claim.
+- A DOI check confirms the bibliographic record; use **Evidence** to check whether the source passage supports your claim (unparsed PDFs do not count as full-text reading).
 - **Stage 4–6 & citation checks:** `context check-scope`, `context record-run`, `context revision-impact`, `--strict` claim/figure verification, and `context verify-citations` / `context sync-citations`.
 - **Human review:** **Portable handoff** and **Connected Codex** stage proposals as `awaiting_human` before export; see [paper-summarize](skills/paper-summarize/) ([CLI](docs/cli-reference.md#native-authored-source-summaries) · [contract](docs/native-source-summary.md)).
 
