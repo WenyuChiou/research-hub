@@ -2,15 +2,13 @@
 
 <div align="center">
 
-繁體中文 · [English](README.md) · [工作區指南](docs/workspace-guide.zh-TW.md) · [安裝](docs/setup.md) · [架構](docs/workspace-architecture.md) · [版本紀錄](CHANGELOG.md)
-
-[![PyPI](https://img.shields.io/pypi/v/research-hub-pipeline.svg)](https://pypi.org/project/research-hub-pipeline/) [![MIT 授權](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-
 <a id="workspace-preview"></a>
 
 [![文獻閱讀臺，可見搜尋文獻與指令、比對 DOI 書目](docs/images/workspace-ui.zh-TW.png)](docs/images/workspace-ui.zh-TW.png)
 
 <sub>開發版截圖 · <a href="#preview-build">安裝這一版</a></sub>
+
+**繁體中文** · [English](README.md) · [工作區指南](docs/workspace-guide.zh-TW.md) · [安裝](docs/setup.md) · [架構](docs/workspace-architecture.md) · [版本紀錄](CHANGELOG.md)
 
 </div>
 
@@ -18,16 +16,16 @@
 
 **在自己的電腦上讀文獻、核對原文證據、管理論文草稿。**
 
-**程式與命令列助手**
+<sub>**程式與命令列助手**</sub><br>
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-openclaw.svg" alt="OpenClaw" height="28">
 
-<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-openclaw.svg" alt="OpenClaw" height="28">
-
-**個人助手**
-
+<sub>**個人助手**</sub><br>
 <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-duet.svg" alt="Claude Duet" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-muse.svg" alt="Muse" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-grok-bot.svg" alt="Grok Bot" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-dots.svg" alt="dots" height="28">
 
-**文獻與筆記**
+<sub>**網頁對話助手**</sub><br>
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude.svg" alt="Claude" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-chatgpt.svg" alt="ChatGPT" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28">
 
+<sub>**文獻與筆記**</sub><br>
 <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-zotero.svg" alt="Zotero" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-obsidian.svg" alt="Obsidian" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-notebooklm.svg" alt="NotebookLM" height="28">
 
 ## 30 秒快速開始
