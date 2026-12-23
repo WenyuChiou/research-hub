@@ -1,18 +1,30 @@
 <!-- mcp-name: io.github.WenyuChiou/research-hub -->
 
-# research-hub
+<div align="center">
 
-**Local-First AI Research Workstation** — connect **Claude Code**, **Codex**, **Gemini**, **Antigravity**, **Cursor** ([AI Research Skills](https://github.com/WenyuChiou/ai-research-skills)) with **Zotero**, **Obsidian (+ Bases)**, **NotebookLM**, and human-reviewed drafts in a SQLite + SHA-256 ledger.
+English · [繁體中文](README.zh-TW.md) · [Workspace guide](docs/workspace-guide.md) · [Setup](docs/setup.md) · [Architecture](docs/workspace-architecture.md) · [Changelog](CHANGELOG.md)
 
-[繁體中文](README.zh-TW.md) · [Workspace guide](docs/workspace-guide.md) · [Setup](docs/setup.md) · [Architecture](docs/workspace-architecture.md) · [Changelog](CHANGELOG.md)
-
-[![CI](https://github.com/WenyuChiou/research-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/WenyuChiou/research-hub/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/research-hub-pipeline.svg)](https://pypi.org/project/research-hub-pipeline/) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml) [![MIT license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/research-hub-pipeline.svg)](https://pypi.org/project/research-hub-pipeline/) [![MIT license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 <a id="workspace-preview"></a>
 
-**Literature · development build** [`d8ea50d2`](https://github.com/WenyuChiou/research-hub/commit/d8ea50d2200ceb6339e68e52618e14353f34c03a). This is the running `review-demo` project. [Install this build](#preview-build) to match the screenshot. The PyPI release may look different.
-
 [![Literature reader with Search workspace and Check DOI metadata](docs/images/workspace-ui.en.png)](docs/images/workspace-ui.en.png)
+
+<sub>Development build screenshot · <a href="#preview-build">Install this build</a></sub>
+
+</div>
+
+# Research Hub
+
+**Read papers, check claims against source passages, and manage drafts locally on your computer.**
+
+**AI assistants**
+
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28">
+
+**Library & notes**
+
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-zotero.svg" alt="Zotero" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-obsidian.svg" alt="Obsidian" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-notebooklm.svg" alt="NotebookLM" height="28">
 
 ## Quick start
 
@@ -25,9 +37,9 @@ pip install -U research-hub-pipeline
 research-hub open --demo
 ```
 
-`open --demo` opens [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) on `~/research-hub-workspace` and adds samples only to a new or empty folder.
+Opens [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/) on `~/research-hub-workspace` (adds samples only to a new or empty folder).
 
-- **Path A — AI host only:** Load the [portable skill](skills/research-hub/) ([skill loading](docs/setup.md#installed-skill-files) · [host support](docs/ai-host-support.md)). No Hub installation, Zotero, Obsidian, or NotebookLM is required; Codex MCP is not release-verified. Ask: *"First request: Find papers on LLMs simulating human decisions with links, relevance, and reading limits."* Expect a source list in your host noting unknowns honestly.
+- **Path A — AI host only:** Load the [portable skill](skills/research-hub/) ([skill loading](docs/setup.md#installed-skill-files) · [host support](docs/ai-host-support.md)). No Hub installation, Zotero, Obsidian, or NotebookLM is required. Ask: *"First request: Find papers on LLMs simulating human decisions with links, relevance, and reading limits."* You get a linked source list with relevance and reading scope.
 - **Path B — Local workstation:** Requires Python 3.10+, Git, and a local browser. See the [reading desk](#workspace-preview). Both [result saving](docs/contracts/native-discovery-view.md) and [task handoff](docs/workspace-guide.md#writing-adapter-preview) write only to a selected destination and authorization.
 
 <a id="preview-build"></a>
@@ -78,7 +90,7 @@ py -3 -m venv .venv
 
 1. Select `DEMO: floating-point reading and review outline` (`review-demo`) in **Projects**.
 2. Open **Literature** and click **What Every Computer Scientist Should Know About Floating-Point Arithmetic**.
-3. In the pictured build, search for `1991` in **Search workspace**. Check the result and press Enter. The demo DOI is `10.1145/103162.103163`. Expect **Unverified**, **Coverage unknown** and **No summary saved**. The demo papers have bibliographic data only.
+3. Search `1991` in **Search workspace** and press Enter (demo DOI `10.1145/103162.103163`). Before checking metadata, the sample shows **Unverified**, **Coverage unknown**, and **No summary saved** because it imports bibliographic fields only.
 
 ## Features & workstation tour
 
@@ -91,27 +103,18 @@ py -3 -m venv .venv
 | **Manuscript** | Manage **Word**, **LaTeX**, **Markdown** drafts, `.paper/`, and Writing adapter checks (tested with `2.0.1`). |
 | **Review & delivery** | Inspect AI proposals (`awaiting_human`), Readiness, and export ZIPs. |
 
-**Search workspace** opens local search. On a phone tap **Search**. Enter `Goldberg`, a DOI or `#tag` to find a paper in the current project. You can also switch projects and run commands. Keyboard users can press `Ctrl+K` or `⌘+K`.
+Search the current project via **Search workspace** (`Ctrl+K` / `⌘+K`) using a title, DOI, or `#tag`.
 
-**Checking a citation in the development build**
-
-- **Check DOI metadata** sends only the selected DOI to Crossref and, if needed, OpenAlex when you click **Compare metadata**. Compare the returned DOI, title and year. This leaves the saved source unchanged.
-- **Evidence → Review passage → Find exact quote** searches a linked source’s saved text or abstract. Compare the surrounding sentences. A matching quote alone cannot establish support. Saving your decision and reason requires local confirmation with `--human-approvals`.
-- **Evidence → Import research files** in a new project previews the [three sample files](https://github.com/WenyuChiou/ai-research-skills/blob/8bd6a5e444ecc24bc2c4487ff2aecbf5a83a56d5/docs/examples.md#hub-file-check). After confirmation, the project’s `.paper/` keeps the original lists in `originals/`, attachments in `evidence/` and separate working copies. **Check imported files** compares the copies to the local SHA-256 record. A missing record leaves older imports unverified.
+- **Check DOI metadata** sends only the selected DOI to Crossref (and OpenAlex if needed) without modifying saved records.
+- **Evidence → Review passage → Find exact quote** searches linked text; saving decisions uses local confirmation (`--human-approvals`).
+- **Evidence → Import research files** previews [three sample files](https://github.com/WenyuChiou/ai-research-skills/blob/8bd6a5e444ecc24bc2c4487ff2aecbf5a83a56d5/docs/examples.md#hub-file-check) and stores originals, attachments, and SHA-256 working copies in `.paper/`.
 
 <details>
-<summary>See local search and file checks</summary>
+<summary>More screens & workflow diagrams</summary>
 
 [![Search 1991 in review-demo](docs/images/showcase-search.en.png)](docs/images/showcase-search.en.png)
 
-In the separate sample project all five copies match, yet four of its five claims still lack evidence. The other claim is a draft.
-
 [![Checking the original lists, attachment and working copies](docs/images/showcase-import.en.png)](docs/images/showcase-import.en.png)
-
-</details>
-
-<details>
-<summary>More screens from the same demo and build</summary>
 
 [![Overview and evidence radar](docs/images/showcase-overview-radar.en.png)](docs/images/showcase-overview-radar.en.png)
 
@@ -124,11 +127,6 @@ In the separate sample project all five copies match, yet four of its five claim
 [![Review and submission readiness](docs/images/showcase-submission-readiness.en.png)](docs/images/showcase-submission-readiness.en.png)
 
 [![Setup without connected services](docs/images/showcase-settings-sync.en.png)](docs/images/showcase-settings-sync.en.png)
-
-</details>
-
-<details>
-<summary>Workflow diagrams and historical artwork</summary>
 
 [Historical ecosystem illustration](docs/images/hero-ecosystem.en.png)
 
@@ -149,9 +147,9 @@ In the separate sample project all five copies match, yet four of its five claim
 | **NotebookLM** | [Browser setup](docs/setup.md) and `research-hub notebooklm login --auto-detect` | Build bounded source packs with `upload_receipt.json` |
 | **MCP, WebMCP & Export** | Connect [MCP / WebMCP](docs/ai-integrations.md) or **Agent Handoff** | Query flows, curate collections, or export APA / BibTeX / RIS / CSL |
 
-- **Honest boundaries:** Resolvable DOIs never prove claim support; unparsed PDFs and translations never count as full-text reading.
-- **Stage 4–6 & citation verification (`v1.13.0`):** Isolate edits (`context check-scope`), record receipts (`context record-run`), verify `.paper/claims.yml` ↔ `.paper/figures.yml` (`--strict`), and run 4-mode manuscript citation verification & Zotero/Obsidian clean sync (`context verify-citations`, `context sync-citations`).
-- **Human review:** **Portable handoff** and **Connected Codex** stage proposals as `awaiting_human` before export; see [paper-summarize](skills/paper-summarize/) ([CLI](docs/cli-reference.md#native-authored-source-summaries) · [contract](docs/native-source-summary.md) · [reader guide](src/research_hub/skills_data/research-hub/references/native-discovery-export.md)).
+- A DOI check confirms the bibliographic record; use **Evidence** to check whether the source passage supports your claim (unparsed PDFs do not count as full-text reading).
+- **Stage 4–6 & citation checks:** `context check-scope`, `context record-run`, `context revision-impact`, `--strict` claim/figure verification, and `context verify-citations` / `context sync-citations`.
+- **Human review:** **Portable handoff** and **Connected Codex** stage proposals as `awaiting_human` before export; see [paper-summarize](skills/paper-summarize/) ([CLI](docs/cli-reference.md#native-authored-source-summaries) · [contract](docs/native-source-summary.md)).
 
 ## Documentation & configuration
 

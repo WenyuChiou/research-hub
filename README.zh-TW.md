@@ -1,18 +1,30 @@
 <!-- mcp-name: io.github.WenyuChiou/research-hub -->
 
-# research-hub
-
-**本機優先的 AI 研究工作站（Local-First Research Workstation）** —— 串聯 **Claude Code**、**Codex**、**Gemini**、**Antigravity**、**Cursor**（[AI Research Skills](https://github.com/WenyuChiou/ai-research-skills)）與 **Zotero**、**Obsidian（含 Bases）**、**NotebookLM**，把文獻、證據與人工審核收斂於 SQLite ＋ SHA-256 帳本。
+<div align="center">
 
 繁體中文 · [English](README.md) · [工作區指南](docs/workspace-guide.zh-TW.md) · [安裝](docs/setup.md) · [架構](docs/workspace-architecture.md) · [版本紀錄](CHANGELOG.md)
 
-[![CI](https://github.com/WenyuChiou/research-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/WenyuChiou/research-hub/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/research-hub-pipeline.svg)](https://pypi.org/project/research-hub-pipeline/) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml) [![MIT 授權](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/research-hub-pipeline.svg)](https://pypi.org/project/research-hub-pipeline/) [![MIT 授權](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 <a id="workspace-preview"></a>
 
-**文獻閱讀臺 · 開發版** [`d8ea50d2`](https://github.com/WenyuChiou/research-hub/commit/d8ea50d2200ceb6339e68e52618e14353f34c03a)。下圖是 `review-demo` 實際畫面。[安裝圖中版本](#preview-build)可重現此介面。PyPI 發行版的畫面與功能可能不同。
-
 [![文獻閱讀臺，可見搜尋文獻與指令、比對 DOI 書目](docs/images/workspace-ui.zh-TW.png)](docs/images/workspace-ui.zh-TW.png)
+
+<sub>開發版截圖 · <a href="#preview-build">安裝這一版</a></sub>
+
+</div>
+
+# Research Hub
+
+**在自己的電腦上讀文獻、核對原文證據、管理論文草稿。**
+
+**AI 助手**
+
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-claude-code.svg" alt="Claude Code" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-codex.svg" alt="Codex" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-gemini.svg" alt="Gemini" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-antigravity.svg" alt="Antigravity" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-cursor.svg" alt="Cursor" height="28">
+
+**文獻與筆記**
+
+<img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-zotero.svg" alt="Zotero" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-obsidian.svg" alt="Obsidian" height="28"> <img src="https://raw.githubusercontent.com/WenyuChiou/research-hub/master/docs/images/chips/chip-notebooklm.svg" alt="NotebookLM" height="28">
 
 ## 30 秒快速開始
 
@@ -25,9 +37,9 @@ pip install -U research-hub-pipeline
 research-hub open --demo
 ```
 
-`open --demo` 會於 `~/research-hub-workspace` 開啟 [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/)，只在全新或空白資料夾建立範例。
+會在 `~/research-hub-workspace` 開啟 [http://127.0.0.1:8765/app/](http://127.0.0.1:8765/app/)（只在全新或空白資料夾建立範例）。
 
-- **路線 A — 僅用 AI 主機：** 載入[可攜式技能](skills/research-hub/)（[技能載入](docs/setup.md#installed-skill-files) · [主機支援](docs/ai-host-support.md)）。不需要安裝 Hub，也不需要 Zotero、Obsidian 或 NotebookLM；Codex MCP 尚未通過版本發布驗證。試問：「*第一個請求：找 LLM 模擬人類決策的論文，附上連結、相關性與閱讀限制。*」預期在主機中取得來源清單並標明未知項。
+- **路線 A — 僅用 AI 主機：** 載入[可攜式技能](skills/research-hub/)（[技能載入](docs/setup.md#installed-skill-files) · [主機支援](docs/ai-host-support.md)）。不需要安裝 Hub，也不需要 Zotero、Obsidian 或 NotebookLM。試問：「*第一個請求：找 LLM 模擬人類決策的論文，附上連結、相關性與閱讀限制。*」你會取得附連結的來源清單與閱讀範圍。
 - **路線 B — 本機工作站：** 需 Python 3.10+、Git 及本機瀏覽器。從[工作臺預覽](#workspace-preview)認識閱讀臺；[成果保存](docs/contracts/native-discovery-view.md)與[任務交接](docs/workspace-guide.zh-TW.md#writing-adapter-preview)僅寫入選定目的地與授權範圍。
 
 <a id="preview-build"></a>
@@ -76,9 +88,9 @@ py -3 -m venv .venv
 
 <a id="first-run-checklist"></a>
 
-1. 在**專案**選擇 `DEMO: floating-point reading and review outline`（`review-demo`），需要時於左下角切換 `繁 / 简 / EN`。
+1. 在**專案**選擇 `DEMO: floating-point reading and review outline`（`review-demo`），需要時切換 `繁 / 简 / EN`。
 2. 開啟**文獻**並點選 **What Every Computer Scientist Should Know About Floating-Point Arithmetic**。
-3. 使用圖中版本時，點選**搜尋文獻與指令**並輸入 `1991`，核對結果後按 Enter。示範 DOI 為 `10.1145/103162.103163`。書目應顯示**尚未驗證**、**範圍未知**與**尚未保存摘要**。這個示範沒有收錄原文。
+3. 在**搜尋文獻與指令**輸入 `1991` 並按 Enter（示範 DOI `10.1145/103162.103163`）。比對書目前，範例會顯示**尚未驗證**、**範圍未知**與**尚未保存摘要**（僅匯入書目欄位）。
 
 ## 核心功能與實機畫面
 
@@ -91,27 +103,18 @@ py -3 -m venv .venv
 | **論文** | 管理 **Word**、**LaTeX**、**Markdown** 稿件、`.paper/` 與 Writing 介接檢查（測試鎖定 `2.0.1`）。 |
 | **審閱與交付** | 審核 AI 提案（`awaiting_human`）、整備清單與交付 ZIP。 |
 
-點選**搜尋文獻與指令**，手機上點**搜尋**。輸入 `Goldberg`、DOI 或 `#標籤` 可找目前專案的文獻，也能切換專案或執行指令。鍵盤快捷鍵是 `Ctrl+K`，Mac 使用 `⌘+K`。
+用**搜尋文獻與指令**（`Ctrl+K` / `⌘+K`）依篇名、DOI 或 `#標籤` 找目前專案的文獻。
 
-**在開發版核對引文**
-
-- 在文獻頁展開**比對 DOI 書目**，按下**比對書目**才會將該 DOI 傳給 Crossref，必要時再查 OpenAlex。核對 DOI、篇名、年份後，原有書目保持不變。
-- 在**證據 → 核對原文 → 尋找逐字引文**，可搜尋已連結來源的原文或摘要。請閱讀前後文，判斷是否支持主張。要儲存判讀與理由，需用 `--human-approvals` 啟動並在本機確認。
-- 新專案的**證據 → 匯入研究檔案**可預覽[三個範例檔](https://github.com/WenyuChiou/ai-research-skills/blob/8bd6a5e444ecc24bc2c4487ff2aecbf5a83a56d5/docs/examples.zh-TW.md#hub-file-check)。確認後，專案的 `.paper/` 會將原始清單放在 `originals/`、附件放在 `evidence/`，另建工作副本。按**核對匯入檔案**可比較本機 SHA-256 紀錄。早期匯入若無紀錄，無法回溯比對。
+- **比對 DOI 書目**只會將選定的 DOI 傳給 Crossref（必要時再查 OpenAlex），不改動已存書目。
+- **證據 → 核對原文 → 尋找逐字引文**搜尋已連結文本；儲存判讀需以 `--human-approvals` 在本機確認。
+- **證據 → 匯入研究檔案**預覽[三個範例檔](https://github.com/WenyuChiou/ai-research-skills/blob/8bd6a5e444ecc24bc2c4487ff2aecbf5a83a56d5/docs/examples.zh-TW.md#hub-file-check)，在 `.paper/` 內保存原檔、附件與 SHA-256 工作副本。
 
 <details>
-<summary>查看搜尋與核對檔案的實際畫面</summary>
+<summary>更多實機畫面與流程圖</summary>
 
 [![在 review-demo 搜尋 1991](docs/images/showcase-search.zh-TW.png)](docs/images/showcase-search.zh-TW.png)
 
-另一個範例專案的五份檔案都與匯入時相符。五條主張仍有四條缺少證據、一條是草稿。
-
 [![比對原始清單、附件和工作副本](docs/images/showcase-import.zh-TW.png)](docs/images/showcase-import.zh-TW.png)
-
-</details>
-
-<details>
-<summary>同一版示範工作臺的其他畫面</summary>
 
 [![研究總覽與證據雷達](docs/images/showcase-overview-radar.zh-TW.png)](docs/images/showcase-overview-radar.zh-TW.png)
 
@@ -124,11 +127,6 @@ py -3 -m venv .venv
 [![審閱與投稿整備檢查](docs/images/showcase-submission-readiness.zh-TW.png)](docs/images/showcase-submission-readiness.zh-TW.png)
 
 [![尚未連接服務的設定頁](docs/images/showcase-settings-sync.zh-TW.png)](docs/images/showcase-settings-sync.zh-TW.png)
-
-</details>
-
-<details>
-<summary>研究流程圖與早期示意圖</summary>
 
 [早期生態系示意圖](docs/images/hero-ecosystem.zh-TW.png)
 
@@ -149,9 +147,9 @@ py -3 -m venv .venv
 | **NotebookLM** | [設定瀏覽器](docs/setup.md)後執行 `research-hub notebooklm login --auto-detect` | 建立限定來源包並產生 `upload_receipt.json` |
 | **MCP、WebMCP 與匯出** | 掛載 [MCP／WebMCP](docs/ai-integrations.md) 或使用**代理交接** | 查詢流程、整理文獻庫或匯出 APA / BibTeX / RIS / CSL |
 
-- **誠實邊界：** DOI 可解析不等於支持主張；未讀取的 PDF 與並列翻譯不計入全文精讀。
-- **Stage 4–6 溯源與引文驗證（`v1.13.0`）：** 以 `context check-scope` 隔離改動、`context record-run` 寫入收據、用 `--strict` 驗證 `.paper/claims.yml` ↔ `.paper/figures.yml`，並支援 4 模式文稿引文查證與 Zotero／Obsidian 潔淨同步（`context verify-citations`、`context sync-citations`）。
-- **人類確認：** **可攜式交接**與**已連接 Codex** 提案皆先經 `awaiting_human` 審查再授權匯出；詳見 [paper-summarize](skills/paper-summarize/)（[CLI](docs/cli-reference.md#native-authored-source-summaries) · [契約](docs/native-source-summary.md) · [閱讀器指南](src/research_hub/skills_data/research-hub/references/native-discovery-export.md)）。
+- DOI 比對確認的是書目紀錄；論點是否成立請在**證據**頁對照原文（未解析的 PDF 不計入全文閱讀）。
+- **Stage 4–6 溯源與引文驗證：** 支援 `context check-scope`、`context record-run`、`context revision-impact`、`--strict` 主張／圖表核對，以及 `context verify-citations`／`context sync-citations`。
+- **人類確認：** **可攜式交接**與**已連接 Codex** 提案皆先經 `awaiting_human` 審查再授權匯出；詳見 [paper-summarize](skills/paper-summarize/)（[CLI](docs/cli-reference.md#native-authored-source-summaries) · [契約](docs/native-source-summary.md)）。
 
 ## 文件導覽與環境設定
 

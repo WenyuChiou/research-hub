@@ -16,19 +16,18 @@ SVG = '{http://www.w3.org/2000/svg}'
 @pytest.mark.parametrize('filename,heading,features_heading,expected', [
     ('README.md', '## Quick start', '## Features & workstation tour', (
         'No Hub installation, Zotero, Obsidian, or NotebookLM is required',
-        'First request:', 'Expect a source list in your host',
-        'Codex MCP is not release-verified',
+        'First request:', 'You get a linked source list',
         'selected destination and authorization', 'Python 3.10+, Git, and a local browser',
     )),
     ('README.zh-TW.md', '## 30 秒快速開始', '## 核心功能與實機畫面', (
         '不需要安裝 Hub，也不需要 Zotero、Obsidian 或 NotebookLM',
-        '第一個請求：', '預期在主機中取得來源清單',
-        'Codex MCP 尚未通過版本發布驗證',
+        '第一個請求：', '取得附連結的來源清單',
         '選定目的地與授權', 'Python 3.10+、Git 及本機瀏覽器',
     )),
 ])
 def test_entry_choice_precedes_install_with_host_first_task(filename, heading, features_heading, expected):
     text = (ROOT / filename).read_text(encoding='utf-8')
+    assert text.index('workspace-ui.') < text.index('# Research Hub') < text.index(heading)
     assert text.index(heading) < text.index('pip install -U research-hub-pipeline') < text.index('git clone') < text.index(features_heading)
     quick = text.split(heading, 1)[1].split(features_heading, 1)[0]
     for term in expected:
