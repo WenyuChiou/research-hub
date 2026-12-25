@@ -3108,6 +3108,7 @@ def _check_runs_gate(
     run_files: list[Path],
     data_ctx: dict[str, Any],
     initial_findings: list[dict[str, str]],
+    by_source_metrics: dict[str, dict[str, list[float]]] | None = None,
 ) -> tuple[str, str, list[dict[str, str]]]:
     findings: list[dict[str, str]] = list(initial_findings)
     experiments = exp_matrix.get("experiments") if isinstance(exp_matrix.get("experiments"), list) else []
@@ -3169,6 +3170,90 @@ def _check_runs_gate(
                         findings.append(_make_finding("RUNS", "FAIL", "RUNS.PATH_ESCAPE", f"{cid}:{art_path}", err or "unsafe path"))
                     elif not safe_p.is_file() or safe_p.stat().st_size == 0:
                         findings.append(_make_finding("RUNS", "FAIL", "RUNS.MISSING_OUTPUT", art_path, f"claim {cid} artifact missing or empty"))
+                    elif by_source_metrics:
+                        norm_art = art_path.replace("\\", "/").lstrip("./")
+                        m_pool = by_source_metrics.get(norm_art)
+                        if m_pool:
+                            cl_pairs: list[tuple[Any, ...]] = []
+                            cl_kn = cl.get("key_numbers")
+                            if isinstance(cl_kn, dict):
+                                for mk, mv in cl_kn.items():
+                                    fv = _parse_float(str(mv))
+                                    if fv is not None:
+                                        cl_pairs.append((str(mk).lower(), fv))
+                            cl_text = str(cl.get("text") or "")
+                            for mm in _KEY_VAL_PAIR_RE.finditer(cl_text):
+                                fv = _parse_float(mm.group(2))
+                                if fv is not None:
+                                    cl_pairs.append((mm.group(1).lower(), fv))
+                            cl_low = cl_text.lower()
+                            for mk, cands in m_pool.items():
+                                if not cands or len(mk) < 3:
+                                    continue
+                                parts = [p for p in mk.split("_") if p]
+                                # Match ordered all-token metric phrases like "median Kling-Gupta efficiency (KGE) of 0.78"
+                                # or "median outflow KGE = 0.78" without matching unrelated counts ("12 of 15 basins")
+                                # or allowing a shorter key ("median_kge") to hijack a more specific key ("median_outflow_kge").
+                                part_set = set(parts)
+                                refiner_tokens: set[str] = set()
+                                for other_mk in m_pool:
+                                    if other_mk == mk:
+                                        continue
+                                    other_parts = set(p for p in other_mk.split("_") if p)
+                                    if part_set < other_parts:
+                                        refiner_tokens |= (other_parts - part_set)
+                                if len(parts) >= 2 and all(re.search(rf"\b{re.escape(p)}\b", cl_low) for p in parts):
+                                    ordered_toks = r"([^.;\n]{0,35}?)".join(rf"\b{re.escape(p)}\b" for p in parts)
+                                    pat = re.compile(
+                                        rf"(?:{ordered_toks})\)?\s*(?:(?:\([^)]{{0,15}}\)\s*)?(?:=|:|\b(?:of|is|was|reached|equals?)\b))\s*([-+]?\d+(?:\.\d+)?)\b",
+                                        re.IGNORECASE,
+                                    )
+                                    for pm in pat.finditer(cl_low):
+                                        # Skip if intervening text contains a token belonging to a more specific metric in m_pool
+                                        if refiner_tokens:
+                                            mid_text = " ".join(pm.groups()[:-1]).lower()
+                                            mid_words = set(re.findall(r"[a-z0-9]+", mid_text))
+                                            if mid_words & refiner_tokens:
+                                                continue
+                                        # Skip count/denominator phrases like "across 12 of 15 basins"
+                                        tail_ctx = cl_low[pm.end() : pm.end() + 24]
+                                        if re.match(r"^\s*(?:of\s+\d+|basins?|sites?|stations?|samples?|studies?|years?|participants?|models?|subjects?|%)\b", tail_ctx):
+                                            continue
+                                        # Skip baseline-comparison phrases right before the number
+                                        lead_ctx = cl_low[max(0, pm.start() - 20) : pm.start()]
+                                        if re.search(r"\b(?:compared\s+(?:to|with)|versus|vs\.?|than)\s*$", lead_ctx):
+                                            continue
+                                        raw_num = pm.groups()[-1]
+                                        fv = _parse_float(raw_num)
+                                        if fv is not None:
+                                            dec_places = len(raw_num.split(".", 1)[1]) if "." in raw_num else 0
+                                            cl_pairs.append((mk, fv, dec_places))
+                            seen_pair: set[tuple[str, float]] = set()
+                            for item_p in cl_pairs:
+                                if len(item_p) == 3:
+                                    mk, fv, dec_places = item_p  # type: ignore[misc]
+                                else:
+                                    mk, fv = item_p  # type: ignore[misc]
+                                    dec_places = None
+                                if (mk, fv) in seen_pair or mk not in m_pool or not m_pool[mk]:
+                                    continue
+                                seen_pair.add((mk, fv))
+                                cands = m_pool[mk]
+                                def _matches_val(rv: float) -> bool:
+                                    tol = max(1e-9, abs(rv) * 1e-3)
+                                    if dec_places is not None and dec_places >= 1:
+                                        tol = max(tol, 0.5 * (10 ** (-dec_places)) + 1e-9)
+                                    return abs(fv - rv) <= tol
+                                if not any(_matches_val(rv) for rv in cands):
+                                    findings.append(
+                                        _make_finding(
+                                            "RUNS",
+                                            "FAIL",
+                                            "RUNS.CLAIM_METRIC_MISMATCH",
+                                            f"{cl_src}:{cid}",
+                                            f"claim {cid} states {mk}={fv}, contradicting {norm_art} value(s) {cands}",
+                                        )
+                                    )
 
     for rf in run_files:
         checked += 1
@@ -3491,8 +3576,21 @@ def _check_figures_gate(
                     )
 
         kn_raw = fig.get("key_numbers")
-        kn_texts = [str(x) for x in kn_raw] if isinstance(kn_raw, list) else ([str(kn_raw)] if kn_raw is not None else [])
-        src_ref = str(fig.get("source_artifact") or fig.get("source") or "").replace("\\", "/").lstrip("./")
+        if isinstance(kn_raw, dict):
+            kn_texts = [f"{k}={v}" for k, v in kn_raw.items()]
+        elif isinstance(kn_raw, list):
+            kn_texts = [
+                f"{k}={v}" if isinstance(x, dict) else str(x)
+                for x in kn_raw
+                for k, v in (x.items() if isinstance(x, dict) else [(None, x)])
+            ]
+        elif kn_raw is not None:
+            kn_texts = [str(kn_raw)]
+        else:
+            kn_texts = []
+        src_ref = str(
+            fig.get("source_results") or fig.get("source_artifact") or fig.get("source") or ""
+        ).replace("\\", "/").lstrip("./")
         metric_pool = by_source_metrics.get(src_ref, flat_metrics) if (src_ref and src_ref in by_source_metrics) else flat_metrics
 
         for kn in kn_texts:
@@ -3929,7 +4027,9 @@ def verify_analysis(
     s_stat, s_sum, s_find, flat_metrics, by_source_metrics, res_seen = _check_stats_gate(
         root, exp_matrix, data_dict, d_ctx, run_files, result_paths
     )
-    r_stat, r_sum, r_find = _check_runs_gate(root, exp_matrix, claims_entries, run_files, d_ctx, gate_init["RUNS"])
+    r_stat, r_sum, r_find = _check_runs_gate(
+        root, exp_matrix, claims_entries, run_files, d_ctx, gate_init["RUNS"], by_source_metrics
+    )
     f_stat, f_sum, f_find = _check_figures_gate(
         root, figures_entries, claims_entries, flat_metrics, by_source_metrics, gate_init["FIGURES"]
     )

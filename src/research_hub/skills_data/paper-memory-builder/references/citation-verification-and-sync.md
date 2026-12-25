@@ -69,7 +69,7 @@ the selected connectors. The available checks depend on that scope.
 - Parses companion `.bib` (`--bib` or auto-discovered `.bib` alongside the manuscript) and/or in-document `References` / `Bibliography` / `參考文獻` / `参考文献` sections (DOIs, arXiv IDs, years, authors, titles).
 - Computes bidirectional mismatches: `cited_not_in_references` and `uncited_references`.
 - In project mode, matches references against authorized Zotero items (normalized DOI, arXiv ID, or fuzzy title >= 88 + year; captures child PDF key `contentType == "application/pdf"`), active Obsidian `raw/**/*.md` notes, and workspace `sources/` or `.research/` metadata.
-- Runs initial 6-category + `cited_aspect` inference. Pass `--verify-online` if online DOI/arXiv checks (`research_hub.verify`) are wanted at scan time.
+- Runs initial 6-category + `cited_aspect` inference. Pass `--verify-online` for multi-registry metadata verification across **arXiv Atom, CrossRef, OpenAlex, DataCite, and Semantic Scholar** (detecting `hijacked_doi`, `hijacked_arxiv`, `needs_correction` with canonical citation recovery, `±1` yr online-first tolerance, advisory volume/issue/page notes, and harvesting verified abstracts into `online_abstract` grounding). Pass `--fetch-oa` (implies `--verify-online`) to also download & index Gold/arXiv open-access PDFs (plus EuropePMC JATS XML fallback) locally under `.paper/source_texts/` (`local_fulltext`) and record deterministic screening alerts (`auto_signals` / `screening_status`) **without** mutating semantic `verdict` from `unverified_no_fulltext` until a human/agent assessment reviews them.
 
 ### Step 2: AI Host Deep-Search & Enrichment Packet (`--enrich-from`)
 
@@ -85,6 +85,9 @@ Combine local full text (Zotero PDFs / Obsidian `raw/` notes) with host-native s
       "cited_aspect": "Two-stage stratified bootstrap estimator (Eq. 4, p. 11)",
       "verdict": "supported",
       "evidence_quote": "We resample within geographic strata using B = 1000 replicates.",
+      "what_source_establishes": "Resamples within geographic strata using B = 1000 bootstrap replicates (Eq. 4).",
+      "scope_nuance": "Demonstrated on coastal gauge network; untested on ungauged alpine basins.",
+      "claim_gap": "None — exact match.",
       "pdf_page": 11,
       "section_locator": "Section 3.2, Eq. 4",
       "revision_note": "Exact match; keep as cited."
@@ -190,5 +193,5 @@ What Step 4 enforces:
 ## 4. CLI & MCP Reference
 
 - **CLI commands:** `research-hub context verify-citations` (`research-hub-verify-citations`) and `research-hub context sync-citations` (`research-hub-sync-citations`).
-- **Common flags:** `--project`, `--manuscript`, `--bib`, `--manuscript-slug`, `--zotero (auto|off|require)`, `--obsidian (auto|off|require)`, `--obsidian-vault`, `--enrich-from`, `--verify-online`, `--write-local`, `--cluster`, `--approve-candidates`, `--attach-pdfs`, `--offline-trust-identifiers`, `--dry-run`, `--apply`, `--clean`, `--json`.
-- **MCP tools:** `verify_manuscript_citations` and `sync_manuscript_citations`.
+- **Common flags:** `--project`, `--manuscript`, `--bib`, `--manuscript-slug`, `--zotero (auto|off|require)`, `--obsidian (auto|off|require)`, `--obsidian-vault`, `--enrich-from`, `--verify-online`, `--fetch-oa`, `--write-local`, `--cluster`, `--approve-candidates`, `--attach-pdfs`, `--offline-trust-identifiers`, `--dry-run`, `--apply`, `--clean`, `--json`.
+- **MCP tools:** `verify_manuscript_citations` and `sync_manuscript_citations` (both accept `verify_online` and `fetch_oa`).

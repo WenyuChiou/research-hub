@@ -58,6 +58,24 @@
         }
       }
     },
+    "bibliographic_summary": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "online_checked": {"type": "boolean"},
+        "oa_fetched": {"type": "boolean"},
+        "verified": {"type": "integer", "minimum": 0},
+        "needs_correction": {"type": "integer", "minimum": 0},
+        "hijacked": {"type": "integer", "minimum": 0},
+        "not_found": {"type": "integer", "minimum": 0},
+        "unresolved": {"type": "integer", "minimum": 0},
+        "flagged_signals": {"type": "integer", "minimum": 0},
+        "evidence_levels": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
     "bidirectional": {
       "type": "object",
       "additionalProperties": true,
@@ -158,9 +176,27 @@
         "zotero_item_key": {"type": ["string", "null"]},
         "zotero_pdf_key": {"type": ["string", "null"]},
         "obsidian_note": {"type": ["string", "null"]},
+        "obsidian_path": {"type": ["string", "null"]},
+        "obsidian_slug": {"type": ["string", "null"]},
         "has_local_text": {"type": "boolean", "description": "Local text is available, possibly a note or excerpt."},
         "has_local_fulltext": {"type": ["boolean", "null"], "description": "Null when the available text has unknown coverage."},
-        "verified_online": {"type": ["boolean", "null"]}
+        "verified_online": {"type": ["boolean", "null"]},
+        "metadata_status": {
+          "type": ["string", "null"],
+          "enum": ["verified", "needs_correction", "hijacked_doi", "hijacked_arxiv", "not_found", "unresolved", null]
+        },
+        "evidence_level": {
+          "type": ["string", "null"],
+          "enum": ["local_fulltext", "local_note", "online_abstract", "metadata_only", "none", null]
+        },
+        "oa_pdf_url": {"type": ["string", "null"]},
+        "oa_pdf_urls": {"type": "array", "items": {"type": "string"}},
+        "corrected_citation": {"type": ["string", "null"]},
+        "year_note": {"type": ["string", "null"]},
+        "author_note": {"type": ["string", "null"]},
+        "bib_note": {"type": ["string", "null"]},
+        "field_mismatches": {"type": "object", "additionalProperties": true},
+        "minor_field_mismatches": {"type": "object", "additionalProperties": true}
       }
     },
     "citationOccurrence": {
@@ -180,7 +216,21 @@
         },
         "verdict": {"$ref": "#/$defs/citationVerdict"},
         "evidence_quote": {"type": ["string", "null"]},
-        "quote_verified": {"type": ["boolean", "null"], "description": "Exact normalized match in local text. Null if no text or no quote. Semantic support requires separate assessment."},
+        "quote_verified": {"type": ["boolean", "null"], "description": "Exact normalized match in local text or verified abstract. Null if no text or no quote. Semantic support requires separate assessment."},
+        "quote_source": {"type": ["string", "null"]},
+        "evidence_level": {
+          "type": ["string", "null"],
+          "enum": ["local_fulltext", "local_note", "online_abstract", "metadata_only", "none", null]
+        },
+        "what_source_establishes": {"type": ["string", "null"]},
+        "scope_nuance": {"type": ["string", "null"]},
+        "claim_gap": {"type": ["string", "null"]},
+        "screening_status": {
+          "type": ["string", "null"],
+          "enum": ["clear", "alert_conflict", "alert_scope", "alert_metadata", "identity_failure", "missing_reference", "no_source_text", null]
+        },
+        "auto_signals": {"type": "array", "items": {"type": "string"}},
+        "matched_source_passage": {"type": ["string", "null"]},
         "pdf_page": {"type": ["integer", "string", "null"]},
         "section_locator": {"type": ["string", "null"]},
         "revision_note": {"type": ["string", "null"]},
@@ -223,7 +273,9 @@
       "additionalProperties": true,
       "properties": {
         "candidate_id": {"type": ["string", "null"]},
+        "ref_id": {"type": ["string", "null"]},
         "ref_key": {"type": ["string", "null"]},
+        "kind": {"type": ["string", "null"]},
         "title": {"type": ["string", "null"]},
         "doi": {"type": ["string", "null"]},
         "arxiv_id": {"type": ["string", "null"]},

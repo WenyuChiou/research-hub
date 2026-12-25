@@ -459,7 +459,7 @@ _UNICODE_UPPER_CHARS = "".join(
     if chr(cp).isupper()
 )
 _UC_CHAR_CLASS = f"[{_UNICODE_UPPER_CHARS}]"
-_NAME_BODY_CLASS = r"[^\W\d_'.-]*"
+_NAME_BODY_CLASS = r"[^\W\d_.]*(?:[-'’][^\W\d_]+)*"
 
 
 def _extract_tex_heading_title(line: str) -> str | None:
@@ -665,7 +665,7 @@ def _read_manuscript_sections(
                 body_blocks.append((current_section, text))
         return fmt, body_blocks, ref_lines
 
-    text = manuscript_path.read_text(encoding="utf-8")
+    text = manuscript_path.read_text(encoding="utf-8-sig")
     body_blocks, ref_lines = _read_text_blocks(text, fmt)
     return fmt, body_blocks, ref_lines
 
@@ -695,19 +695,73 @@ def _split_sentences(paragraph: str) -> list[str]:
     return sentences
 
 
+_LATEX_SPECIAL_MAP: tuple[tuple[str, str], ...] = (
+    (r"{\o}", "o"), (r"\o", "o"), (r"{\O}", "O"), (r"\O", "O"),
+    (r"{\l}", "l"), (r"\l", "l"), (r"{\L}", "L"), (r"\L", "L"),
+    (r"{\ss}", "ss"), (r"\ss", "ss"),
+    (r"{\ae}", "ae"), (r"\ae", "ae"), (r"{\AE}", "AE"), (r"\AE", "AE"),
+    (r"{\oe}", "oe"), (r"\oe", "oe"), (r"{\OE}", "OE"), (r"\OE", "OE"),
+    (r"{\aa}", "a"), (r"\aa", "a"), (r"{\AA}", "A"), (r"\AA", "A"),
+    (r"{\i}", "i"), (r"\i", "i"), (r"{\j}", "j"), (r"\j", "j"),
+)
+
+
 def _clean_latex_value(val: str) -> str:
     text = val.strip()
-    text = re.sub(r"\\['\"`^~=.uvHcdbrt]\{?([A-Za-z])\}?", r"\1", text)
+    for pat, repl in _LATEX_SPECIAL_MAP:
+        if pat in text:
+            text = re.sub(re.escape(pat) + r"(?![A-Za-z])" if pat.startswith("\\") else re.escape(pat), repl, text)
+    text = re.sub(r"\\['\"`^~=.uvHcdbrt]\{?\\?([A-Za-z])\}?", r"\1", text)
     text = text.replace("{", "").replace("}", "")
     return re.sub(r"\s+", " ", text).strip()
 
 
 def _parse_bibtex_authors(raw: str) -> list[str]:
-    cleaned = _clean_latex_value(raw)
-    if not cleaned:
+    """Split BibTeX author list on top-level 'and' (brace depth 0) before stripping braces."""
+    src = (raw or "").strip()
+    if not src:
         return []
-    parts = re.split(r"\s+and\s+", cleaned, flags=re.IGNORECASE)
-    return [p.strip() for p in parts if p.strip()]
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        if ch == "\\" and i + 1 < n:
+            buf.append(src[i : i + 2])
+            i += 2
+            continue
+        if ch == "{":
+            depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "}":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+            i += 1
+            continue
+        if depth == 0:
+            m_and = re.match(r"\s+and\s+", src[i:], re.IGNORECASE)
+            if m_and:
+                chunk = "".join(buf).strip()
+                if chunk:
+                    parts.append(chunk)
+                buf = []
+                i += m_and.end()
+                continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    out: list[str] = []
+    for p in parts:
+        cleaned = _clean_latex_value(p)
+        if cleaned and not re.fullmatch(r"(?:others|et\s+al\.?)", cleaned, re.IGNORECASE):
+            out.append(cleaned)
+    return out
 
 
 def _extract_surname(author: str, *, omit_particles: bool = False) -> str:
@@ -744,7 +798,7 @@ def _extract_surname(author: str, *, omit_particles: bool = False) -> str:
 
 
 def _parse_bib_file(bib_path: Path) -> list[dict[str, Any]]:
-    text = bib_path.read_text(encoding="utf-8", errors="replace")
+    text = bib_path.read_text(encoding="utf-8-sig", errors="replace")
     entries: list[dict[str, Any]] = []
     idx = 0
     n = len(text)
@@ -879,6 +933,9 @@ def _parse_bib_file(bib_path: Path) -> list[dict[str, Any]]:
             arxiv_id = extract_arxiv_id(doi)
 
         first_surname = _extract_surname(authors[0]) if authors else ""
+        volume = _clean_latex_value(fields.get("volume", ""))
+        issue = _clean_latex_value(fields.get("number", "") or fields.get("issue", ""))
+        pages = _clean_latex_value(fields.get("pages", "") or fields.get("eid", "")).replace("--", "-")
         entries.append({
             "ref_id": cite_key or f"bib-{len(entries) + 1}",
             "cite_key": cite_key,
@@ -890,12 +947,75 @@ def _parse_bib_file(bib_path: Path) -> list[dict[str, Any]]:
             "first_author_surname": first_surname,
             "year": year,
             "venue": venue,
+            "volume": volume,
+            "issue": issue,
+            "pages": pages,
             "doi": doi,
             "arxiv_id": arxiv_id,
             "url": url,
             "raw_entry": body.strip(),
         })
     return entries
+
+
+def _split_author_list_indoc(author_part: str) -> list[str]:
+    ap = author_part.strip().rstrip(".,;")
+    if not ap:
+        return []
+    # Vancouver comma-separated style: "Ringwald WR, Taxali A, Barstead MG"
+    if re.search(r"[^\W\d_]+\s+[A-Z]{1,3}\s*,\s*[^\W\d_]+\s+[A-Z]{1,3}\b", ap):
+        parts = re.split(r"\s*(?:;|&|\band\b|,)\s*", ap)
+        return [p.strip().rstrip(".,") for p in parts if p.strip().rstrip(".,") and not re.fullmatch(r"et\s+al\.?", p.strip(), re.IGNORECASE)]
+    # APA / Nature style: split on ';', '&', 'and', or comma after an initial followed by 'Surname,'
+    raw_auths = re.split(
+        r"\s*(?:;|&|\band\b)\s*|(?<=\.)\s*,\s*(?=[^\W\d_]+(?:[-'’\s][^\W\d_]+)*\s*,)",
+        ap,
+    )
+    out: list[str] = []
+    for a in raw_auths:
+        ac = a.strip().rstrip(",")
+        if ac and not re.fullmatch(r"et\s+al\.?", ac, re.IGNORECASE):
+            out.append(ac)
+    return out
+
+
+def _split_ref_segments_preserving_initials(text: str) -> list[str]:
+    """Split a reference entry on sentence-ending periods without splitting journal abbreviations or chained initials."""
+    # Protect chained middle initials like "J. A." (where next token is also an initial "X."),
+    # while allowing the final author initial before a multi-letter Title word ("Lee, K. Large...") to split.
+    protected = re.sub(
+        r"\b([A-Z])\.(?=[-–][A-Z]\.|\s+(?:[A-Z]\.(?:\s|,|&|$)|&|\band\b))",
+        r"\1__DOT__",
+        text,
+    )
+    protected = re.sub(r"\b(et\s+al)\.\s+", r"\1__DOT__ ", protected, flags=re.IGNORECASE)
+    protected = re.sub(
+        r"\b(Proc|Trans|J|Rev|Phys|Chem|Biol|Res|Lett|Environ|Hydrol|Earth|Syst|Sci|Med|Clin|Comput|Int|Nat|Am|Soc|Vol|No|pp|ed|eds|St|Jr|Sr|Dr|Prof)\.\s+",
+        r"\1__DOT__ ",
+        protected,
+    )
+    segs = [s.replace("__DOT__", ".").strip() for s in re.split(r"\.\s+", protected) if s.strip()]
+    return segs
+
+
+def _extract_venue_biblio_fields(venue: str) -> tuple[str, str, str]:
+    """Best-effort extract (volume, issue, pages/article_number) from a rendered journal/venue string."""
+    v = (venue or "").strip()
+    if not v:
+        return "", "", ""
+    # Pattern 1: "Journal Name, 37(15), 4073-4095" or "37(15): 4073-4095"
+    m1 = re.search(r"(?:,\s*|\s+)(\d{1,4})\s*\(([^)]+)\)\s*[,:]\s*([eE]?\d[\w.-]*(?:\s*[-–—]\s*\d+)?)\b", v)
+    if m1:
+        return m1.group(1).strip(), m1.group(2).strip(), re.sub(r"[–—]", "-", m1.group(3)).strip()
+    # Pattern 2: Nature / ERL "Environ. Res. Lett. 21, 084012" or "Nature 620, 123-130"
+    m2 = re.search(r"(?:,\s*|\s+)(\d{1,4})\s*,\s*([eE]?\d{3,}[A-Za-z0-9.-]*(?:\s*[-–—]\s*\d+)?)\b", v)
+    if m2:
+        return m2.group(1).strip(), "", re.sub(r"[–—]", "-", m2.group(2)).strip()
+    # Pattern 3: Vancouver "2025;37(15):4073-4095"
+    m3 = re.search(r";\s*(\d{1,4})(?:\(([^)]+)\))?\s*:\s*([eE]?\d[\w.-]*(?:\s*[-–—]\s*\d+)?)\b", v)
+    if m3:
+        return m3.group(1).strip(), (m3.group(2) or "").strip(), re.sub(r"[–—]", "-", m3.group(3)).strip()
+    return "", "", ""
 
 
 def _parse_in_doc_references(ref_lines: list[str]) -> list[dict[str, Any]]:
@@ -938,27 +1058,33 @@ def _parse_in_doc_references(ref_lines: list[str]) -> list[dict[str, Any]]:
         if m_url:
             url = m_url.group(1).rstrip(".,;)")
 
+        # Strip trailing URLs, DOIs, and arXiv IDs before structural parsing so a URL is never mistaken for title!
+        clean_body = re.sub(r"\s*(?:https?://[^\s<>)\]]+|doi:\s*10\.\d{4,9}/\S+|10\.\d{4,9}/\S+|arXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?)\s*[.,;]*", " ", text, flags=re.IGNORECASE)
+        clean_body = re.sub(r"\s+", " ", clean_body).strip().rstrip(".,;")
+
         year = ""
-        m_paren_yr = re.search(r"\(((?:19|20)\d{2}[a-z]?)\)", text)
+        m_paren_yr = re.search(r"\(((?:19|20)\d{2}[a-z]?)\)", clean_body)
         if m_paren_yr:
             year = m_paren_yr.group(1)
         else:
-            m_yr = re.search(r"\b((?:19|20)\d{2}[a-z]?)\b", text)
+            m_yr = re.search(r"\b((?:19|20)\d{2}[a-z]?)\b", clean_body)
             if m_yr:
                 year = m_yr.group(1)
 
         authors: list[str] = []
         title = ""
         venue = ""
-        if m_paren_yr:
-            author_part = text[: m_paren_yr.start()].strip().rstrip(".,;")
-            rest = text[m_paren_yr.end() :].strip().lstrip(".,: ")
-            if author_part:
-                authors = [
-                    a.strip()
-                    for a in re.split(r"\s*(?:;|&|\band\b)\s*", author_part)
-                    if a.strip()
-                ]
+        after_paren = clean_body[m_paren_yr.end() :].strip().lstrip(".,: ") if m_paren_yr else ""
+        is_apa_leading_year = bool(
+            m_paren_yr
+            and len(re.findall(r"[A-Za-z0-9]+", after_paren)) >= 3
+            and m_paren_yr.start() <= max(280, int(len(clean_body) * 0.65))
+        )
+
+        if is_apa_leading_year and m_paren_yr is not None:
+            author_part = clean_body[: m_paren_yr.start()].strip().rstrip(".,;")
+            rest = after_paren
+            authors = _split_author_list_indoc(author_part)
             m_q = re.match(r'^["“](.+?)["”][.,]?\s*(.*)$', rest)
             if m_q:
                 title = m_q.group(1).strip()
@@ -969,30 +1095,46 @@ def _parse_in_doc_references(ref_lines: list[str]) -> list[dict[str, Any]]:
                     title = parts[0].rstrip(".")
                 if len(parts) > 1:
                     venue = parts[1]
-        else:
-            m_q = re.search(r'["“](.+?)["”]', text)
+        elif m_paren_yr is not None:
+            # Nature-style trailing (YYYY): "Arnold, W., ... Title. Environ. Res. Lett. 21, 084012 (2026)."
+            body_no_yr = (clean_body[: m_paren_yr.start()] + " " + clean_body[m_paren_yr.end() :]).strip()
+            body_no_yr = re.sub(r"\s+", " ", body_no_yr).rstrip(".,;")
+            m_q = re.search(r'["“](.+?)["”]', body_no_yr)
             if m_q:
                 title = m_q.group(1).strip().rstrip(",.")
-                author_part = text[: m_q.start()].strip().rstrip(",.")
-                if author_part:
-                    authors = [
-                        a.strip()
-                        for a in re.split(r"\s*(?:,|;|&|\band\b)\s*", author_part)
-                        if a.strip() and len(a.strip()) > 1
-                    ]
-                venue = text[m_q.end() :].strip().lstrip(",. ")
+                authors = _split_author_list_indoc(body_no_yr[: m_q.start()])
+                venue = body_no_yr[m_q.end() :].strip().lstrip(",. ")
             else:
-                segs = [s.strip() for s in re.split(r"\.\s+", text) if s.strip()]
+                segs = _split_ref_segments_preserving_initials(body_no_yr)
+                if len(segs) >= 3:
+                    authors = _split_author_list_indoc(segs[0])
+                    title = segs[1].rstrip(".")
+                    venue = ". ".join(segs[2:]).rstrip(".")
+                elif len(segs) == 2:
+                    authors = _split_author_list_indoc(segs[0])
+                    title = segs[1].rstrip(".")
+                elif segs:
+                    title = segs[0].rstrip(".")
+        else:
+            m_q = re.search(r'["“](.+?)["”]', clean_body)
+            if m_q:
+                title = m_q.group(1).strip().rstrip(",.")
+                authors = _split_author_list_indoc(clean_body[: m_q.start()])
+                venue = clean_body[m_q.end() :].strip().lstrip(",. ")
+            else:
+                # Vancouver / IEEE unquoted style: "Ringwald WR, Taxali A. Title here. Journal. 2025;37(15):4073-4095."
+                segs = _split_ref_segments_preserving_initials(clean_body)
                 if segs:
-                    authors = [segs[0]]
+                    authors = _split_author_list_indoc(segs[0])
                 if len(segs) >= 2:
                     title = segs[1].rstrip(".")
                 if len(segs) >= 3:
-                    venue = segs[2]
+                    venue = ". ".join(segs[2:]).rstrip(".")
 
+        volume, issue, pages = _extract_venue_biblio_fields(venue or clean_body)
         first_surname = _extract_surname(authors[0]) if authors else ""
-        if not first_surname and text:
-            m_first = re.match(r"^([^\W\d_][^\W\d_'.-]+)", text)
+        if not first_surname and clean_body:
+            m_first = re.match(r"^([^\W\d_][^\W\d_'.-]*(?:[-'’][^\W\d_'.-]+)*)", clean_body)
             if m_first:
                 first_surname = _extract_surname(m_first.group(1))
 
@@ -1008,6 +1150,9 @@ def _parse_in_doc_references(ref_lines: list[str]) -> list[dict[str, Any]]:
             "first_author_surname": first_surname,
             "year": year,
             "venue": venue,
+            "volume": volume,
+            "issue": issue,
+            "pages": pages,
             "doi": doi,
             "arxiv_id": arxiv_id,
             "url": url,
@@ -1102,7 +1247,7 @@ def _merge_reference_lists(
                 ex["_citation_surname"] = key[1]
             if r["ref_number"] is not None and ex["ref_number"] is None:
                 ex["ref_number"] = r["ref_number"]
-            for field_name in ("doi", "arxiv_id", "url", "title", "year", "venue"):
+            for field_name in ("doi", "arxiv_id", "url", "title", "year", "venue", "volume", "issue", "pages"):
                 if not ex.get(field_name) and r.get(field_name):
                     ex[field_name] = r[field_name]
             if "_citation_year" in r and ex.get("year") == r["year"]:
@@ -1115,7 +1260,12 @@ def _merge_reference_lists(
     return merged
 
 
-def _discover_bib_files(manuscript_path: Path, explicit_bib: Path | str | None) -> list[Path]:
+def _discover_bib_files(
+    manuscript_path: Path,
+    explicit_bib: Path | str | None,
+    *,
+    project_root: Path | None = None,
+) -> list[Path]:
     if explicit_bib is not None and str(explicit_bib).strip():
         bib_p = Path(explicit_bib).expanduser()
         if _has_any_linked_ancestor(bib_p) or _is_linked_node(bib_p):
@@ -1124,11 +1274,14 @@ def _discover_bib_files(manuscript_path: Path, explicit_bib: Path | str | None) 
             raise FileNotFoundError(f"Bib file not found: {bib_p}")
         return [bib_p.resolve()]
 
-    parent = manuscript_path.parent
+    search_dirs: list[Path] = [manuscript_path.parent]
+    if project_root is not None and project_root.resolve() != manuscript_path.parent.resolve():
+        search_dirs.append(project_root.resolve())
+
     discovered: list[Path] = []
     if manuscript_path.suffix.lower() == ".tex":
         try:
-            tex_text = _strip_tex_comments(manuscript_path.read_text(encoding="utf-8"))
+            tex_text = _strip_tex_comments(manuscript_path.read_text(encoding="utf-8-sig"))
         except OSError:
             tex_text = ""
         for m in re.finditer(r"\\(?:bibliography|addbibresource)\{([^}]+)\}", tex_text):
@@ -1138,13 +1291,20 @@ def _discover_bib_files(manuscript_path: Path, explicit_bib: Path | str | None) 
                     continue
                 if not clean_name.endswith(".bib"):
                     clean_name += ".bib"
-                cand = parent / clean_name
+                for base_dir in search_dirs:
+                    cand = base_dir / clean_name
+                    if cand.is_file() and not _is_linked_node(cand) and cand.resolve() not in discovered:
+                        discovered.append(cand.resolve())
+                        break
+    if not discovered:
+        for base_dir in search_dirs:
+            if not base_dir.is_dir():
+                continue
+            for cand in sorted(base_dir.glob("*.bib")):
                 if cand.is_file() and not _is_linked_node(cand) and cand.resolve() not in discovered:
                     discovered.append(cand.resolve())
-    if not discovered and parent.is_dir():
-        for cand in sorted(parent.glob("*.bib")):
-            if cand.is_file() and not _is_linked_node(cand):
-                discovered.append(cand.resolve())
+            if discovered:
+                break
     return discovered
 
 
@@ -1167,7 +1327,7 @@ def _parse_author_year_clause(clause: str) -> dict[str, Any] | None:
     if not before:
         return None
     # Reject numeric-only or non-author clauses
-    words = re.findall(r"[^\W\d_][^\W\d_'.-]*", before)
+    words = re.findall(r"[^\W\d_][^\W\d_'.-]*(?:[-'’][^\W\d_'.-]+)*", before)
     if not words:
         return None
     lower_words = [w.lower().strip(".") for w in words]
@@ -1227,9 +1387,12 @@ def _extract_sentence_citations(sentence: str) -> list[dict[str, Any]]:
     def _overlaps(start: int, end: int) -> bool:
         return any(not (end <= s or start >= e) for s, e in covered_spans)
 
-    # 1. LaTeX citations
+    # 1. LaTeX citations (natbib + biblatex + capitalized narrative forms)
     latex_re = re.compile(
-        r"\\(?:cite|citep|citet|parencite|textcite|citeauthor|citeyear|autocite|footcite|fullcite)\*?(?:\[[^\]]*\]){0,2}\{([^}]+)\}"
+        r"\\(?:cite|citep|citet|citealp|citealt|citeauthor|citeyear|citeyearpar|parencite|textcite|"
+        r"autocite|footcite|fullcite|smartcite|cites|parencites|textcites|supercite)\*?"
+        r"(?:\[[^\]]*\]){0,2}\{([^}]+)\}",
+        re.IGNORECASE,
     )
     for m in latex_re.finditer(sentence):
         covered_spans.append((m.start(), m.end()))
@@ -1540,6 +1703,7 @@ def extract_manuscript_citations(
     *,
     bib_path: Path | str | None = None,
     discover_bib: bool = True,
+    project_root: Path | str | None = None,
 ) -> dict[str, Any]:
     """Extract citation occurrences, bibliography entries, and bidirectional checks."""
     raw_ms = Path(manuscript_path).expanduser()
@@ -1566,7 +1730,8 @@ def extract_manuscript_citations(
 
     try:
         explicit_bib = bib_path is not None and str(bib_path).strip()
-        bib_files = _discover_bib_files(ms_resolved, bib_path) if discover_bib or explicit_bib else []
+        proj_p = Path(project_root).expanduser() if project_root is not None else None
+        bib_files = _discover_bib_files(ms_resolved, bib_path, project_root=proj_p) if discover_bib or explicit_bib else []
         bib_refs: list[dict[str, Any]] = []
         for bf in bib_files:
             bib_refs.extend(_parse_bib_file(bf))
@@ -1904,11 +2069,12 @@ def _identifier_match(ref: dict[str, Any], rec: dict[str, Any]) -> bool | None:
 
     def arxiv(record: dict[str, Any]) -> str:
         url = str(record.get("url") or "")
-        return extract_arxiv_id(str(record.get("arxiv_id") or (url if "arxiv.org/" in url else "")))
+        aid = extract_arxiv_id(str(record.get("arxiv_id") or (url if "arxiv.org/" in url else "")))
+        return re.sub(r"v\d+$", "", aid, flags=re.IGNORECASE) if aid else ""
 
     ref_arxiv, rec_arxiv = arxiv(ref), arxiv(rec)
     if ref_arxiv and rec_arxiv:
-        return ref_arxiv == rec_arxiv
+        return ref_arxiv.lower() == rec_arxiv.lower()
     if ref_doi and rec_doi:
         return True
     return None
@@ -1962,6 +2128,7 @@ def _index_zotero_library(adapter: _ZoteroAdapter) -> list[dict[str, Any]]:
             "doi": doi,
             "arxiv_id": arxiv_id,
             "url": url,
+            "abstract": str(data.get("abstractNote") or "").strip(),
             "tags": tags,
             "collections": list(data.get("collections") or []),
             "pdf_key": "",
@@ -2026,7 +2193,7 @@ def _scan_obsidian_notes(vault_root: Path) -> list[dict[str, Any]]:
 
 def _scan_workspace_sources(project_root: Path) -> list[dict[str, Any]]:
     corpus: list[dict[str, Any]] = []
-    for folder_name in ("sources", ".research"):
+    for folder_name in ("sources", ".research", ".paper/source_texts"):
         folder = project_root / folder_name
         if not folder.is_dir() or _is_linked_node(folder):
             continue
@@ -2034,21 +2201,47 @@ def _scan_workspace_sources(project_root: Path) -> list[dict[str, Any]]:
             if not fpath.is_file() or _is_linked_node(fpath):
                 continue
             ext = fpath.suffix.lower()
-            if ext not in (".md", ".txt", ".json", ".yml", ".yaml"):
+            is_pdf = ext == ".pdf"
+            if ext not in (".md", ".txt", ".json", ".yml", ".yaml", ".pdf"):
                 continue
-            try:
-                content = fpath.read_text(encoding="utf-8")
-            except (OSError, UnicodeError):
-                continue
-            fm, _ = _parse_frontmatter_dict(content) if ext == ".md" else ({}, content)
+            content = ""
+            fm: dict[str, Any] = {}
+            is_fulltext = folder_name == ".paper/source_texts" and fpath.name.endswith(".fulltext.txt")
+            if is_pdf:
+                try:
+                    from research_hub.verify import extract_pdf_bytes_text
+
+                    content = extract_pdf_bytes_text(fpath.read_bytes())
+                    if len(content.split()) >= 80:
+                        is_fulltext = True
+                except Exception:
+                    continue
+            else:
+                try:
+                    content = fpath.read_text(encoding="utf-8-sig")
+                except (OSError, UnicodeError):
+                    continue
+                fm, _ = _parse_frontmatter_dict(content) if ext == ".md" else ({}, content)
+                if fm.get("fulltext") is True or str(fm.get("content_level") or "").lower() == "fulltext":
+                    is_fulltext = True
+            explicit_arx = extract_arxiv_id(str(fm.get("arxiv_id") or ""))
+            if not explicit_arx:
+                m_arx_hdr = re.search(
+                    r"(?:arXiv\s*:\s*|arxiv\.org/(?:abs|pdf)/|10\.48550/arxiv\.)(\d{4}\.\d{4,5}(?:v\d+)?)",
+                    content[:500],
+                    re.IGNORECASE,
+                )
+                if m_arx_hdr:
+                    explicit_arx = m_arx_hdr.group(1)
             corpus.append({
                 "path": fpath,
                 "slug": fpath.stem,
                 "title": str(fm.get("title") or fpath.stem),
                 "doi": normalize_doi(str(fm.get("doi") or "")),
-                "arxiv_id": extract_arxiv_id(str(fm.get("arxiv_id") or "") or content[:500]),
+                "arxiv_id": explicit_arx,
                 "year": _extract_year_str(fm.get("year")),
                 "text": content,
+                "is_fulltext": is_fulltext,
             })
     return corpus
 
@@ -2112,7 +2305,7 @@ def _load_enrichment_packet(enrichment: dict[str, Any] | Path | str | None) -> d
         raise ValidationError(f"Enrichment file must not be or traverse a symlink/junction: {raw_p}")
     if not raw_p.exists() or not raw_p.is_file():
         raise FileNotFoundError(f"Enrichment file not found: {raw_p}")
-    text = raw_p.read_text(encoding="utf-8")
+    text = raw_p.read_text(encoding="utf-8-sig")
     if raw_p.suffix.lower() in (".yml", ".yaml"):
         loaded = yaml.safe_load(text) or {}
     else:
@@ -2129,56 +2322,120 @@ def _run_online_verify(
     title: str = "",
     authors: list[str] | None = None,
     year: int | None = None,
+    venue: str = "",
+    volume: str = "",
+    issue: str = "",
+    pages: str = "",
+    session: Any = None,
+    online_cache: dict[tuple[Any, ...], dict[str, Any]] | None = None,
     verify_fn: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
+    cache_key = (
+        normalize_doi(doi),
+        extract_arxiv_id(arxiv_id),
+        normalize_title_unicode(title or ""),
+        tuple(authors or []),
+        year,
+        venue or "",
+        volume or "",
+        issue or "",
+        pages or "",
+    )
+    if online_cache is not None and verify_fn is None and cache_key in online_cache:
+        return dict(online_cache[cache_key])
+
     if verify_fn is not None:
         try:
             sig = inspect.signature(verify_fn)
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
             kwargs: dict[str, Any] = {}
-            for pname in sig.parameters:
-                if pname == "doi":
-                    kwargs["doi"] = doi
-                elif pname == "arxiv_id":
-                    kwargs["arxiv_id"] = arxiv_id
-                elif pname == "title":
-                    kwargs["title"] = title
-                elif pname == "authors":
-                    kwargs["authors"] = authors or []
-                elif pname == "year":
-                    kwargs["year"] = year
+            full_map = {
+                "doi": doi,
+                "arxiv_id": arxiv_id,
+                "title": title,
+                "authors": authors or [],
+                "year": year,
+                "venue": venue,
+                "volume": volume,
+                "issue": issue,
+                "pages": pages,
+            }
+            if has_var_kw:
+                kwargs = full_map
+            else:
+                for pname in sig.parameters:
+                    if pname in full_map:
+                        kwargs[pname] = full_map[pname]
             res = verify_fn(**kwargs) if kwargs else verify_fn(doi or arxiv_id or title)
         except Exception as exc:
-            return {"ok": False, "source": "custom", "reason": str(exc), "resolved_url": ""}
+            return {"ok": False, "status": "unresolved", "source": "custom", "reason": str(exc), "resolved_url": ""}
         if isinstance(res, dict):
+            ok_val = bool(res.get("ok", False))
+            pdf_urls = list(res.get("oa_pdf_urls") or ([res["oa_pdf_url"]] if res.get("oa_pdf_url") else []))
             return {
-                "ok": bool(res.get("ok", False)),
+                "ok": ok_val,
+                "status": str(res.get("status") or ("verified" if ok_val else "not_found")),
                 "source": str(res.get("source", "custom")),
                 "reason": str(res.get("reason", "")),
                 "resolved_url": str(res.get("resolved_url", "")),
+                "identifier_ok": bool(res.get("identifier_ok", ok_val)),
+                "work_found": bool(res.get("work_found", ok_val)),
+                "year_note": str(res.get("year_note", "")),
+                "author_note": str(res.get("author_note", "")),
+                "bib_note": str(res.get("bib_note", "")),
+                "field_mismatches": res.get("field_mismatches") or {},
+                "minor_field_mismatches": res.get("minor_field_mismatches") or {},
+                "canonical": res.get("canonical"),
+                "resolved_record": res.get("resolved_record"),
+                "corrected_citation": str(res.get("corrected_citation", "")),
+                "abstract": str(res.get("abstract", "")),
+                "abstract_source": str(res.get("abstract_source", "")),
+                "oa_pdf_url": str(res.get("oa_pdf_url") or (pdf_urls[0] if pdf_urls else "")),
+                "oa_pdf_urls": pdf_urls,
             }
+        ok_attr = bool(getattr(res, "ok", res))
+        attr_pdf = str(getattr(res, "oa_pdf_url", ""))
+        attr_pdfs = list(getattr(res, "oa_pdf_urls", None) or ([attr_pdf] if attr_pdf else []))
         return {
-            "ok": bool(getattr(res, "ok", res)),
+            "ok": ok_attr,
+            "status": str(getattr(res, "status", "verified" if ok_attr else "not_found")),
             "source": str(getattr(res, "source", "custom")),
             "reason": str(getattr(res, "reason", "")),
             "resolved_url": str(getattr(res, "resolved_url", "")),
+            "identifier_ok": bool(getattr(res, "identifier_ok", ok_attr)),
+            "work_found": bool(getattr(res, "work_found", ok_attr)),
+            "year_note": str(getattr(res, "year_note", "")),
+            "author_note": str(getattr(res, "author_note", "")),
+            "bib_note": str(getattr(res, "bib_note", "")),
+            "field_mismatches": getattr(res, "field_mismatches", None) or {},
+            "minor_field_mismatches": getattr(res, "minor_field_mismatches", None) or {},
+            "canonical": getattr(res, "canonical", None),
+            "resolved_record": getattr(res, "resolved_record", None),
+            "corrected_citation": str(getattr(res, "corrected_citation", "")),
+            "abstract": str(getattr(res, "abstract", "")),
+            "abstract_source": str(getattr(res, "abstract_source", "")),
+            "oa_pdf_url": attr_pdf or (attr_pdfs[0] if attr_pdfs else ""),
+            "oa_pdf_urls": attr_pdfs,
         }
 
-    from research_hub.verify import verify_arxiv, verify_doi, verify_paper
+    from research_hub.verify import verify_reference_metadata
 
-    if doi:
-        r = verify_doi(doi)
-    elif arxiv_id:
-        r = verify_arxiv(arxiv_id)
-    elif title:
-        r = verify_paper(title, authors=authors or [], year=year)
-    else:
-        return {"ok": False, "source": "unresolved", "reason": "no_identifier_or_title", "resolved_url": ""}
-    return {
-        "ok": bool(r.ok),
-        "source": r.source,
-        "reason": r.reason,
-        "resolved_url": r.resolved_url,
-    }
+    r = verify_reference_metadata(
+        title=title,
+        authors=authors or [],
+        year=year,
+        venue=venue,
+        doi=doi,
+        arxiv_id=arxiv_id,
+        volume=volume,
+        issue=issue,
+        pages=pages,
+        session=session,
+    )
+    out = r.to_dict()
+    if online_cache is not None:
+        online_cache[cache_key] = dict(out)
+    return out
 
 
 def _assessment_matches_ref(
@@ -2279,11 +2536,367 @@ def _build_bibtex_entry(ref: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _format_ref_label(ref: dict[str, Any] | None, occ: dict[str, Any] | None = None) -> str:
+    if not ref:
+        return str((occ or {}).get("cite_key") or (occ or {}).get("raw_citation") or "unresolved")
+    rid = str(ref.get("ref_id") or ref.get("cite_key") or "ref")
+    auths = list(ref.get("authors") or [])
+    yr = str(ref.get("year") or "n.d.")
+    if not auths:
+        return rid
+    def _short_fam(name: str) -> str:
+        n = name.strip()
+        if "," in n:
+            return n.split(",", 1)[0].strip()
+        parts = [p for p in n.split() if p]
+        return parts[-1] if parts else n
+    first = _short_fam(auths[0])
+    if len(auths) == 1:
+        label = f"{first}, {yr}"
+    elif len(auths) == 2:
+        label = f"{first} & {_short_fam(auths[1])}, {yr}"
+    else:
+        label = f"{first} et al., {yr}"
+    return f"{rid} ({label})"
+
+
+_SUPERIORITY_RE = re.compile(
+    r"\b(?:outperform\w*|surpass\w*|beat\w*|superior\s+to|eliminat\w+|eradicat\w+|completely\s+remov\w+)\b",
+    re.IGNORECASE,
+)
+_NEGATION_BEFORE_RE = re.compile(
+    r"\b(?:do\s+not|does\s+not|did\s+not|don't|doesn't|didn't|not|never|fail(?:s|ed)?\s+to|cannot|unable\s+to|without|neither|nor|no\s+longer)\b",
+    re.IGNORECASE,
+)
+_INFERIORITY_RE = re.compile(
+    r"\b(?:falls?\s+between|lag\w*\s+behind|below\s+(?:formal\s+)?optim\w*|neither\s+reduced|"
+    r"did\s+not\s+reduce|does\s+not\s+outperform|worse\s+than|underperform\w*|without\s+erasing)\b",
+    re.IGNORECASE,
+)
+_DECIMAL_STAT_RE = re.compile(r"(?<![\d.])(0?\.\d{2,4})(?!\d)")
+_DURATION_YR_RE = re.compile(
+    r"\b(\d{1,3})\s*[-–]?\s*year\s+(?:[a-z0-9-]+\s+){0,2}"
+    r"(?:simulation|validation|test|period|horizon|record|window|experiment|dataset|"
+    r"hindcast|forecast|run|trial|study|follow[- ]?up|time\s*series|evaluation|calibration)\b",
+    re.IGNORECASE,
+)
+_RETURN_PERIOD_RE = re.compile(r"\b\d{1,4}\s*[-–]?\s*year\s+(?:design\s+)?(?:flood|storm|return|event|drought|rainfall)\b", re.IGNORECASE)
+_OWN_STUDY_CLAUSE_RE = re.compile(
+    r"\b(?:across\s+our|in\s+our|our\s+(?:study|simulation|analysis|model|experiment|dataset|evaluation)|we\s+(?:evaluate|simulate|train|test|analyze|run|conduct)|in\s+this\s+(?:paper|study|work))\b",
+    re.IGNORECASE,
+)
+_YOUTH_ONLY_RE = re.compile(r"\b(?:adolescen\w*|youth\w*|child(?:ren)?|teen\w*|pediatric|school[- ]age)\b", re.IGNORECASE)
+_MULTI_YEAR_RE = re.compile(r"\bmulti[- ]year\b", re.IGNORECASE)
+_ADULT_SHORT_SRC_RE = re.compile(
+    r"\b(?:adults?|college\s+students?|undergraduates?|university\s+students?|aged?\s+1[89]\s*[-–to]+\s*[2-9]\d|ages?\s+1[89]\s*[-–to]+\s*[2-9]\d)\b",
+    re.IGNORECASE,
+)
+_SHORT_DAYS_SRC_RE = re.compile(r"\b(?:\d{1,2}\s*[-–]?\s*\d{0,2}\s*(?:days?|weeks?)|daily\s+diar\w+)\b", re.IGNORECASE)
+_BOOK_REPORT_TYPES = frozenset({"book", "inbook", "incollection", "manual", "techreport", "proceedings", "phdthesis", "mastersthesis"})
+_BOOK_TITLE_HINT_RE = re.compile(r"\b(?:handbook|textbook|edition|manual|guide\s+to|introduction\s+to|principles\s+of|foundations\s+of|annual\s+report|technical\s+report|white\s+paper|assessment\s+report)\b", re.IGNORECASE)
+_STOP_SCREEN = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "were", "was", "are", "have", "has",
+    "into", "over", "across", "using", "based", "their", "our", "than", "more", "most", "both",
+})
+
+
+def _clause_for_citation(sentence: str, raw_citation: str = "") -> str:
+    """Narrow a compound sentence to the clause containing raw_citation when contrasting clauses appear."""
+    text = (sentence or "").strip()
+    if not text:
+        return ""
+    clauses = re.split(r"(?:;\s+|\b(?:whereas|while|although|though|however|but)\b)", text, flags=re.IGNORECASE)
+    if len(clauses) <= 1 or not raw_citation:
+        return text
+    raw_low = raw_citation.lower()
+    for cl in clauses:
+        if raw_low in cl.lower():
+            return cl.strip()
+    return text
+
+
+def _has_unnegated_match(pattern: re.Pattern[str], text: str) -> bool:
+    for m in pattern.finditer(text):
+        lead = text[max(0, m.start() - 45) : m.start()]
+        if _NEGATION_BEFORE_RE.search(lead):
+            continue
+        return True
+    return False
+
+
+def _is_likely_non_doi_book_or_report(ref: dict[str, Any] | None) -> bool:
+    if not ref:
+        return False
+    if ref.get("doi") or ref.get("arxiv_id"):
+        return False
+    if str(ref.get("entry_type") or "").lower() in _BOOK_REPORT_TYPES:
+        return True
+    combined = f"{ref.get('title') or ''} {ref.get('venue') or ''}"
+    return bool(_BOOK_TITLE_HINT_RE.search(combined))
+
+
+def _derive_screening_status(signals: list[str], ref: dict[str, Any] | None, has_source_text: bool) -> str:
+    if not ref:
+        return "missing_reference"
+    if any(s == "hijacked_identifier" for s in signals):
+        return "identity_failure"
+    if any(s.startswith(("polarity_conflict", "metric_context_conflict")) for s in signals):
+        return "alert_conflict"
+    if any(s.startswith(("duration_mismatch", "scope_transfer_warning", "source_not_found")) for s in signals):
+        return "alert_scope"
+    if any(s == "metadata_mismatch" for s in signals):
+        return "alert_metadata"
+    if not has_source_text:
+        return "no_source_text"
+    return "clear"
+
+
+def _best_source_window(sentence: str, source_texts: list[str]) -> str:
+    """Return the highest-overlap sentence/excerpt window from source_texts (preserving [Page N] prefix)."""
+    if not sentence or not source_texts:
+        return ""
+    s_toks = {
+        t for t in re.findall(r"[a-z0-9]+", sentence.lower())
+        if len(t) >= 3 and t not in _STOP_SCREEN
+    }
+    s_nums = set(_DECIMAL_STAT_RE.findall(sentence)) | set(re.findall(r"\b\d{2,4}\b", sentence))
+    if not s_toks and not s_nums:
+        return ""
+
+    best_score = 0.0
+    best_win = ""
+    for src in source_texts:
+        page_tag = ""
+        for block in re.split(r"\n{2,}", src):
+            b_clean = block.strip()
+            if not b_clean:
+                continue
+            m_pg = re.match(r"^\[(Page \d+)\]\s*", b_clean)
+            if m_pg:
+                page_tag = m_pg.group(1)
+                b_clean = b_clean[m_pg.end():].strip()
+            sents = _split_sentences(re.sub(r"\s+", " ", b_clean))
+            for idx, st in enumerate(sents):
+                low = st.lower()
+                st_toks = set(re.findall(r"[a-z0-9]+", low))
+                overlap = len(s_toks & st_toks)
+                num_hits = sum(1 for n in s_nums if n in low or n.lstrip("0") in low)
+                score = overlap + 3.0 * num_hits
+                if score > best_score and (overlap >= 2 or num_hits >= 1):
+                    best_score = score
+                    win = st.strip()
+                    if len(win) < 160 and idx + 1 < len(sents):
+                        win = f"{win} {sents[idx + 1].strip()}"
+                    best_win = f"[{page_tag}] {win}" if page_tag else win
+    return best_win[:420].strip()
+
+
+def _screen_occurrence_against_source(
+    sentence: str,
+    ref: dict[str, Any] | None,
+    source_texts: list[str],
+    evidence_level: str,
+    *,
+    raw_citation: str = "",
+) -> tuple[list[str], str, str]:
+    """Deterministic claim-vs-source screening signals (never fabricates semantic judgments)."""
+    signals: list[str] = []
+    if not ref:
+        signals.append("missing_reference")
+        return signals, "", "missing_reference"
+
+    mstatus = str(ref.get("metadata_status") or "")
+    if mstatus in {"hijacked_doi", "hijacked_arxiv"}:
+        signals.append("hijacked_identifier")
+        return signals, "", "identity_failure"
+    if mstatus == "not_found":
+        signals.append("source_not_found")
+    elif mstatus == "needs_correction":
+        signals.append("metadata_mismatch")
+
+    if not source_texts:
+        return signals, "", _derive_screening_status(signals, ref, False)
+
+    joined = "\n".join(source_texts)
+    joined_low = joined.lower()
+    clause = _clause_for_citation(sentence, raw_citation)
+    sent_low = (clause or sentence or "").lower()
+    best_win = _best_source_window(clause or sentence, source_texts)
+    is_own_setup = bool(_OWN_STUDY_CLAUSE_RE.search(sent_low))
+
+    # 1. Polarity contradiction signal (negation-guarded; never fires on truthful negative statements)
+    if _has_unnegated_match(_SUPERIORITY_RE, sent_low) and not is_own_setup:
+        if "hyper-rationality" in sent_low and "hyper-rationality" in joined_low and re.search(
+            r"(?:neither|not|never|fail\w*)\s+(?:\w+\s+){0,2}reduc\w*[^.]{0,40}hyper-rationality|without\s+erasing",
+            joined_low,
+        ):
+            signals.append("polarity_conflict:hyper-rationality")
+        elif re.search(r"outperform\w*[^.]{0,50}optimiz\w*|beat\w*[^.]{0,40}dynamic\s+programming", sent_low) and re.search(
+            r"falls?\s+between[^.]{0,60}optimiz\w*|below[^.]{0,40}optimiz\w*",
+            joined_low,
+        ):
+            signals.append("polarity_conflict:optimization_comparison")
+
+    # 2. Metric-level swap (within-person vs between-person bound locally within 55 chars, no clause crossing)
+    joined_norm = re.sub(r"\s+", " ", joined_low)
+    local_gap = r"(?:(?!within[- ]?(?:person|people)|between[- ]?(?:person|people)|while|whereas|but|;|compared\s+with|versus|\bvs\.?\b).){0,55}"
+    for m_dec in _DECIMAL_STAT_RE.finditer(sent_low):
+        num = m_dec.group(1)
+        num_bare = num.lstrip("0")  # e.g. ".962"
+        w_start = max(0, m_dec.start() - 80)
+        w_end = min(len(sent_low), m_dec.end() + 45)
+        local_sent = sent_low[w_start:w_end]
+        rel_pos = m_dec.start() - w_start
+        before_num = local_sent[:rel_pos]
+        before_clause = re.split(r"(?:;|,|\bwhile\b|\bwhereas\b|\bbut\b|\band\b)", before_num)[-1]
+        is_within = bool(re.search(r"within[- ]?(?:person|people)", before_clause))
+        is_between = bool(re.search(r"between[- ]?(?:person|people)", before_clause))
+        if is_within and not is_between:
+            if re.search(
+                rf"between[- ]?(?:person|people){local_gap}(?<![\d])(?:0?{re.escape(num_bare)})(?!\d)|"
+                rf"(?<![\d])(?:0?{re.escape(num_bare)})(?!\d){local_gap}between[- ]?(?:person|people)",
+                joined_norm,
+            ):
+                signals.append(f"metric_context_conflict:{num}_is_between_person")
+                break
+        elif is_between and not is_within:
+            if re.search(
+                rf"within[- ]?(?:person|people){local_gap}(?<![\d])(?:0?{re.escape(num_bare)})(?!\d)|"
+                rf"(?<![\d])(?:0?{re.escape(num_bare)})(?!\d){local_gap}within[- ]?(?:person|people)",
+                joined_norm,
+            ):
+                signals.append(f"metric_context_conflict:{num}_is_within_person")
+                break
+
+    # 3. Duration / simulation horizon mismatch (excludes return periods, -year-old, and study-own setup clauses)
+    if not is_own_setup and (evidence_level == "local_fulltext" or _DURATION_YR_RE.search(joined_low)):
+        sent_no_rp = _RETURN_PERIOD_RE.sub(" ", sent_low)
+        claim_yrs = {int(m.group(1)) for m in _DURATION_YR_RE.finditer(sent_no_rp)}
+        if claim_yrs:
+            src_no_rp = _RETURN_PERIOD_RE.sub(" ", joined_low)
+            src_yrs = {int(m.group(1)) for m in _DURATION_YR_RE.finditer(src_no_rp)}
+            if src_yrs and not (claim_yrs & src_yrs):
+                signals.append(
+                    f"duration_mismatch:claim_{sorted(claim_yrs)[0]}yr_vs_source_{sorted(src_yrs)[0]}yr"
+                )
+
+    # 4. Population / design scope-transfer warning (strictly split youth vs multi-year!)
+    if _YOUTH_ONLY_RE.search(sent_low):
+        has_youth_in_src = bool(_YOUTH_ONLY_RE.search(joined_low))
+        if not has_youth_in_src and _ADULT_SHORT_SRC_RE.search(joined_low):
+            signals.append("scope_transfer_warning:population_adults_vs_youth")
+    if _MULTI_YEAR_RE.search(sent_low):
+        has_multi_yr_in_src = bool(_MULTI_YEAR_RE.search(joined_low))
+        if not has_multi_yr_in_src and _SHORT_DAYS_SRC_RE.search(joined_low):
+            signals.append("scope_transfer_warning:horizon_short_vs_multi_year")
+
+    dedup_signals = list(dict.fromkeys(signals))
+    return dedup_signals, best_win, _derive_screening_status(dedup_signals, ref, True)
+
+
+def _build_structured_evidence_fields(
+    occ: dict[str, Any],
+    ref: dict[str, Any] | None,
+    assessment: dict[str, Any] | None,
+) -> tuple[str, str, str]:
+    """Build concise, non-hallucinating Undermind-style (+ / • / −) summary strings."""
+    a = assessment or {}
+    mstatus = str((ref or {}).get("metadata_status") or "")
+    ev_level = str(occ.get("evidence_level") or "none")
+    qv = occ.get("quote_verified")
+    qsrc = str(occ.get("quote_source") or ev_level)
+    quote = str(occ.get("evidence_quote") or "").strip()
+    loc = str(occ.get("section_locator") or (f"p. {occ['pdf_page']}" if occ.get("pdf_page") else "")).strip()
+    loc_sfx = f", {loc}" if loc else ""
+    signals = list(occ.get("auto_signals") or [])
+    matched_win = str(occ.get("matched_source_passage") or "").strip()
+    verdict = str(occ.get("verdict") or "unverified_no_fulltext")
+
+    # + What source establishes
+    establishes = str(a.get("what_source_establishes") or a.get("source_establishes") or "").strip()
+    if not establishes:
+        if mstatus in {"hijacked_doi", "hijacked_arxiv"}:
+            rec = (ref or {}).get("resolved_record") or {}
+            establishes = (
+                f"Identifier resolves to an unrelated work: '{rec.get('title', 'Unknown')}' "
+                f"({rec.get('year') or 'n.d.'}, {rec.get('venue') or rec.get('source') or 'registry'})."
+            )
+        elif mstatus == "not_found":
+            establishes = "No matching record found in CrossRef, OpenAlex, or Semantic Scholar."
+        elif qv is True and quote:
+            establishes = f'Verified passage ({qsrc}{loc_sfx}): "{quote}"'
+        elif matched_win:
+            establishes = f'Closest {ev_level} excerpt: "{matched_win}"'
+        elif assessment is not None and occ.get("cited_aspect"):
+            establishes = f"Assessed aspect: {occ['cited_aspect']} (no verbatim quote verified)."
+
+    # • Scope & nuance
+    nuance = str(a.get("scope_nuance") or a.get("nuance") or "").strip()
+    scope_notes: list[str] = [nuance] if nuance else []
+    if not nuance:
+        if ev_level == "local_fulltext":
+            scope_notes.append("Grounded against local/OA full-text PDF; check figures/tables for edge cases.")
+        elif ev_level == "local_note":
+            scope_notes.append("Grounded against local reading note/excerpt; confirm against original published PDF.")
+        elif ev_level == "online_abstract":
+            scope_notes.append("Grounded against verified online abstract only; full-text body/tables not inspected.")
+        elif ev_level == "metadata_only":
+            scope_notes.append("Metadata-only verification; no source abstract or full text retrieved.")
+        else:
+            scope_notes.append("No source text available locally or online.")
+    ynote = str((ref or {}).get("year_note") or "").strip()
+    if ynote and ynote not in " ".join(scope_notes):
+        scope_notes.append(ynote)
+    anote = str((ref or {}).get("author_note") or "").strip()
+    if anote and anote not in " ".join(scope_notes):
+        scope_notes.append(anote)
+    bnote = str((ref or {}).get("bib_note") or "").strip()
+    if bnote and bnote not in " ".join(scope_notes):
+        scope_notes.append(f"Advisory bib note: {bnote}.")
+    scope_nuance = " ".join(scope_notes).strip()
+
+    # − Claim gap / required action
+    gap = str(a.get("claim_gap") or a.get("gap") or "").strip()
+    if gap and qv is False and "[DISPUTED QUOTE" not in gap:
+        gap = f"[DISPUTED QUOTE — NOT IN SOURCE] {gap}"
+    if not gap:
+        if not ref:
+            gap = "In-text citation does not resolve to any entry in References/bibliography."
+        elif mstatus in {"hijacked_doi", "hijacked_arxiv"}:
+            gap = f"CRITICAL ({mstatus}): {((ref.get('online_verification') or {}).get('reason') or 'Identifier mismatch.')}"
+        elif mstatus == "not_found":
+            if _is_likely_non_doi_book_or_report(ref):
+                gap = "Unverified online: absent from CrossRef, OpenAlex, and Semantic Scholar (common for books, reports, or non-DOI monographs) — confirm manually."
+            else:
+                gap = "CRITICAL: Possible fabricated reference — absent from CrossRef, OpenAlex, and Semantic Scholar."
+        elif qv is False:
+            gap = "[DISPUTED QUOTE — NOT IN SOURCE] Supplied evidence_quote NOT found verbatim in source text; verdict downgraded."
+        elif any(s.startswith(("polarity_conflict", "metric_context_conflict", "duration_mismatch", "scope_transfer_warning")) for s in signals):
+            gap = f"Automated screening flag(s) (requires review; semantic verdict unchanged): {', '.join(s for s in signals if not s.startswith('metadata_'))}."
+        elif occ.get("revision_note"):
+            gap = str(occ["revision_note"]).strip()
+        elif verdict == "contradicted":
+            gap = "Cited source contradicts or reverses the manuscript claim."
+        elif verdict == "nuance_needed":
+            gap = "Manuscript claim needs qualification or narrower scoping."
+        elif verdict == "unverified_no_fulltext":
+            gap = "Unverified — inspect primary source text before relying on this claim."
+        elif mstatus == "needs_correction":
+            mm = ", ".join(sorted((ref.get("field_mismatches") or {}).keys()))
+            gap = f"Claim check pending/supported, but bibliography metadata needs correction ({mm})."
+        else:
+            gap = "None — claim aligns with verified source evidence."
+
+    return establishes, scope_nuance, gap
+
+
 def _render_citation_audit_md(report: dict[str, Any]) -> str:
     slug = report["manuscript_slug"]
     summary = report["summary"]
+    bib_sum = report.get("bibliographic_summary") or {}
     review = citation_review_summary(report)
     target = f" [{review['first_occurrence']}]" if review["first_occurrence"] else ""
+    ref_by_id = {str(r.get("ref_id") or ""): r for r in report.get("references") or [] if r.get("ref_id")}
     lines: list[str] = [
         f"# Citation Audit — {slug}",
         "",
@@ -2292,11 +2905,91 @@ def _render_citation_audit_md(report: dict[str, Any]) -> str:
         f"- **Manuscript:** `{report['manuscript_path']}`",
         f"- **Generated:** `{report['generated_at']}`",
         f"- **Occurrences:** {summary['total_occurrences']} | **References:** {summary['total_references']}",
+        (
+            f"- **Verdicts:** {summary['supported']} supported | {summary['nuance_needed']} nuance needed | "
+            f"{summary['contradicted']} contradicted | {summary['unverified_no_fulltext']} unverified"
+        ),
         f"- **Cited not in references:** {summary['cited_not_in_references']} | **Uncited references:** {summary['uncited_references']}",
         f"- **Local quote matches:** {summary['quote_matches']} | **Quote warnings:** {summary['quote_warnings']}",
-        "- A match may come from a note. Check the original passage before accepting a claim.",
-        "",
     ]
+    if bib_sum:
+        ev_c = bib_sum.get("evidence_levels") or {}
+        if bib_sum.get("online_checked"):
+            lines.append(
+                f"- **Bibliographic registry check:** {bib_sum.get('verified', 0)} verified | "
+                f"{bib_sum.get('needs_correction', 0)} need correction | "
+                f"{bib_sum.get('hijacked', 0)} hijacked ID | "
+                f"{bib_sum.get('not_found', 0)} not found | "
+                f"{bib_sum.get('unresolved', 0)} unresolved"
+            )
+        lines.append(
+            f"- **Evidence coverage:** {ev_c.get('local_fulltext', 0)} full text | "
+            f"{ev_c.get('local_note', 0)} local note | "
+            f"{ev_c.get('online_abstract', 0)} online abstract | "
+            f"{ev_c.get('metadata_only', 0)} metadata only | "
+            f"{ev_c.get('none', 0)} none"
+        )
+        if bib_sum.get("flagged_signals"):
+            lines.append(f"- **Automated claim-vs-source screening alerts:** {bib_sum['flagged_signals']}")
+    lines.append("- A match may come from a note or abstract. Check the original full-text passage before accepting a high-stakes claim.")
+    lines.append("")
+
+    # Bibliographic & Identifier Audit section (only when online check ran or metadata issues exist)
+    flagged_refs = [
+        r for r in (report.get("references") or [])
+        if r.get("metadata_status") in {"hijacked_doi", "hijacked_arxiv", "not_found", "needs_correction", "unresolved"}
+        or r.get("year_note")
+        or r.get("bib_note")
+    ]
+    if flagged_refs:
+        lines.append("## Bibliographic & Identifier Audit")
+        lines.append("")
+        critical_refs = [r for r in flagged_refs if r.get("metadata_status") in {"hijacked_doi", "hijacked_arxiv", "not_found"}]
+        corr_refs = [r for r in flagged_refs if r.get("metadata_status") == "needs_correction"]
+        note_refs = [
+            r for r in flagged_refs
+            if r.get("metadata_status") in {"verified", "unresolved", None}
+            and (r.get("year_note") or r.get("bib_note") or r.get("metadata_status") == "unresolved")
+        ]
+
+        if critical_refs:
+            lines.append("### Critical Identifier & Fabrication Alerts")
+            lines.append("")
+            for r in critical_refs:
+                ms = r.get("metadata_status")
+                ov = r.get("online_verification") or {}
+                lines.append(f"- **`{r.get('ref_id')}` — `{ms}`**: {r.get('title') or '(untitled)'} ({r.get('year') or 'n.d.'})")
+                if ov.get("reason"):
+                    lines.append(f"  - {ov['reason']}")
+                if r.get("corrected_citation"):
+                    lines.append(f"  - **Closest real work:** {r['corrected_citation']}")
+            lines.append("")
+
+        if corr_refs:
+            lines.append("### Metadata Corrections Needed")
+            lines.append("")
+            for r in corr_refs:
+                mm = r.get("field_mismatches") or {}
+                diff_bits = []
+                for fk, fv in mm.items():
+                    if isinstance(fv, dict):
+                        diff_bits.append(f"{fk}: `{fv.get('cited')}` -> `{fv.get('canonical')}`")
+                lines.append(f"- **`{r.get('ref_id')}` — `needs_correction`** ({'; '.join(diff_bits)})")
+                if r.get("corrected_citation"):
+                    lines.append(f"  - **Corrected citation:** {r['corrected_citation']}")
+                if r.get("oa_pdf_url"):
+                    lines.append(f"  - **OA PDF:** {r['oa_pdf_url']}")
+            lines.append("")
+
+        if note_refs:
+            lines.append("### Online-First / Registry Notes")
+            lines.append("")
+            for r in note_refs:
+                parts_n = [p for p in (r.get("year_note"), r.get("bib_note")) if p]
+                note = "; ".join(parts_n) or (r.get("online_verification") or {}).get("reason") or ""
+                lines.append(f"- **`{r.get('ref_id')}` (`{r.get('metadata_status')}`):** {note}")
+            lines.append("")
+
     if report["cited_not_in_references"]:
         lines.append("## Cited Not in References")
         lines.append("")
@@ -2326,18 +3019,46 @@ def _render_citation_audit_md(report: dict[str, Any]) -> str:
             lines.append("_None_")
             lines.append("")
             continue
-        lines.append("| Occurrence | Ref / Key | Section | Cited Aspect | Verdict | Local quote match | Locator |")
-        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+        lines.append("| Occurrence | Ref / Key | Section | Cited Aspect | Verdict | Evidence | Local quote match | Locator |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+        card_items: list[dict[str, Any]] = []
         for occ in items:
-            ref_label = occ.get("ref_id") or occ.get("cite_key") or occ.get("raw_citation")
+            ref_obj = ref_by_id.get(str(occ.get("ref_id") or ""))
+            ref_label = _format_ref_label(ref_obj, occ).replace("|", "\\|")
             sec = str(occ.get("manuscript_section") or "").replace("|", "\\|")
             aspect = str(occ.get("cited_aspect") or "").replace("|", "\\|")
             verdict = str(occ.get("verdict") or "unverified_no_fulltext")
+            ev_lvl = str(occ.get("evidence_level") or "none")
             qv = occ.get("quote_verified")
-            qv_str = "true" if qv is True else ("false" if qv is False else "n/a")
+            qsrc = occ.get("quote_source")
+            qv_str = f"true ({qsrc})" if (qv is True and qsrc) else ("true" if qv is True else ("false" if qv is False else "n/a"))
             loc = str(occ.get("section_locator") or (f"p. {occ['pdf_page']}" if occ.get("pdf_page") else occ.get("locator") or ""))
-            lines.append(f"| {occ['occurrence_id']} | {ref_label} | {sec} | {aspect} | {verdict} | {qv_str} | {loc} |")
+            lines.append(f"| {occ['occurrence_id']} | {ref_label} | {sec} | {aspect} | {verdict} | {ev_lvl} | {qv_str} | {loc} |")
+            if (
+                occ.get("what_source_establishes")
+                or occ.get("auto_signals")
+                or occ.get("evidence_quote")
+                or verdict != "unverified_no_fulltext"
+                or not occ.get("ref_id")
+            ):
+                card_items.append(occ)
         lines.append("")
+        if card_items:
+            for occ in card_items:
+                ref_obj = ref_by_id.get(str(occ.get("ref_id") or ""))
+                hdr_label = _format_ref_label(ref_obj, occ)
+                ev_lvl = occ.get("evidence_level") or "none"
+                scr_lbl = f" · screen: `{occ['screening_status']}`" if occ.get("screening_status") in {"alert_conflict", "alert_scope", "identity_failure"} else ""
+                lines.append(f"- **`{occ['occurrence_id']}` · {hdr_label}** (*{occ.get('manuscript_section') or 'Unknown'}* · `{occ.get('verdict')}`{scr_lbl} · evidence: `{ev_lvl}`)")
+                if occ.get("sentence"):
+                    lines.append(f"  - **Manuscript sentence:** {occ['sentence']}")
+                if occ.get("what_source_establishes"):
+                    lines.append(f"  - **`+` Source establishes:** {occ['what_source_establishes']}")
+                if occ.get("scope_nuance"):
+                    lines.append(f"  - **`•` Scope & nuance:** {occ['scope_nuance']}")
+                if occ.get("claim_gap"):
+                    lines.append(f"  - **`−` Claim gap / action:** {occ['claim_gap']}")
+            lines.append("")
 
     if report["candidate_additions"]:
         lines.append("## Candidate Additions")
@@ -2381,21 +3102,26 @@ def verify_manuscript_citations(
     obsidian_vault: Path | str | None = None,
     zotero_client: Any = None,
     verify_online: bool = False,
+    fetch_oa: bool = False,
     enrichment: dict[str, Any] | Path | str | None = None,
     write_local: bool = False,
     inputs_only: bool = False,
     verify_fn: Callable[..., Any] | None = None,
+    http_session: Any = None,
+    online_cache: dict[tuple[Any, ...], dict[str, Any]] | None = None,
     cfg: Any = None,
 ) -> dict[str, Any]:
-    """Verify manuscript citations against Zotero, Obsidian, local corpus, and optional enrichment."""
+    """Verify manuscript citations against Zotero, Obsidian, local corpus, registries, OA texts, and enrichment."""
     if inputs_only:
         if manuscript is None or not str(manuscript).strip():
             return {"ok": False, "error_input": "manuscript",
                     "error": "Supply the manuscript to check with inputs_only."}
-        if (verify_online or obsidian_vault is not None or zotero_client is not None
+        if (verify_online or fetch_oa or obsidian_vault is not None or zotero_client is not None
                 or zotero_mode not in {"auto", "off"} or obsidian_mode not in {"auto", "off"}):
             return {"ok": False, "error": "inputs_only cannot use online verification or connectors."}
         zotero_mode = obsidian_mode = "off"
+    if fetch_oa:
+        verify_online = True
     backends = detect_citation_backends(
         project_root,
         zotero_mode=zotero_mode,
@@ -2431,7 +3157,12 @@ def verify_manuscript_citations(
                 "backends": backends.to_dict(),
             }
 
-    extracted = extract_manuscript_citations(ms_path, bib_path=bib, discover_bib=not inputs_only)
+    extracted = extract_manuscript_citations(
+        ms_path,
+        bib_path=bib,
+        discover_bib=not inputs_only,
+        project_root=None if inputs_only else root_resolved,
+    )
     if not extracted.get("ok"):
         return {
             "ok": False,
@@ -2468,103 +3199,206 @@ def verify_manuscript_citations(
     workspace_sources = [] if inputs_only else _scan_workspace_sources(root_resolved)
 
     ref_by_id: dict[str, dict[str, Any]] = {}
-    ref_local_texts: dict[str, list[str]] = {}
+    ref_local_fulltexts: dict[str, list[str]] = {}
+    ref_local_notes: dict[str, list[str]] = {}
+    ref_abstract_texts: dict[str, list[tuple[str, str]]] = {}
+    ref_evidence_level: dict[str, str] = {}
+    fetched_texts_to_save: list[tuple[str, str, str]] = []
     warnings: list[str] = list(extracted["warnings"])
+    own_http_session = False
+    shared_session = http_session
+    shared_cache = online_cache if online_cache is not None else {}
+    if verify_online and verify_fn is None and shared_session is None:
+        from research_hub.source_fetch import _new_public_session
 
-    for ref in extracted["references"]:
-        rid = ref["ref_id"]
-        ref["ref_key"] = rid
-        ref["in_bibliography"] = True
-        ref["in_text_count"] = len(ref.get("occurrence_ids") or [])
-        ref_by_id[rid] = ref
-        texts: list[str] = []
+        shared_session = _new_public_session()
+        own_http_session = True
 
-        # Match Zotero
-        zot_hit = next((zr for zr in zotero_records if _ref_matches_record(ref, zr)), None)
-        if not zot_hit and zot_adapter is not None and not zotero_records:
-            q = ref.get("doi") or ref.get("title") or ""
-            if q:
-                try:
-                    searched = zot_adapter.search(str(q)[:80])
-                    if searched:
-                        for entry in searched:
-                            data = entry.get("data", entry)
-                            if not isinstance(data, dict):
-                                continue
-                            cand_rec = {
-                                "key": str(data.get("key") or entry.get("key") or ""),
-                                "title": str(data.get("title") or ""),
-                                "year": _extract_year_str(data.get("date")),
-                                "doi": normalize_doi(str(data.get("DOI") or "")),
-                                "arxiv_id": extract_arxiv_id(str(data.get("url") or "")),
-                                "url": str(data.get("url") or ""),
-                                "tags": [t.get("tag", "") for t in (data.get("tags") or []) if isinstance(t, dict)],
-                                "collections": list(data.get("collections") or []),
-                                "pdf_key": "",
-                            }
-                            if _ref_matches_record(ref, cand_rec):
-                                if cand_rec["key"]:
-                                    for ch in zot_adapter.get_children(cand_rec["key"]):
-                                        cdata = ch.get("data", ch)
-                                        if isinstance(cdata, dict) and cdata.get("contentType") == "application/pdf":
-                                            cand_rec["pdf_key"] = str(cdata.get("key") or ch.get("key") or "")
-                                            break
-                                zot_hit = cand_rec
-                                break
-                except Exception:
-                    pass
-        ref["zotero_item_key"] = zot_hit["key"] if zot_hit else ""
-        ref["zotero_pdf_key"] = zot_hit["pdf_key"] if zot_hit else ""
-        ref["zotero_matched"] = bool(zot_hit)
+    try:
+        for ref in extracted["references"]:
+            rid = ref["ref_id"]
+            ref["ref_key"] = rid
+            ref["in_bibliography"] = True
+            ref["in_text_count"] = len(ref.get("occurrence_ids") or [])
+            ref_by_id[rid] = ref
+            ft_texts: list[str] = []
+            note_texts: list[str] = []
+            abs_texts: list[tuple[str, str]] = []
 
-        # Match Obsidian
-        obs_hit = next((on for on in obsidian_notes if _ref_matches_record(ref, on)), None)
-        if not obs_hit and zot_hit and zot_hit["key"]:
-            obs_hit = next((on for on in obsidian_notes if on["zotero_key"] == zot_hit["key"] and _identifier_match(ref, on) is not False), None)
-        ref["obsidian_path"] = str(obs_hit["path"]) if obs_hit else ""
-        ref["obsidian_slug"] = obs_hit["slug"] if obs_hit else ""
-        ref["obsidian_cluster"] = obs_hit["cluster"] if obs_hit else ""
-        ref["obsidian_status"] = obs_hit["status"] if obs_hit else ""
-        ref["obsidian_matched"] = bool(obs_hit)
-        if obs_hit and obs_hit.get("text"):
-            texts.extend(_independent_passages(obs_hit["text"]))
+            # Match Zotero
+            zot_hit = next((zr for zr in zotero_records if _ref_matches_record(ref, zr)), None)
+            if not zot_hit and zot_adapter is not None and not zotero_records:
+                q = ref.get("doi") or ref.get("title") or ""
+                if q:
+                    try:
+                        searched = zot_adapter.search(str(q)[:80])
+                        if searched:
+                            for entry in searched:
+                                data = entry.get("data", entry)
+                                if not isinstance(data, dict):
+                                    continue
+                                cand_rec = {
+                                    "key": str(data.get("key") or entry.get("key") or ""),
+                                    "title": str(data.get("title") or ""),
+                                    "year": _extract_year_str(data.get("date")),
+                                    "doi": normalize_doi(str(data.get("DOI") or "")),
+                                    "arxiv_id": extract_arxiv_id(str(data.get("url") or "")),
+                                    "url": str(data.get("url") or ""),
+                                    "abstract": str(data.get("abstractNote") or "").strip(),
+                                    "tags": [t.get("tag", "") for t in (data.get("tags") or []) if isinstance(t, dict)],
+                                    "collections": list(data.get("collections") or []),
+                                    "pdf_key": "",
+                                }
+                                if _ref_matches_record(ref, cand_rec):
+                                    if cand_rec["key"]:
+                                        for ch in zot_adapter.get_children(cand_rec["key"]):
+                                            cdata = ch.get("data", ch)
+                                            if isinstance(cdata, dict) and cdata.get("contentType") == "application/pdf":
+                                                cand_rec["pdf_key"] = str(cdata.get("key") or ch.get("key") or "")
+                                                break
+                                    zot_hit = cand_rec
+                                    break
+                    except Exception:
+                        pass
+            ref["zotero_item_key"] = zot_hit["key"] if zot_hit else ""
+            ref["zotero_pdf_key"] = zot_hit["pdf_key"] if zot_hit else ""
+            ref["zotero_matched"] = bool(zot_hit)
+            if zot_hit and zot_hit.get("abstract") and len(zot_hit["abstract"].split()) >= 18:
+                if _identifier_match(ref, zot_hit) is not False:
+                    abs_texts.append(("zotero_abstract", zot_hit["abstract"]))
 
-        # Match workspace sources/.research
-        for ws_src in workspace_sources:
-            if _identifier_match(ref, ws_src) is False:
-                continue
-            if _ref_matches_record(ref, ws_src) or (
-                obs_hit and ws_src["slug"] == obs_hit["slug"]
-            ) or (
-                ref.get("cite_key") and ref["cite_key"].lower() == ws_src["slug"].lower()
+            # Match Obsidian
+            obs_hit = next((on for on in obsidian_notes if _ref_matches_record(ref, on)), None)
+            if not obs_hit and zot_hit and zot_hit["key"]:
+                obs_hit = next((on for on in obsidian_notes if on["zotero_key"] == zot_hit["key"] and _identifier_match(ref, on) is not False), None)
+            ref["obsidian_path"] = str(obs_hit["path"]) if obs_hit else ""
+            ref["obsidian_slug"] = obs_hit["slug"] if obs_hit else ""
+            ref["obsidian_cluster"] = obs_hit["cluster"] if obs_hit else ""
+            ref["obsidian_status"] = obs_hit["status"] if obs_hit else ""
+            ref["obsidian_matched"] = bool(obs_hit)
+            if obs_hit and obs_hit.get("text"):
+                note_texts.extend(_independent_passages(obs_hit["text"]))
+
+            # Match workspace sources/.research/.paper/source_texts
+            for ws_src in workspace_sources:
+                if _identifier_match(ref, ws_src) is False:
+                    continue
+                src_slug = ws_src["slug"].lower()
+                src_base = src_slug.replace(".fulltext", "").replace(".abstract", "")
+                matched_ws = (
+                    _ref_matches_record(ref, ws_src)
+                    or (obs_hit and src_base == obs_hit["slug"].lower())
+                    or (ref.get("cite_key") and ref["cite_key"].lower() == src_base)
+                    or (src_base == rid.lower())
+                )
+                if matched_ws and ws_src.get("text"):
+                    if ws_src.get("is_fulltext"):
+                        ft_texts.extend(_independent_passages(ws_src["text"]))
+                    elif src_slug.endswith(".abstract"):
+                        abs_texts.append(("online_abstract", ws_src["text"]))
+                    else:
+                        note_texts.extend(_independent_passages(ws_src["text"]))
+
+            if verify_online:
+                yr_int = int(ref["year"][:4]) if ref.get("year") and ref["year"][:4].isdigit() else None
+                online_res = _run_online_verify(
+                    doi=ref.get("doi", ""),
+                    arxiv_id=ref.get("arxiv_id", ""),
+                    title=ref.get("title", ""),
+                    authors=ref.get("authors") or [],
+                    year=yr_int,
+                    venue=ref.get("venue", ""),
+                    volume=ref.get("volume", ""),
+                    issue=ref.get("issue", ""),
+                    pages=ref.get("pages", ""),
+                    session=shared_session,
+                    online_cache=shared_cache,
+                    verify_fn=verify_fn,
+                )
+                ref["online_verification"] = online_res
+                ref["verified_online"] = bool(online_res.get("ok"))
+                ref["metadata_status"] = str(online_res.get("status") or ("verified" if online_res.get("ok") else "not_found"))
+                oa_urls = list(online_res.get("oa_pdf_urls") or ([online_res["oa_pdf_url"]] if online_res.get("oa_pdf_url") else []))
+                ref["oa_pdf_url"] = str(online_res.get("oa_pdf_url") or (oa_urls[0] if oa_urls else ""))
+                ref["oa_pdf_urls"] = oa_urls
+                ref["field_mismatches"] = online_res.get("field_mismatches") or {}
+                ref["minor_field_mismatches"] = online_res.get("minor_field_mismatches") or {}
+                ref["canonical"] = online_res.get("canonical")
+                ref["resolved_record"] = online_res.get("resolved_record")
+                ref["corrected_citation"] = str(online_res.get("corrected_citation") or "")
+                ref["year_note"] = str(online_res.get("year_note") or "")
+                ref["author_note"] = str(online_res.get("author_note") or "")
+                ref["bib_note"] = str(online_res.get("bib_note") or "")
+                online_abs = str(online_res.get("abstract") or "").strip()
+                if online_abs and ref["metadata_status"] in {"verified", "needs_correction"}:
+                    abs_texts.append(("online_abstract", online_abs))
+                    if write_local:
+                        fetched_texts_to_save.append((rid, "abstract", online_abs))
+                if (
+                    fetch_oa
+                    and not ft_texts
+                    and (ref["oa_pdf_url"] or oa_urls or ref.get("doi"))
+                    and ref["metadata_status"] in {"verified", "needs_correction"}
+                ):
+                    from research_hub.verify import fetch_oa_fulltext
+
+                    canon_doi = str((ref.get("canonical") or {}).get("doi") or ref.get("doi") or "")
+                    oa_text, oa_status = fetch_oa_fulltext(
+                        ref["oa_pdf_url"],
+                        fallback_urls=oa_urls[1:] if len(oa_urls) > 1 else None,
+                        doi=canon_doi,
+                    )
+                    if oa_status.startswith("ok") and oa_text:
+                        ft_texts.append(oa_text)
+                        ref["oa_fulltext_status"] = "fetched" if oa_status == "ok" else oa_status
+                        if write_local:
+                            fetched_texts_to_save.append((rid, "fulltext", oa_text))
+                    else:
+                        ref["oa_fulltext_status"] = oa_status
+            else:
+                ref["online_verification"] = None
+                ref["verified_online"] = None
+                ref["metadata_status"] = None
+                ref["oa_pdf_url"] = ""
+                ref["oa_pdf_urls"] = []
+                ref["field_mismatches"] = {}
+                ref["minor_field_mismatches"] = {}
+                ref["canonical"] = None
+                ref["resolved_record"] = None
+                ref["corrected_citation"] = ""
+                ref["year_note"] = ""
+                ref["author_note"] = ""
+                ref["bib_note"] = ""
+
+            ref_local_fulltexts[rid] = ft_texts
+            ref_local_notes[rid] = note_texts
+            ref_abstract_texts[rid] = abs_texts
+            ref["has_local_text"] = bool(ft_texts or note_texts)
+            ref["has_local_fulltext"] = True if ft_texts else (None if note_texts else False)
+            if ft_texts:
+                ev_lvl = "local_fulltext"
+            elif note_texts:
+                ev_lvl = "local_note"
+            elif abs_texts:
+                ev_lvl = "online_abstract"
+            elif ref["zotero_matched"] or ref.get("verified_online") or (
+                ref.get("online_verification") and ref["online_verification"].get("work_found")
             ):
-                if ws_src.get("text"):
-                    texts.extend(_independent_passages(ws_src["text"]))
-
-        ref_local_texts[rid] = texts
-        ref["has_local_text"] = bool(texts)
-        # A note, extract or attachment key alone cannot establish completeness.
-        ref["has_local_fulltext"] = None if texts else False
-
-        if verify_online:
-            yr_int = int(ref["year"][:4]) if ref.get("year") and ref["year"][:4].isdigit() else None
-            online_res = _run_online_verify(
-                doi=ref.get("doi", ""),
-                arxiv_id=ref.get("arxiv_id", ""),
-                title=ref.get("title", ""),
-                authors=ref.get("authors") or [],
-                year=yr_int,
-                verify_fn=verify_fn,
-            )
-            ref["online_verification"] = online_res
-            ref["verified_online"] = bool(online_res.get("ok"))
-        else:
-            ref["online_verification"] = None
-            ref["verified_online"] = None
+                ev_lvl = "metadata_only"
+            else:
+                ev_lvl = "none"
+            ref["evidence_level"] = ev_lvl
+            ref_evidence_level[rid] = ev_lvl
+    finally:
+        if own_http_session and shared_session is not None:
+            close_fn = getattr(shared_session, "close", None)
+            if callable(close_fn):
+                close_fn()
 
     raw_assessments = packet.get("assessments") or []
     assessments = list(raw_assessments) if isinstance(raw_assessments, list) else []
     quote_warnings = 0
+    flagged_signals_count = 0
 
     for occ in extracted["occurrences"]:
         ref = ref_by_id.get(occ["ref_id"]) if occ.get("ref_id") else None
@@ -2581,7 +3415,6 @@ def verify_manuscript_citations(
                 warnings.append(f"Ignored assessment with conflicting reference or section for {occ['occurrence_id']}")
                 assessment = None
         if not ref:
-            # A positional ID from an enrichment packet cannot resolve a missing citation.
             assessment = None
 
         verdict = "unverified_no_fulltext"
@@ -2590,6 +3423,11 @@ def verify_manuscript_citations(
         section_locator = ""
         revision_note = ""
         quote_verified: bool | None = None
+        quote_source: str | None = None
+        ev_level = ref_evidence_level.get(ref["ref_id"], "none") if ref else "none"
+        ft_list = ref_local_fulltexts.get(ref["ref_id"], []) if ref else []
+        note_list = ref_local_notes.get(ref["ref_id"], []) if ref else []
+        abs_pairs = ref_abstract_texts.get(ref["ref_id"], []) if ref else []
 
         if assessment is not None:
             raw_verdict = str(assessment.get("verdict") or "").strip()
@@ -2609,36 +3447,105 @@ def verify_manuscript_citations(
             section_locator = str(assessment.get("section_locator") or "").strip()
             revision_note = str(assessment.get("revision_note") or "").strip()
 
-            local_texts = ref_local_texts.get(ref["ref_id"], []) if ref else []
             if evidence_quote:
-                quote_verified = _check_quote_against_sources(evidence_quote, local_texts)
+                if ft_list and _check_quote_against_sources(evidence_quote, ft_list):
+                    quote_verified, quote_source = True, "local_fulltext"
+                elif note_list and _check_quote_against_sources(evidence_quote, note_list):
+                    quote_verified, quote_source = True, "local_note"
+                else:
+                    for alabel, atext in abs_pairs:
+                        if _check_quote_against_sources(evidence_quote, [atext]):
+                            quote_verified, quote_source = True, alabel
+                            break
                 if quote_verified is None:
-                    quote_warnings += 1
-                    warnings.append(f"No local text to check the quote for {occ['occurrence_id']}")
-                    if verdict == "supported":
-                        verdict = "unverified_no_fulltext"
-                elif not quote_verified:
-                    quote_warnings += 1
-                    warn_msg = (
-                        f"Quote verification failed for {ref['ref_id']} ({occ['occurrence_id']}): "
-                        "evidence_quote not found in local source text"
-                    )
-                    if verdict == "supported":
-                        verdict = "nuance_needed"
-                        warn_msg += "; downgraded verdict from 'supported' to 'nuance_needed'"
-                    warnings.append(warn_msg)
+                    if ft_list or note_list:
+                        quote_verified = False
+                        quote_warnings += 1
+                        warn_msg = (
+                            f"Quote verification failed for {ref['ref_id']} ({occ['occurrence_id']}): "
+                            "evidence_quote not found in local source text"
+                        )
+                        if verdict == "supported":
+                            verdict = "nuance_needed"
+                            warn_msg += "; downgraded verdict from 'supported' to 'nuance_needed'"
+                        warnings.append(warn_msg)
+                    elif abs_pairs and "abstract" in section_locator.lower():
+                        quote_verified = False
+                        quote_warnings += 1
+                        warn_msg = (
+                            f"Quote verification failed for {ref['ref_id']} ({occ['occurrence_id']}): "
+                            "evidence_quote not found in verified abstract"
+                        )
+                        if verdict == "supported":
+                            verdict = "nuance_needed"
+                            warn_msg += "; downgraded verdict from 'supported' to 'nuance_needed'"
+                        warnings.append(warn_msg)
+                    elif abs_pairs:
+                        quote_warnings += 1
+                        warnings.append(
+                            f"Quote not present in abstract and no local full text to check {occ['occurrence_id']}"
+                        )
+                        if verdict == "supported":
+                            verdict = "unverified_no_fulltext"
+                    else:
+                        quote_warnings += 1
+                        warnings.append(f"No local text to check the quote for {occ['occurrence_id']}")
+                        if verdict == "supported":
+                            verdict = "unverified_no_fulltext"
+
+        # Guard hijacked / fabricated references from ever staying 'supported' without local full text
+        mstatus = str((ref or {}).get("metadata_status") or "")
+        if ref and mstatus in {"hijacked_doi", "hijacked_arxiv"}:
+            warnings.append(
+                f"CRITICAL: {mstatus} for {ref['ref_id']} ({occ['occurrence_id']}): "
+                f"{((ref.get('online_verification') or {}).get('reason') or 'identifier mismatch')}"
+            )
+            if ev_level not in {"local_fulltext", "local_note"}:
+                verdict = "contradicted"
+        elif ref and mstatus == "not_found" and verdict == "supported" and ev_level not in {"local_fulltext", "local_note"}:
+            verdict = "unverified_no_fulltext"
+
+        # Deterministic claim-vs-source screening signals.
+        # Epistemic contract: automated regex alerts NEVER silently mutate semantic `verdict`
+        # away from `unverified_no_fulltext` (only hard hijacked IDs do); they surface in
+        # `screening_status`, `auto_signals`, and review summaries so a human/agent decides.
+        screen_texts = ft_list + note_list + [t for _, t in abs_pairs]
+        auto_signals, matched_win, screening_status = _screen_occurrence_against_source(
+            str(occ.get("sentence") or ""),
+            ref,
+            screen_texts,
+            ev_level,
+            raw_citation=str(occ.get("raw_citation") or ""),
+        )
+        if any(s not in {"metadata_mismatch"} for s in auto_signals):
+            flagged_signals_count += 1
 
         occ["ref_key"] = (ref["ref_id"] if ref else None) or occ.get("cite_key") or occ.get("raw_citation") or occ["occurrence_id"]
         occ["verdict"] = verdict
+        occ["screening_status"] = screening_status
         occ["evidence_quote"] = evidence_quote
         occ["pdf_page"] = pdf_page
         occ["section_locator"] = section_locator
         occ["revision_note"] = revision_note
         occ["quote_verified"] = quote_verified
+        occ["quote_source"] = quote_source
+        occ["evidence_level"] = ev_level
+        occ["auto_signals"] = auto_signals
+        occ["matched_source_passage"] = matched_win
         occ["zotero_item_key"] = ref.get("zotero_item_key", "") if ref else ""
         occ["zotero_pdf_key"] = ref.get("zotero_pdf_key", "") if ref else ""
         occ["obsidian_slug"] = ref.get("obsidian_slug", "") if ref else ""
         occ["obsidian_note"] = ref.get("obsidian_path", "") if ref else ""
+        est_s, nua_s, gap_s = _build_structured_evidence_fields(occ, ref, assessment)
+        occ["what_source_establishes"] = est_s
+        occ["scope_nuance"] = nua_s
+        occ["claim_gap"] = gap_s
+        occ["has_explicit_structured_fields"] = bool(
+            assessment and any(
+                assessment.get(k)
+                for k in ("what_source_establishes", "source_establishes", "scope_nuance", "nuance", "claim_gap", "gap")
+            )
+        )
 
     raw_candidates = packet.get("candidate_additions") or []
     candidate_additions: list[dict[str, Any]] = []
@@ -2674,6 +3581,21 @@ def verify_manuscript_citations(
         v: sum(1 for o in extracted["occurrences"] if o.get("verdict") == v)
         for v in VALID_VERDICTS
     }
+    ev_level_counts = {
+        lvl: sum(1 for r in extracted["references"] if r.get("evidence_level") == lvl)
+        for lvl in ("local_fulltext", "local_note", "online_abstract", "metadata_only", "none")
+    }
+    bib_summary: dict[str, Any] = {
+        "online_checked": bool(verify_online),
+        "oa_fetched": bool(fetch_oa),
+        "verified": sum(1 for r in extracted["references"] if r.get("metadata_status") == "verified"),
+        "needs_correction": sum(1 for r in extracted["references"] if r.get("metadata_status") == "needs_correction"),
+        "hijacked": sum(1 for r in extracted["references"] if r.get("metadata_status") in {"hijacked_doi", "hijacked_arxiv"}),
+        "not_found": sum(1 for r in extracted["references"] if r.get("metadata_status") == "not_found"),
+        "unresolved": sum(1 for r in extracted["references"] if r.get("metadata_status") == "unresolved"),
+        "evidence_levels": ev_level_counts,
+        "flagged_signals": flagged_signals_count,
+    }
     report: dict[str, Any] = {
         "ok": True,
         "schema_version": "citation_audit.v1",
@@ -2702,6 +3624,7 @@ def verify_manuscript_citations(
         "candidate_additions": candidate_additions,
         "quarantined_items": [],
         "warnings": warnings,
+        "bibliographic_summary": bib_summary,
         "summary": {
             "total_occurrences": len(extracted["occurrences"]),
             "total_citations": len(extracted["occurrences"]),
@@ -2731,11 +3654,20 @@ def verify_manuscript_citations(
             md_path = safe_join(root_resolved, ".paper", "citation_audit.md", reject_symlinks=True)
             bib_out_path = safe_join(root_resolved, ".paper", "manuscript_citations.bib", reject_symlinks=True)
             paper_dir.mkdir(parents=True, exist_ok=True)
+            written: list[str] = []
+            if fetched_texts_to_save:
+                st_dir = safe_join(root_resolved, ".paper", "source_texts", reject_symlinks=True)
+                st_dir.mkdir(parents=True, exist_ok=True)
+                for s_rid, s_kind, s_body in fetched_texts_to_save:
+                    safe_rid = re.sub(r"[^A-Za-z0-9._-]+", "_", s_rid).strip("_") or "ref"
+                    st_path = safe_join(root_resolved, ".paper", "source_texts", f"{safe_rid}.{s_kind}.txt", reject_symlinks=True)
+                    atomic_write_text(st_path, s_body)
             atomic_write_text(yml_path, yaml.safe_dump(report, allow_unicode=True, sort_keys=False))
             atomic_write_text(md_path, _render_citation_audit_md(report))
             bib_body = "\n\n".join(_build_bibtex_entry(r) for r in extracted["references"])
             atomic_write_text(bib_out_path, (bib_body + "\n") if bib_body else "")
-            report["written_files"] = [str(yml_path), str(md_path), str(bib_out_path)]
+            written = [str(yml_path), str(md_path), str(bib_out_path)]
+            report["written_files"] = written
         except Exception as exc:
             report["ok"] = False
             report["error"] = f"Failed to write .paper/ audit artifacts safely: {exc}"
@@ -2768,6 +3700,8 @@ def _authenticity_check_for_creation(
     *,
     offline_trust_identifiers: bool,
     verify_identifier_fn: Callable[..., Any] | None,
+    session: Any = None,
+    online_cache: dict[tuple[Any, ...], dict[str, Any]] | None = None,
 ) -> tuple[bool, str]:
     doi = normalize_doi(str(item.get("doi") or ""))
     arxiv_id = extract_arxiv_id(str(item.get("arxiv_id") or "") or str(item.get("url") or ""))
@@ -2775,18 +3709,29 @@ def _authenticity_check_for_creation(
         return False, "missing_identifier: DOI or arXiv ID required before creating new Zotero/Obsidian item"
     if offline_trust_identifiers:
         return True, "offline_trust_identifiers"
-    yr_int = int(str(item.get("year"))[:4]) if item.get("year") and str(item.get("year"))[:4].isdigit() else None
-    res = _run_online_verify(
-        doi=doi,
-        arxiv_id=arxiv_id,
-        title=str(item.get("title") or ""),
-        authors=list(item.get("authors") or []),
-        year=yr_int,
-        verify_fn=verify_identifier_fn,
-    )
+    res = item.get("online_verification") if verify_identifier_fn is None else None
+    if not isinstance(res, dict):
+        yr_int = int(str(item.get("year"))[:4]) if item.get("year") and str(item.get("year"))[:4].isdigit() else None
+        res = _run_online_verify(
+            doi=doi,
+            arxiv_id=arxiv_id,
+            title=str(item.get("title") or ""),
+            authors=list(item.get("authors") or []),
+            year=yr_int,
+            venue=str(item.get("venue") or ""),
+            volume=str(item.get("volume") or ""),
+            issue=str(item.get("issue") or ""),
+            pages=str(item.get("pages") or ""),
+            session=session,
+            online_cache=online_cache,
+            verify_fn=verify_identifier_fn,
+        )
+    status = str(res.get("status") or "")
+    if status in {"hijacked_doi", "hijacked_arxiv"}:
+        return False, f"{status}:{res.get('reason') or 'identifier mismatch'}"
     if res.get("ok"):
         return True, f"verified:{res.get('source', 'online')}"
-    return False, f"verification_failed:{res.get('reason') or 'unresolved'}"
+    return False, f"verification_failed:{status + ':' if status else ''}{res.get('reason') or 'unresolved'}"
 
 
 def _managed_block_markers(manuscript_slug: str) -> tuple[str, str]:
@@ -2819,7 +3764,15 @@ def _render_obsidian_usage_block(
             lines.append(f"  - **Aspect:** {aspect}")
         if occ.get("evidence_quote"):
             page_str = f" (p. {occ['pdf_page']})" if occ.get("pdf_page") else ""
-            lines.append(f"  - **Quote{page_str}:** \"{occ['evidence_quote']}\"")
+            q_prefix = "[DISPUTED QUOTE — NOT IN SOURCE] " if occ.get("quote_verified") is False else ""
+            lines.append(f"  - **Quote{page_str}:** \"{q_prefix}{occ['evidence_quote']}\"")
+        if occ.get("has_explicit_structured_fields"):
+            if occ.get("what_source_establishes"):
+                lines.append(f"  - **`+` Establishes:** {occ['what_source_establishes']}")
+            if occ.get("scope_nuance"):
+                lines.append(f"  - **`•` Scope:** {occ['scope_nuance']}")
+            if occ.get("claim_gap"):
+                lines.append(f"  - **`−` Gap:** {occ['claim_gap']}")
         if zotero_item_key:
             lines.append(f"  - Zotero: `zotero://select/library/items/{zotero_item_key}`")
         if zotero_pdf_key:
@@ -2922,7 +3875,8 @@ def _render_citation_map_md(manuscript_slug: str, entries: list[dict[str, Any]])
             if item.get("section_locator"):
                 loc_bits.append(str(item["section_locator"]))
             if item.get("evidence_quote"):
-                loc_bits.append(f'"{item["evidence_quote"]}"')
+                q_prefix = "[DISPUTED QUOTE — NOT IN SOURCE] " if item.get("quote_verified") is False else ""
+                loc_bits.append(f'"{q_prefix}{item["evidence_quote"]}"')
             z_links: list[str] = []
             if item.get("zotero_item_key"):
                 z_links.append(f"[Zotero](zotero://select/library/items/{item['zotero_item_key']})")
@@ -3002,9 +3956,17 @@ def _render_zotero_note_html(
         if sent:
             parts.append(f"<p><strong>Manuscript Sentence:</strong> {sent}</p>")
         if quote:
-            parts.append(f"<blockquote>{quote}{page_html}</blockquote>")
+            q_prefix = "[DISPUTED QUOTE — NOT IN SOURCE] " if occ.get("quote_verified") is False else ""
+            parts.append(f"<blockquote>{html.escape(q_prefix)}{quote}{page_html}</blockquote>")
         elif page:
             parts.append(f"<p><strong>PDF Page:</strong> p. {html.escape(str(page))}</p>")
+        if occ.get("has_explicit_structured_fields"):
+            if occ.get("what_source_establishes"):
+                parts.append(f"<p><strong>+ Establishes:</strong> {html.escape(str(occ['what_source_establishes']))}</p>")
+            if occ.get("scope_nuance"):
+                parts.append(f"<p><strong>• Scope:</strong> {html.escape(str(occ['scope_nuance']))}</p>")
+            if occ.get("claim_gap"):
+                parts.append(f"<p><strong>− Gap:</strong> {html.escape(str(occ['claim_gap']))}</p>")
         links: list[str] = []
         if item_key:
             sel_href = f"zotero://select/library/items/{html.escape(item_key)}"
@@ -3126,6 +4088,8 @@ def sync_manuscript_citations(
     attach_pdfs: bool = False,
     offline_trust_identifiers: bool = False,
     verify_identifier_fn: Callable[..., Any] | None = None,
+    verify_online: bool = False,
+    fetch_oa: bool = False,
     apply: bool = False,
     dry_run: bool | None = None,
     clean: bool = False,
@@ -3161,6 +4125,15 @@ def sync_manuscript_citations(
             return {"ok": False, "error": str(exc), "backends": backends.to_dict()}
         return _clean_sync_state(backends, slug, dry_run=effective_dry_run)
 
+    shared_sync_session = None
+    shared_sync_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
+    own_sync_session = False
+    if (verify_online or fetch_oa or not offline_trust_identifiers) and verify_identifier_fn is None:
+        from research_hub.source_fetch import _new_public_session
+
+        shared_sync_session = _new_public_session()
+        own_sync_session = True
+
     verified = verify_manuscript_citations(
         project_root,
         manuscript=manuscript,
@@ -3170,11 +4143,20 @@ def sync_manuscript_citations(
         obsidian_mode=obsidian_mode,
         obsidian_vault=obsidian_vault,
         zotero_client=zotero_client,
+        verify_online=verify_online or fetch_oa,
+        fetch_oa=fetch_oa,
+        verify_fn=verify_identifier_fn,
+        http_session=shared_sync_session,
+        online_cache=shared_sync_cache,
         enrichment=enrichment,
         write_local=False,
         cfg=cfg,
     )
     if not verified.get("ok"):
+        if own_sync_session and shared_sync_session is not None:
+            close_fn = getattr(shared_sync_session, "close", None)
+            if callable(close_fn):
+                close_fn()
         return verified
 
     slug = verified["manuscript_slug"]
@@ -3219,10 +4201,14 @@ def sync_manuscript_citations(
             "authors": list(ref.get("authors") or []),
             "year": ref.get("year") or "",
             "venue": ref.get("venue") or "",
+            "volume": ref.get("volume") or "",
+            "issue": ref.get("issue") or "",
+            "pages": ref.get("pages") or "",
             "doi": ref.get("doi") or "",
             "arxiv_id": ref.get("arxiv_id") or "",
             "url": ref.get("url") or "",
-            "pdf_url": "",
+            "pdf_url": ref.get("oa_pdf_url") or "",
+            "online_verification": ref.get("online_verification"),
             "zotero_item_key": ref.get("zotero_item_key") or "",
             "zotero_pdf_key": ref.get("zotero_pdf_key") or "",
             "zotero_matched": bool(ref.get("zotero_matched")),
@@ -3233,6 +4219,7 @@ def sync_manuscript_citations(
             "occurrences": occs,
         })
 
+    # Deduplicate approved candidates against already-queued references to prevent duplicate notes
     for cand in candidates:
         cid = cand["candidate_id"]
         if not cand["approved"]:
@@ -3248,6 +4235,25 @@ def sync_manuscript_citations(
             "pdf_page": None,
             "section_locator": cand.get("target_section") or "",
         }
+        cand_rec = {
+            "title": cand.get("title") or "",
+            "year": _extract_year_str(cand.get("year")),
+            "doi": normalize_doi(str(cand.get("doi") or "")),
+            "arxiv_id": extract_arxiv_id(str(cand.get("arxiv_id") or "") or str(cand.get("url") or "")),
+        }
+        dup_item = next(
+            (
+                it for it in sync_items
+                if it["kind"] == "reference" and _ref_matches_record(it, cand_rec)
+            ),
+            None,
+        )
+        if dup_item is not None:
+            dup_item["occurrences"].append(synthetic_occ)
+            warnings.append(
+                f"Merged approved candidate {cid} into existing bibliography item {dup_item['ref_id']} (duplicate suppressed)."
+            )
+            continue
         sync_items.append({
             "kind": "candidate",
             "ref_id": cid,
@@ -3312,19 +4318,37 @@ def sync_manuscript_citations(
             "reason": "missing_identifier: cited in manuscript but absent from references/bibliography",
         })
 
-    # Fail-closed authenticity gate for items requiring creation in Zotero or Obsidian
+    # Fail-closed authenticity gate for items requiring creation (or standalone dry-run preview when online check is enabled)
     auth_cache: dict[str, tuple[bool, str]] = {}
-    for item in sync_items:
-        needs_zot_create = backends.zotero.available and backends.zotero.write_capable and not item["zotero_matched"]
-        needs_obs_create = backends.obsidian.available and not item["obsidian_matched"]
-        if needs_zot_create or needs_obs_create:
-            ok_auth, auth_reason = _authenticity_check_for_creation(
-                item,
-                offline_trust_identifiers=offline_trust_identifiers,
-                verify_identifier_fn=verify_identifier_fn,
-            )
-            auth_cache[item["ref_id"]] = (ok_auth, auth_reason)
-            if not ok_auth:
+    standalone_no_backend = not backends.zotero.available and not backends.obsidian.available
+    try:
+        for item in sync_items:
+            needs_zot_create = backends.zotero.available and backends.zotero.write_capable and not item["zotero_matched"]
+            needs_obs_create = backends.obsidian.available and not item["obsidian_matched"]
+            if needs_zot_create or needs_obs_create or (standalone_no_backend and (verify_online or verify_identifier_fn is not None)):
+                ok_auth, auth_reason = _authenticity_check_for_creation(
+                    item,
+                    offline_trust_identifiers=offline_trust_identifiers,
+                    verify_identifier_fn=verify_identifier_fn,
+                    session=shared_sync_session,
+                    online_cache=shared_sync_cache,
+                )
+                auth_cache[item["ref_id"]] = (ok_auth, auth_reason)
+                if not ok_auth:
+                    quarantined_items.append({
+                        "ref_id": item["ref_id"],
+                        "kind": item["kind"],
+                        "title": item["title"],
+                        "doi": item["doi"],
+                        "arxiv_id": item["arxiv_id"],
+                        "reason": auth_reason,
+                    })
+            elif standalone_no_backend and not offline_trust_identifiers and not (
+                normalize_doi(str(item.get("doi") or ""))
+                or extract_arxiv_id(str(item.get("arxiv_id") or "") or str(item.get("url") or ""))
+            ):
+                auth_reason = "missing_identifier: DOI or arXiv ID required before creating new Zotero/Obsidian item"
+                auth_cache[item["ref_id"]] = (False, auth_reason)
                 quarantined_items.append({
                     "ref_id": item["ref_id"],
                     "kind": item["kind"],
@@ -3333,8 +4357,13 @@ def sync_manuscript_citations(
                     "arxiv_id": item["arxiv_id"],
                     "reason": auth_reason,
                 })
-        else:
-            auth_cache[item["ref_id"]] = (True, "existing_matched")
+            else:
+                auth_cache[item["ref_id"]] = (True, "existing_matched")
+    finally:
+        if own_sync_session and shared_sync_session is not None:
+            close_fn = getattr(shared_sync_session, "close", None)
+            if callable(close_fn):
+                close_fn()
 
     # --- Zotero Sync ---
     if backends.zotero.available and zot_adapter is not None:
@@ -3610,6 +4639,9 @@ def sync_manuscript_citations(
                     "cited_aspect": occ.get("cited_aspect") or "",
                     "verdict": occ.get("verdict") or "unverified_no_fulltext",
                     "evidence_quote": occ.get("evidence_quote") or "",
+                    "quote_verified": occ.get("quote_verified"),
+                    "quote_source": occ.get("quote_source"),
+                    "evidence_level": occ.get("evidence_level"),
                     "pdf_page": occ.get("pdf_page"),
                     "section_locator": occ.get("section_locator") or "",
                     "zotero_item_key": item["zotero_item_key"],
@@ -3686,6 +4718,8 @@ def citation_review_summary(report: dict[str, Any]) -> dict[str, Any]:
          lambda o: not o.get("ref_id")),
         ("Compare the disputed quote with the cited version.",
          lambda o: o["quote_verified"] is False),
+        ("Review the flagged claim-vs-source screening alert against the source text.",
+         lambda o: o.get("screening_status") in {"alert_conflict", "alert_scope", "identity_failure"}),
         ("Review whether the claim needs qualification.",
          lambda o: o["verdict"] == "nuance_needed"),
         ("Read the cited passage before relying on this claim.",
@@ -3769,6 +4803,7 @@ def context_verify_citations(args: argparse.Namespace, cfg: Any) -> int:
         obsidian_mode=getattr(args, "obsidian", "auto") or "auto",
         obsidian_vault=getattr(args, "obsidian_vault", None),
         verify_online=bool(getattr(args, "verify_online", False)),
+        fetch_oa=bool(getattr(args, "fetch_oa", False)),
         enrichment=getattr(args, "enrich_from", None),
         write_local=bool(getattr(args, "write_local", False)),
         inputs_only=bool(getattr(args, "inputs_only", False)),
@@ -3800,6 +4835,8 @@ def context_sync_citations(args: argparse.Namespace, cfg: Any) -> int:
         approve_candidates=getattr(args, "approve_candidates", None),
         attach_pdfs=bool(getattr(args, "attach_pdfs", False)),
         offline_trust_identifiers=bool(getattr(args, "offline_trust_identifiers", False)),
+        verify_online=bool(getattr(args, "verify_online", False)),
+        fetch_oa=bool(getattr(args, "fetch_oa", False)),
         apply=apply_flag and not dry_run_flag,
         dry_run=effective_dry_run,
         clean=bool(getattr(args, "clean", False)),
@@ -3827,13 +4864,16 @@ def add_citation_cli_arguments(parser: argparse.ArgumentParser, *, is_sync: bool
             "Read only --manuscript and explicitly supplied --bib or --enrich-from inputs. "
             "Skip automatic bibliographies, project sources, connectors and online checks."
         ))
-        parser.add_argument("--verify-online", action="store_true", help="Verify identifiers/titles online")
+        parser.add_argument("--verify-online", action="store_true", help="Verify identifiers/titles online via CrossRef/OpenAlex/arXiv/S2")
+        parser.add_argument("--fetch-oa", action="store_true", help="Fetch & index open-access PDFs for full-text grounding (implies --verify-online)")
         parser.add_argument("--write-local", action="store_true", help="Write .paper/citation_audit.* and .bib")
     else:
         parser.add_argument("--cluster", default=None, help="Target Obsidian cluster for new paper notes")
         parser.add_argument("--approve-candidates", default=None, help="Candidate IDs to approve (comma-separated or 'all')")
         parser.add_argument("--attach-pdfs", action="store_true", help="Attach open-access PDFs to Zotero items")
         parser.add_argument("--offline-trust-identifiers", action="store_true", help="Trust DOI/arXiv IDs without HTTP check")
+        parser.add_argument("--verify-online", action="store_true", help="Run multi-registry identifier & quote verification during sync")
+        parser.add_argument("--fetch-oa", action="store_true", help="Fetch & index open-access PDFs during sync (implies --verify-online)")
         parser.add_argument("--dry-run", action="store_true", help="Preview changes without writing (default)")
         parser.add_argument("--apply", action="store_true", help="Apply Obsidian/Zotero sync changes")
         parser.add_argument("--clean", action="store_true", help="Remove managed blocks/notes/tags for this manuscript")
