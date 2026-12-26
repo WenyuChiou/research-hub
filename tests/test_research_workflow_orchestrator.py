@@ -203,6 +203,25 @@ def test_tool_adapters_cover_each_stage_and_capability_fallback():
     assert "elicitation" in adapters.lower()
     assert "chat/CLI fallback" in adapters
     assert "Never put credentials" in adapters
+    row = next(line for line in adapters.splitlines() if line.startswith("| Human decision |"))
+    assert "acceptance lacks exact-action authorization" in row
+
+
+def test_fallback_prompts_keep_acceptance_gated():
+    for filename, heading in (
+        ("tool-adapters.md", "MCP interaction contract"),
+        ("workflow-contract.md", "Degraded operation"),
+    ):
+        text = (SKILL / "references" / filename).read_text(encoding="utf-8")
+        section = text.split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+        guidance = " ".join(section.split())
+        assert "Chat and MCP prompts collect the choice" in guidance
+        assert "For `accept`, keep the gate pending" in guidance
+        assert "verified signed policy checkpoint for this gate and exact action hash" in guidance
+        assert "`workflow decide --interactive`" in guidance
+        assert "types `accept <exact-action-hash>` at a local TTY" in guidance
+        for outcome in ("decline", "revise", "cancel"):
+            assert f"`{outcome}`" in guidance
 
 
 def test_skill_and_installer_mirror_are_byte_identical():

@@ -85,10 +85,16 @@ unavailable, never the credential value.
 
 ## Degraded operation
 
-If structured MCP elicitation is unavailable, ask the same decision in chat or
-CLI and record the outcome. If a source/tool is unavailable, use a predeclared
-adapter fallback only when it preserves the research scope and validation; else
-set `blocked` with the missing capability and recovery condition.
+If structured MCP elicitation is unavailable, present the same decision packet
+in chat or the CLI. Chat and MCP prompts collect the choice. Record `decline`,
+`revise` or `cancel` for the pending action. For `accept`, keep the gate pending
+until a verified signed policy checkpoint for this gate and exact action hash
+confirms approval or the researcher runs `workflow decide --interactive` and
+types `accept <exact-action-hash>` at a local TTY.
+
+If a source or tool is unavailable, use a predeclared fallback only when it
+preserves research scope and validation. Otherwise set `blocked` with the
+missing capability and recovery condition.
 
 ## Executable state-manager invariants
 

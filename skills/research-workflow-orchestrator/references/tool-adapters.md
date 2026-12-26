@@ -20,14 +20,18 @@ An adapter being installed does not authorize its write operations.
 1. Perform capability negotiation before selecting a server feature.
 2. If the client/server supports structured `elicitation` (or a negotiated
    successor such as MRTR), use a form for gate outcome and bounded fields.
-3. Always accept `accept`, `decline`, `revise`, and `cancel`; do not coerce a decline into
-   an error or automatic retry.
+3. Offer `accept`, `decline`, `revise`, and `cancel`. Honor a decline without retrying.
 4. If structured input is unavailable, use the chat/CLI fallback with the same
-   decision packet and record the decision in state.
+   decision packet.
 5. Show exact tool inputs for external or sensitive operations. Validate the
    returned result contract, apply a timeout, and log provenance.
 6. Never put credentials, cookies, OAuth tokens, or API keys in elicitation,
    prompts, logs, or workflow state. Use host-managed secrets.
+
+Chat and MCP prompts collect the choice. For `accept`, keep the gate pending
+until a verified signed policy checkpoint for this gate and exact action hash
+confirms approval or the researcher runs `workflow decide --interactive` and
+types `accept <exact-action-hash>` at a local TTY.
 
 ## Adapter fallbacks
 
@@ -38,7 +42,7 @@ An adapter being installed does not authorize its write operations.
 | Reference library | Zotero MCP/API | export a local preview file | the next step would overwrite/merge remote records without approval |
 | Notebook synthesis | NotebookLM adapter + brief verifier | local source-grounded synthesis | sources or generated claims cannot be audited |
 | Computation | repository-native command | documented local notebook/script | runtime/data/version is unknown |
-| Human decision | structured MCP elicitation | chat/CLI prompt | identity, scope, or outcome is ambiguous |
+| Human decision | structured MCP elicitation | chat/CLI prompt to collect the choice | identity, scope or outcome is ambiguous, or acceptance lacks exact-action authorization |
 | Release | GitHub/host API after approval | prepare commands/diff only | target branch, checks, or authorization is missing |
 
 ## Stage result envelope & Stage 5 run receipts
