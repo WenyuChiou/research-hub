@@ -1734,17 +1734,15 @@ def resume_workflow(path: str | Path, *, parent_only: bool = False) -> dict[str,
             or policy_decision.get("checkpoint_required") is not False
             or policy_decision.get("spawn_allowed") is not True
         ):
-            # Refuse the current attempt without making a transient slice boundary
-            # permanent. Only a fresh policy evaluation can allow a later resume.
-            advanceable_slice = (
-                policy_decision.get("schema_version") == 2
+            # A checkpoint can require maintenance or new evidence before it
+            # advances. Refuse this attempt and re-evaluate on the next one.
+            pending_checkpoint = (
+                policy_decision.get("schema_version") in (1, 2)
                 and policy_decision.get("decision") == "checkpoint"
-                and policy_decision.get("scope") == "slice"
-                and policy_decision.get("auto_continue") is True
                 and policy_decision.get("checkpoint_required") is True
                 and policy_decision.get("spawn_allowed") is False
             )
-            if idle and not advanceable_slice and (
+            if idle and not pending_checkpoint and (
                 policy_decision.get("decision") != "continue"
                 or policy_decision.get("checkpoint_required") is not False
             ):

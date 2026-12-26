@@ -46,11 +46,12 @@ cannot widen that boundary.
 ## Parent-only recovery
 
 Ordinary CLI and MCP resume require spawn permission when policy is configured.
-A spawn refusal alone leaves the workflow unchanged. For a clean, idle workflow,
-a v2 slice checkpoint with `auto_continue=true` also refuses resume without
-saving a permanent blocker. Resume never advances the checkpoint. Retry after
-the public checkpoint transition. The runtime evaluates the current policy
-again, and the executor still requires its own successful preflight.
+A spawn refusal alone leaves the workflow unchanged. A v1 or v2 checkpoint
+request also refuses resume without creating a permanent workflow blocker,
+even when a v2 slice still needs evidence. Resume never advances the checkpoint.
+Retry after the checkpoint owner has completed the required update or advance.
+The runtime checks policy again on each attempt. A policy stop still blocks
+an idle workflow, and the executor requires its own successful preflight.
 
 A saved blocker, including an old slice or generic policy message, cannot
 establish its own cause. Resolve it through its original authorized procedure.

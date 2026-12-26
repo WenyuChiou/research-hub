@@ -342,7 +342,8 @@ def test_standalone_external_result_resolves_only_its_bound_hold(tmp_path, other
 @pytest.mark.parametrize("hold", [
     None, "independent", "legacy", "reconcile_required", "gate", "external", "cancelled", "retry",
 ])
-def test_resume_across_linked_slice_advance(governed, hold, capsys):
+@pytest.mark.parametrize("late_evidence", [False, True])
+def test_resume_across_linked_slice_advance(governed, hold, late_evidence, capsys):
     from types import SimpleNamespace
     from agent_collab_harness import goals
     from research_hub.workspace.executor import check_policy, WorkspaceError
@@ -350,8 +351,9 @@ def test_resume_across_linked_slice_advance(governed, hold, capsys):
     path, checkpoint = governed
     workspace = SimpleNamespace(root=path.parent.parent, project_dir=lambda _: path.parent)
     goal = json.loads(checkpoint.read_bytes())
-    goal["task"]["evidence_refs"] = ["synthetic-fixture"]
-    checkpoint.write_text(json.dumps(goal), encoding="utf-8")
+    if not late_evidence:
+        goal["task"]["evidence_refs"] = ["synthetic-fixture"]
+        checkpoint.write_text(json.dumps(goal), encoding="utf-8")
     policy = json.loads(checkpoint.with_name("policy.json").read_bytes())
     blockers = {
         "independent": "Awaiting independent review",
@@ -381,7 +383,8 @@ def test_resume_across_linked_slice_advance(governed, hold, capsys):
     original = runtime.load_state(path)
     decision = runtime._evaluate_configured_policy(original)
     assert decision["decision"] == "checkpoint" and decision["scope"] == "slice"
-    assert decision["auto_continue"] is True and decision["spawn_allowed"] is False
+    assert decision["auto_continue"] is (not late_evidence)
+    assert decision["checkpoint_required"] is True and decision["spawn_allowed"] is False
     args = ["workflow", "resume", "--state", str(path), "--json"]
     prior = checkpoint.read_bytes()
     for extra in ([], ["--parent-only"], []):
@@ -395,6 +398,20 @@ def test_resume_across_linked_slice_advance(governed, hold, capsys):
         assert checkpoint.read_bytes() == prior
     after_refusal = path.read_bytes()
 
+    if late_evidence:
+        from agent_collab_harness.errors import HarnessValidationError
+
+        with pytest.raises(HarnessValidationError, match="advance not authorized"):
+            goals.advance_checkpoint(goal, policy, request_id="premature")
+        goal["task"]["evidence_refs"] = ["synthetic-fixture"]
+        checkpoint.write_text(json.dumps(goal), encoding="utf-8")
+        # Evidence permits the transition, never an executor start before it.
+        ready = runtime.resume_workflow(path)
+        assert not ready["ok"]
+        if hold is None:
+            assert ready["policy_decision"]["auto_continue"] is True
+        with pytest.raises(WorkspaceError):
+            check_policy(workspace, "local")
     advanced = goals.advance_checkpoint(goal, policy, request_id="synthetic-advance")
     assert advanced["slice_id"] == 1 and advanced["totals"] == goal["totals"]
     assert advanced["history"][0]["task_sha256"] == goals.canonical_sha256(goal["task"])
@@ -425,12 +442,11 @@ def test_resume_across_linked_slice_advance(governed, hold, capsys):
 
 
 @pytest.mark.parametrize("governed", [(4, 0, "execute")], indirect=True)
-@pytest.mark.parametrize("block", ["missing-evidence", "retry", "human"])
-def test_non_advanceable_policy_still_blocks(governed, block):
+@pytest.mark.parametrize("block", ["retry", "human"])
+def test_policy_stop_still_blocks(governed, block):
     path, checkpoint = governed
     goal = json.loads(checkpoint.read_bytes())
-    if block != "missing-evidence":
-        goal["task"]["evidence_refs"] = ["synthetic-fixture"]
+    goal["task"]["evidence_refs"] = ["synthetic-fixture"]
     if block == "retry":
         goal["task"]["same_failure_retries"] = 2
     if block == "human":
@@ -439,8 +455,61 @@ def test_non_advanceable_policy_still_blocks(governed, block):
     before = checkpoint.read_bytes()
     result = runtime.resume_workflow(path)
     assert not result["ok"] and result["policy_decision"]["auto_continue"] is False
+    assert result["policy_decision"]["decision"] == "stop"
     assert runtime.load_state(path)["status"] == "blocked"
     saved = path.read_bytes()
     assert not runtime.resume_workflow(path, parent_only=True)["ok"]
     assert not runtime.resume_workflow(path)["ok"]
     assert (path.read_bytes(), checkpoint.read_bytes()) == (saved, before)
+
+
+@pytest.mark.parametrize("governed", [(0, 0, "v1"), (0, 0, "execute")], indirect=True)
+@pytest.mark.parametrize("held", [False, True])
+def test_retry_after_transcript_checkpoint(governed, held):
+    from types import SimpleNamespace
+    from research_hub.workspace.executor import check_policy, WorkspaceError
+
+    path, checkpoint = governed
+    workspace = SimpleNamespace(root=path.parent.parent, project_dir=lambda _: path.parent)
+    envelope = json.loads(checkpoint.read_bytes())
+    task = envelope.get("task", envelope)
+    task["transcript_bytes"] = 100
+    checkpoint.write_text(json.dumps(envelope), encoding="utf-8")
+    _with_history(path, blocker="Awaiting independent review" if held else None)
+    before = path.read_bytes(), checkpoint.read_bytes()
+    for parent_only in (False, True, False):
+        result = runtime.resume_workflow(path, parent_only=parent_only)
+        assert not result["ok"] and result["policy_decision"]["decision"] == "checkpoint"
+        assert result["policy_decision"]["checkpoint_required"] is True
+        with pytest.raises(WorkspaceError):
+            check_policy(workspace, "local")
+        assert checkpoint.read_bytes() == before[1]
+    refused = path.read_bytes()
+
+    task["last_checkpoint_transcript_bytes"] = task["transcript_bytes"]
+    checkpoint.write_text(json.dumps(envelope), encoding="utf-8")
+    updated = checkpoint.read_bytes()
+    fresh = runtime._evaluate_configured_policy(runtime.load_state(path))
+    assert fresh["decision"] == "continue" and fresh["spawn_allowed"] is True
+    assert runtime.resume_workflow(path)["ok"] is (not held)
+    assert refused == before[0] and checkpoint.read_bytes() == updated
+    if held:
+        assert not runtime.resume_workflow(path, parent_only=True)["ok"]
+        with pytest.raises(WorkspaceError):
+            check_policy(workspace, "local")
+        assert path.read_bytes() == before[0]
+    else:
+        assert check_policy(workspace, "local") == fresh
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_checkpoint_refusal_is_transient_without_optional_engine(tmp_path, monkeypatch, version):
+    path = Path(runtime.initialize_workflow(tmp_path)["state_path"])
+    before = path.read_bytes()
+    decision = dict(schema_version=version, decision="checkpoint", checkpoint_required=True,
+                    spawn_allowed=False, reasons=["checkpoint_required:test"])
+    if version == 2:
+        decision.update(scope="slice", auto_continue=False)
+    monkeypatch.setattr(runtime, "_evaluate_configured_policy", lambda _: decision)
+    assert runtime.resume_workflow(path)["reason"] == "policy_blocked"
+    assert path.read_bytes() == before
