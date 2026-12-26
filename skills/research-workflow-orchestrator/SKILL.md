@@ -111,7 +111,11 @@ Options: accept / decline / revise / cancel
   presented and accepted.
 - `cancel`: record cancellation and stop the workflow cleanly.
 
-An `accept` is valid through a signed policy checkpoint, exact local-TTY hash confirmation, or—on non-TTY chat hosts/personal agents—an explicit user reply matching `APPROVE <action_hash_prefix>` (minimum 8 hex chars) printed in the decision packet. A bare actor label from an agent or MCP caller is never human authorization.
+Record `accept` only from a verified signed policy checkpoint for this gate
+and exact action hash, or through `workflow decide --interactive` when the
+researcher types `accept <exact-action-hash>` at a local TTY. A chat reply,
+hash prefix or actor label cannot authorize the action. Keep the gate pending
+until a supported confirmation is available.
 
 Approval is scoped to the described action. A later public, destructive, more
 expensive, or semantically different action needs a new decision.
@@ -191,8 +195,14 @@ All CLI operations accept `--json`. Migration is a dry run unless `--apply`
 is given; apply creates a backup and atomically replaces the state. Schema 1.0
 remains readable, while decisions and resume require migration to schema 1.1.
 
-The optional `agent-collab-harness` v0.4 policy/checkpoint layer is discovered
+The optional `agent-collab-harness` policy/checkpoint layer is discovered
 at runtime. If no policy is configured, research-hub keeps its standalone
 behavior. If a policy is configured but the package, policy, or checkpoint is
-unavailable, resume fails closed. `research-hub doctor --json` reports the
+unavailable, resume fails closed. Use matching policy and checkpoint versions.
+If `workflow resume --help` lists `--parent-only`, it checks idle running v2
+execution state without writing or granting executor access. It requires a
+clean or recovered workflow with no pending action, unresolved hold or active
+child. Only reserved reviewer capacity can excuse a spawn denial. Preserve
+independent review and resolve any existing blocker through its own procedure.
+`research-hub doctor --json` reports the
 integration as available, unavailable, or misconfigured.

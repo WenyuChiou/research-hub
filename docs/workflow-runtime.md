@@ -23,27 +23,59 @@ the 1.1 candidate, and atomically replaces the original.
 
 ## Optional public harness
 
-Set `RESEARCH_HUB_AGENT_POLICY` and, when needed,
-`RESEARCH_HUB_AGENT_CHECKPOINT` to consume the public
-`agent-collab-harness` v0.4.0 contract. Install the release asset from
-<https://github.com/WenyuChiou/agent-collab-skills/releases/tag/v0.4.0>.
-No policy means standalone operation.
+For governed operation set `RESEARCH_HUB_AGENT_POLICY` and supply the checkpoint
+at initialization through `--checkpoint` or `RESEARCH_HUB_AGENT_CHECKPOINT`.
+Keep the matching policy available on resume. The public `agent-collab-harness`
+validates the full matching policy and checkpoint pair, including signatures.
+V1 stores decisions at the top level. V2 stores them in `task.decisions`.
+A workflow with no recorded or configured policy or checkpoint runs standalone.
 A configured but unavailable or invalid engine fails closed and appears as
 `misconfigured` in doctor output.
 
 An `accept` decision is authoritative only when it comes from a signed public
 harness checkpoint (with trusted keys in `AGENT_COLLAB_HUMAN_KEYS_JSON`) or
 from a local TTY where the researcher types `accept <exact-action-hash>`.
-MCP never receives the local-TTY bypass. Decline, revise, and cancel remain
+A chat reply or hash prefix cannot provide that confirmation.
+MCP never receives the local-TTY confirmation. Decline, revise, and cancel remain
 direct human stop decisions and cannot broaden authority.
 
 For MCP, set the server-side `RESEARCH_HUB_WORKFLOW_ROOT`. Callers can access
 only `<trusted-root>/**/.research/workflow_state.yml`; a caller-provided path
 cannot widen that boundary.
 
+## Parent-only recovery
+
+Ordinary CLI and MCP resume require spawn permission when policy is configured.
+A spawn refusal alone leaves the workflow unchanged. A v1 or v2 checkpoint
+request also refuses resume without creating a permanent workflow blocker,
+even when a v2 slice still needs evidence. Resume never advances the checkpoint.
+Retry after the checkpoint owner has completed the required update or advance.
+The runtime checks policy again on each attempt. A policy stop still blocks
+an idle workflow, and the executor requires its own successful preflight.
+
+A saved blocker, including an old slice or generic policy message, cannot
+establish its own cause. Resolve it through its original authorized procedure.
+
+Use `workflow resume --parent-only --json` to check local continuation without
+writing state or starting work. This CLI option requires a validated v2
+`execute` task and a running workflow, zero active children, no blocker or
+pending action, clean or recovered status, and no unresolved blocked attempt.
+Review, wait, diagnosis, standalone and v1 inputs are ineligible. Policy must
+return an action-level continue with no reasons or required checkpoint.
+
+If spawning is allowed the check reports that decision unchanged. Otherwise,
+the only exception is required independent review reserving the remaining
+child slots below the effective cap. An omitted children_spawned counts as
+zero. The result retains `spawn_allowed=false` in that case. Success leaves
+all review, approval, checkpoint and ledger records unchanged. The generic
+workspace executor checks policy separately and cannot use a review task.
+
 ## Recovery semantics
 
-- Pending external action: block with `reconcile_required`; never replay it.
+- Never replay a pending external action. Governed recovery preserves the
+  pending record. Standalone crash recovery binds its reconciliation hold to
+  the pending action hash. Recording that exact result can lift only this hold.
+  Unrelated and older unbound blockers require separate resolution.
 - Completed action hash: reject duplicate preparation.
 - Decline or cancel: terminal non-success.
 - Revise: blocked until a replacement pending action with a new hash exists.

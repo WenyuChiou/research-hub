@@ -69,7 +69,7 @@ def dispatch_workflow(args) -> int:
                 _local_confirmation=local_confirmation,
             )
         elif command == "resume":
-            result = resume_workflow(args.state)
+            result = resume_workflow(args.state, parent_only=args.parent_only)
         elif command == "complete":
             result = complete_workflow(args.state)
         elif command == "migrate":
