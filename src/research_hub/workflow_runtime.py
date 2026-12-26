@@ -1502,10 +1502,11 @@ def decide_workflow(
             _require_valid(document, state_path=destination)
             if pending["gate"] == "release_authorization":
                 _verify_release_authorization_candidates(pending, state_path=destination)
-            policy_decision, checkpoint = _evaluate_configured_policy_and_checkpoint(document)
+            policy_decision, checkpoint, _ = _evaluate_configured_policy_and_checkpoint(document)
             checkpoint_decision = None
             if policy_decision and policy_decision["decision"] == "continue" and checkpoint:
-                for candidate in reversed(checkpoint.get("decisions", [])):
+                task = _checkpoint_task(checkpoint)
+                for candidate in reversed(task["decisions"]):
                     if (
                         candidate.get("gate") == pending["gate"]
                         and candidate.get("decision") == "approve"
@@ -1577,13 +1578,19 @@ def decide_workflow(
         return {"ok": outcome == "accept", "decision": decision, "state": document}
 
 
+def _checkpoint_task(checkpoint: dict[str, Any]) -> dict[str, Any]:
+    """Read only after public policy evaluation validates the full envelope."""
+    return checkpoint["task"] if checkpoint["schema_version"] == 2 else checkpoint
+
+
 def _evaluate_configured_policy_and_checkpoint(
     document: dict[str, Any],
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, int]:
+    """Return the decision, validated envelope and reserve from the same policy read."""
     checkpoint_ref = document.get("policy_checkpoint_ref")
     policy_path = os.environ.get(POLICY_ENV)
     if not checkpoint_ref and not policy_path and not document.get("policy_hash"):
-        return None, None
+        return None, None, 0
     if not policy_path:
         raise WorkflowContractError("workflow records a policy but RESEARCH_HUB_AGENT_POLICY is unset")
     status = harness_status(policy_path)
@@ -1611,15 +1618,53 @@ def _evaluate_configured_policy_and_checkpoint(
         )
     except Exception as exc:
         raise WorkflowContractError(f"policy evaluation failed closed: {exc}") from exc
-    return decision.to_dict(), checkpoint
+    return decision.to_dict(), checkpoint, policy.get("reviewer_reserve", 0)
 
 
 def _evaluate_configured_policy(document: dict[str, Any]) -> dict[str, Any] | None:
-    decision, _checkpoint = _evaluate_configured_policy_and_checkpoint(document)
+    decision, _, _ = _evaluate_configured_policy_and_checkpoint(document)
     return decision
 
 
-def resume_workflow(path: str | Path) -> dict[str, Any]:
+def _external_hold(action_hash: str) -> str:
+    return f"External action {action_hash} has an unknown outcome. Reconcile it before retrying."
+
+
+def _unreconciled_history(document: dict[str, Any]) -> bool:
+    # A blocked attempt without a matching result is ambiguous, including
+    # when the optional evidence_refs list is absent.
+    recorded = {item["action_hash"] for item in document["external_write_ledger"]}
+    return any(
+        entry["status"] == "blocked" and entry["action_hash"] not in recorded
+        for entry in document["attempt_history"]
+    )
+
+
+def _idle_parent_allowed(
+    decision: dict[str, Any] | None, checkpoint: dict[str, Any] | None, reserve: int,
+) -> bool:
+    """Use only the envelope and limits from the same successful evaluation."""
+    if not (
+        checkpoint and checkpoint["schema_version"] == 2
+        and decision and decision["schema_version"] == 2
+        and decision["decision"] == "continue" and decision["scope"] == "action"
+        and decision["checkpoint_required"] is False and decision["reasons"] == []
+        and checkpoint["action_kind"] == "execute" and checkpoint["requires_human"] is False
+        and checkpoint["task"]["status"] == "running"
+        and checkpoint["task"]["active_children"] == 0
+    ):
+        return False
+    if decision["spawn_allowed"] is True:
+        return True
+    cap = decision["effective_limits"]["max_children_per_parent"]
+    return (
+        decision["spawn_allowed"] is False and checkpoint["review_required"] is True
+        and reserve > 0 and cap - reserve <= checkpoint["task"].get("children_spawned", 0) < cap
+    )
+
+
+def resume_workflow(path: str | Path, *, parent_only: bool = False) -> dict[str, Any]:
+    """Resume local workflow state. Executor starts require their own policy check."""
     if _state_path_is_linked(path):
         raise WorkflowContractError(
             "workflow state path or project directory must not be a symlink or escape its workspace"
@@ -1632,6 +1677,21 @@ def resume_workflow(path: str | Path) -> dict[str, Any]:
             raise WorkflowContractError("migrate workflow state to 1.1 before resuming")
         if document["status"] in TERMINAL_STATUSES:
             return {"ok": False, "resumed": False, "reason": f"terminal:{document['status']}", "state": document}
+        unresolved = _unreconciled_history(document)
+        clean = document["recovery_status"] in {"clean", "recovered"} and not unresolved
+        idle = (
+            clean and document["status"] == "running" and document["blocker"] is None
+            and document["pending_action"] is None and document["pending_external_action"] is None
+        )
+        if parent_only:
+            decision, checkpoint, reserve = _evaluate_configured_policy_and_checkpoint(document)
+            # Read-only, including on success. Never infer recovery authority from blocker text.
+            allowed = idle and _idle_parent_allowed(decision, checkpoint, reserve)
+            result = {"ok": allowed, "resumed": allowed, "policy_decision": decision, "state": document}
+            if not allowed:
+                result["reason"] = "parent_resume_blocked"
+            return result
+        revision = False
         if (
             document["status"] == "blocked"
             and isinstance(document.get("blocker"), str)
@@ -1666,24 +1726,51 @@ def resume_workflow(path: str | Path) -> dict[str, Any]:
                     "reason": "replacement_acceptance_required",
                     "state": document,
                 }
+            revision = True
+
         policy_decision = _evaluate_configured_policy(document)
-        if policy_decision and (
-            policy_decision["decision"] != "continue"
-            or policy_decision.get("checkpoint_required")
-            or not policy_decision.get("spawn_allowed", False)
+        if policy_decision is not None and (
+            policy_decision.get("decision") != "continue"
+            or policy_decision.get("checkpoint_required") is not False
+            or policy_decision.get("spawn_allowed") is not True
         ):
-            document.update(
-                status="blocked",
-                blocker="Agent policy did not authorize resume: " + "; ".join(policy_decision["reasons"]),
-                recovery_status="blocked",
-                updated_at=_now(),
+            # Refuse the current attempt without making a transient slice boundary
+            # permanent. Only a fresh policy evaluation can allow a later resume.
+            advanceable_slice = (
+                policy_decision.get("schema_version") == 2
+                and policy_decision.get("decision") == "checkpoint"
+                and policy_decision.get("scope") == "slice"
+                and policy_decision.get("auto_continue") is True
+                and policy_decision.get("checkpoint_required") is True
+                and policy_decision.get("spawn_allowed") is False
             )
-            _atomic_write_yaml(destination, document)
-            return {"ok": False, "resumed": False, "policy_decision": policy_decision, "state": document}
+            if idle and not advanceable_slice and (
+                policy_decision.get("decision") != "continue"
+                or policy_decision.get("checkpoint_required") is not False
+            ):
+                document.update(
+                    status="blocked",
+                    blocker="Agent policy did not authorize resume: " + "; ".join(policy_decision["reasons"]),
+                    recovery_status="blocked",
+                    updated_at=_now(),
+                )
+                _atomic_write_yaml(destination, document)
+            return {"ok": False, "resumed": False, "reason": "policy_blocked",
+                    "policy_decision": policy_decision, "state": document}
+        if not revision and (document["status"] == "blocked" or document["blocker"] is not None):
+            return {"ok": False, "resumed": False, "reason": "blocked", "state": document}
+        # Keep the original standalone crash transition for a newly pending write.
+        standalone_crash = (
+            policy_decision is None and not unresolved and document["pending_external_action"] is not None
+            and document["recovery_status"] == "pending_external_action"
+            and document["status"] == "running" and document["pending_action"] is None
+        )
+        if not standalone_crash and (not clean or document["pending_external_action"] is not None):
+            return {"ok": False, "resumed": False, "reason": "reconcile_required", "state": document}
         if document.get("pending_external_action"):
             document.update(
                 status="blocked",
-                blocker="External action outcome is unknown; reconcile it before retrying.",
+                blocker=_external_hold(document["pending_external_action"]["action_hash"]),
                 recovery_status="reconcile_required",
                 updated_at=_now(),
             )
@@ -2151,6 +2238,17 @@ def record_external_result(path: str | Path, *, action_hash: str, result_ref: st
                 updated_at=_now(),
             )
         else:
+            # Only this locked, matching result transaction can lift the
+            # standalone hold. Resume never interprets a message as evidence.
+            if (
+                document["status"] == "blocked" and document["recovery_status"] == "reconcile_required"
+                and document["blocker"] == _external_hold(action_hash)
+                and pending is not None and pending["action_hash"] == action_hash
+                and document["pending_action"] is None and not _unreconciled_history(document)
+                and not document.get("policy_checkpoint_ref") and not document.get("policy_hash")
+                and not os.environ.get(POLICY_ENV)
+            ):
+                document.update(status="running", blocker=None)
             document.update(
                 pending_external_action=None,
                 recovery_status="clean",

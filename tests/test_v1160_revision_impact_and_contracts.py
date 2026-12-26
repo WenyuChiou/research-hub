@@ -142,4 +142,9 @@ def test_skills_data_parity_and_orchestrator_not_clause():
         assert (ROOT / "skills" / rel).read_bytes() == (ROOT / "src" / "research_hub" / "skills_data" / rel).read_bytes(), rel
     rwo = (ROOT / "skills" / "research-workflow-orchestrator" / "SKILL.md").read_text(encoding="utf-8")
     assert "NOT for single-step tasks" in rwo.split("---", 2)[1]
-    assert "APPROVE <action_hash_prefix>" in rwo
+    assert "APPROVE <action_hash_prefix>" not in rwo
+    approval = " ".join(rwo.split())
+    assert "verified signed policy checkpoint for this gate and exact action hash" in approval
+    assert "`workflow decide --interactive`" in approval
+    assert "`accept <exact-action-hash>` at a local TTY" in approval
+    assert "A chat reply, hash prefix or actor label cannot authorize the action." in approval
