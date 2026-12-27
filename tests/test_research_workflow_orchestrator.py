@@ -247,7 +247,8 @@ def test_interactive_accept_example_parses(path):
     assert "1 to 194 characters with no whitespace" in guidance
     assert "Omit the `human:` prefix" in guidance
     assert "nonempty rationale of up to 2000 characters" in guidance
-    assert "1 to 1000 characters with PowerShell `Read-Host`" in guidance
+    assert "one line of 1 to 200 characters" in guidance
+    assert "decision or evidence record" in guidance
     values = {
         "state": "Trial & QA (2)/.research/workflow_state.yml",
         "researcherId": "lee-42",
@@ -261,8 +262,7 @@ def test_interactive_accept_example_parses(path):
         command, = [s.strip() for s in block.splitlines() if "workflow decide" in s]
         assert command.startswith("research-hub workflow decide ")
         assert "Researcher ID (no whitespace or prefix)" in block
-        limit = 2000 if shell == "bash" else 1000
-        assert f"Rationale (1-{limit} characters)" in block
+        assert "Rationale (one line, 1-200 characters)" in block
         for key in values:
             if shell == "bash":
                 assert re.search(rf"IFS= read -r -p '[^']+' {key} &&", block)
