@@ -126,7 +126,9 @@ def _probe_codex_capability(deadline: float) -> dict:
 
 
 def check_policy(workspace, project_id: str) -> dict | None:
-    from research_hub.workflow_runtime import load_state, validate_state_document, _evaluate_configured_policy
+    from research_hub.workflow_runtime import (
+        _evaluate_configured_policy_and_checkpoint, _unreconciled_history, load_state, validate_state_document,
+    )
     path = safe_path(workspace.root, workspace.project_dir(project_id) / "workflow_state.yml", exists=True)
     try:
         state = load_state(path)
@@ -141,7 +143,14 @@ def check_policy(workspace, project_id: str) -> dict | None:
                 f"Workflow state validation failed: {findings[0]['path']}: {findings[0]['message']}",
                 "policy_blocked",
             )
-        decision = _evaluate_configured_policy(state)
+        if state.get("blocker") is not None or state.get("recovery_status") not in {"clean", "recovered"} or (
+            state.get("pending_external_action") is not None or _unreconciled_history(state)
+        ):
+            raise WorkspaceError("Unresolved workflow recovery blocks executor start", "policy_blocked")
+        decision, checkpoint, _ = _evaluate_configured_policy_and_checkpoint(state)
+        # This generic executor is never the independent reviewer.
+        if checkpoint and checkpoint["schema_version"] == 2 and checkpoint["action_kind"] != "execute":
+            raise WorkspaceError("Configured policy does not authorize executor start", "policy_blocked")
     except WorkspaceError:
         raise
     except (ValueError, OSError) as exc:

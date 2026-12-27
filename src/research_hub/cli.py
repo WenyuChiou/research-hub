@@ -449,6 +449,11 @@ def build_parser() -> argparse.ArgumentParser:
         workflow_child = workflow_sub.add_parser(workflow_command)
         workflow_child.add_argument("--state", default=".research/workflow_state.yml")
         workflow_child.add_argument("--json", action="store_true")
+        if workflow_command == "resume":
+            workflow_child.add_argument(
+                "--parent-only", action="store_true",
+                help="Check idle v2 execution state without writes or executor access. Preserve reviewer capacity.",
+            )
 
     workflow_decide = workflow_sub.add_parser("decide", help="Record an exact human decision")
     workflow_decide.add_argument("--state", default=".research/workflow_state.yml")
