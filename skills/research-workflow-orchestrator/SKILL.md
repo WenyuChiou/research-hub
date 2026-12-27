@@ -112,10 +112,44 @@ Options: accept / decline / revise / cancel
 - `cancel`: record cancellation and stop the workflow cleanly.
 
 Record `accept` only from a verified signed policy checkpoint for this gate
-and exact action hash, or through `workflow decide --interactive` when the
-researcher types `accept <exact-action-hash>` at a local TTY. A chat reply,
-hash prefix or actor label cannot authorize the action. Keep the gate pending
-until a supported confirmation is available.
+and exact action hash, or when the researcher runs one block below and
+types `accept <exact-action-hash>` at a local TTY. A chat reply, hash prefix
+or actor label cannot authorize the action. Keep the gate pending until a
+supported confirmation is available.
+
+Run one block unchanged at the project root. Enter values at the prompts,
+without shell quoting. Use the reviewed state file (normally
+`.research/workflow_state.yml`) and its full `pending_action.action_hash`
+(64 lowercase hexadecimal characters).
+
+Enter your stable researcher ID (for example, `lee-42`). Use 1 to 194 characters
+with no whitespace. Omit the `human:` prefix because the command adds it.
+Do not enter a display name. The schema requires a nonempty rationale of up
+to 2000 characters. In either shell, keep the rationale concise to avoid
+terminal truncation. Use one line of 1 to 200 characters. For more detail,
+refer to the decision or evidence record.
+
+**Bash**
+
+```bash
+IFS= read -r -p 'State path: ' state &&
+IFS= read -r -p 'Researcher ID (no whitespace or prefix): ' researcherId &&
+IFS= read -r -p 'Rationale (one line, 1-200 characters): ' reason &&
+IFS= read -r -p 'Full action hash: ' actionHash &&
+research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$researcherId" --rationale="$reason" --action-hash="$actionHash"
+```
+
+**PowerShell 7.3+**
+
+```powershell
+& {
+    $state = Read-Host 'State path'
+    $researcherId = Read-Host 'Researcher ID (no whitespace or prefix)'
+    $reason = Read-Host 'Rationale (one line, 1-200 characters)'
+    $actionHash = Read-Host 'Full action hash'
+    research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$researcherId" --rationale="$reason" --action-hash="$actionHash"
+}
+```
 
 Approval is scoped to the described action. A later public, destructive, more
 expensive, or semantically different action needs a new decision.
