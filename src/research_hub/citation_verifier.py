@@ -990,10 +990,12 @@ def _split_ref_segments_preserving_initials(text: str) -> list[str]:
     )
     protected = re.sub(r"\b(et\s+al)\.\s+", r"\1__DOT__ ", protected, flags=re.IGNORECASE)
     protected = re.sub(
-        r"\b(Proc|Trans|J|Rev|Phys|Chem|Biol|Res|Lett|Environ|Hydrol|Earth|Syst|Sci|Med|Clin|Comput|Int|Nat|Am|Soc|Vol|No|pp|ed|eds|St|Jr|Sr|Dr|Prof)\.\s+",
+        r"\b(Proc|Trans|Rev|Phys|Chem|Biol|Res|Lett|Environ|Hydrol|Earth|Syst|Sci|Med|Clin|Comput|Int|Nat|Am|Soc|Vol|No|pp|ed|eds|St|Jr|Sr|Dr|Prof)\.\s+",
         r"\1__DOT__ ",
         protected,
     )
+    # Protect bare "J." only when it starts a journal segment (not an author initial like "Smith J. Title.")
+    protected = re.sub(r"(?:^|(?<=\.\s)|(?<=\bIn\s))J\.\s+", "J__DOT__ ", protected)
     segs = [s.replace("__DOT__", ".").strip() for s in re.split(r"\.\s+", protected) if s.strip()]
     return segs
 
@@ -2067,14 +2069,23 @@ def _identifier_match(ref: dict[str, Any], rec: dict[str, Any]) -> bool | None:
     if ref_doi and rec_doi and ref_doi != rec_doi:
         return False
 
-    def arxiv(record: dict[str, Any]) -> str:
+    def arxiv_parts(record: dict[str, Any]) -> tuple[str, str]:
         url = str(record.get("url") or "")
         aid = extract_arxiv_id(str(record.get("arxiv_id") or (url if "arxiv.org/" in url else "")))
-        return re.sub(r"v\d+$", "", aid, flags=re.IGNORECASE) if aid else ""
+        if not aid:
+            return "", ""
+        m_v = re.search(r"(v\d+)$", aid, re.IGNORECASE)
+        ver = m_v.group(1).lower() if m_v else ""
+        base = re.sub(r"v\d+$", "", aid, flags=re.IGNORECASE).lower()
+        return base, ver
 
-    ref_arxiv, rec_arxiv = arxiv(ref), arxiv(rec)
-    if ref_arxiv and rec_arxiv:
-        return ref_arxiv.lower() == rec_arxiv.lower()
+    (ref_base, ref_ver), (rec_base, rec_ver) = arxiv_parts(ref), arxiv_parts(rec)
+    if ref_base and rec_base:
+        if ref_base != rec_base:
+            return False
+        if ref_ver and rec_ver and ref_ver != rec_ver:
+            return False
+        return True
     if ref_doi and rec_doi:
         return True
     return None
@@ -2221,7 +2232,7 @@ def _scan_workspace_sources(project_root: Path) -> list[dict[str, Any]]:
                     content = fpath.read_text(encoding="utf-8-sig")
                 except (OSError, UnicodeError):
                     continue
-                fm, _ = _parse_frontmatter_dict(content) if ext == ".md" else ({}, content)
+                fm, _ = _parse_frontmatter_dict(content) if ext in (".md", ".txt") else ({}, content)
                 if fm.get("fulltext") is True or str(fm.get("content_level") or "").lower() == "fulltext":
                     is_fulltext = True
             explicit_arx = extract_arxiv_id(str(fm.get("arxiv_id") or ""))
@@ -2242,6 +2253,7 @@ def _scan_workspace_sources(project_root: Path) -> list[dict[str, Any]]:
                 "year": _extract_year_str(fm.get("year")),
                 "text": content,
                 "is_fulltext": is_fulltext,
+                "truncated": bool(fm.get("truncated") or fm.get("oa_fulltext_partial")),
             })
     return corpus
 
@@ -2853,6 +2865,8 @@ def _build_structured_evidence_fields(
     bnote = str((ref or {}).get("bib_note") or "").strip()
     if bnote and bnote not in " ".join(scope_notes):
         scope_notes.append(f"Advisory bib note: {bnote}.")
+    if (ref or {}).get("oa_fulltext_partial"):
+        scope_notes.append("Note: OA PDF extraction reached page/character limit (partial full text).")
     scope_nuance = " ".join(scope_notes).strip()
 
     # − Claim gap / required action
@@ -3289,11 +3303,13 @@ def verify_manuscript_citations(
                     _ref_matches_record(ref, ws_src)
                     or (obs_hit and src_base == obs_hit["slug"].lower())
                     or (ref.get("cite_key") and ref["cite_key"].lower() == src_base)
-                    or (src_base == rid.lower())
+                    or (not re.fullmatch(r"ref-\d+", rid.lower()) and src_base == rid.lower())
                 )
                 if matched_ws and ws_src.get("text"):
                     if ws_src.get("is_fulltext"):
                         ft_texts.extend(_independent_passages(ws_src["text"]))
+                        if ws_src.get("truncated"):
+                            ref["oa_fulltext_partial"] = True
                     elif src_slug.endswith(".abstract"):
                         abs_texts.append(("online_abstract", ws_src["text"]))
                     else:
@@ -3329,11 +3345,40 @@ def verify_manuscript_citations(
                 ref["year_note"] = str(online_res.get("year_note") or "")
                 ref["author_note"] = str(online_res.get("author_note") or "")
                 ref["bib_note"] = str(online_res.get("bib_note") or "")
+                def _stable_source_stem(r_obj: dict[str, Any]) -> str:
+                    ck = str(r_obj.get("cite_key") or "").strip()
+                    if ck:
+                        return re.sub(r"[^A-Za-z0-9._-]+", "_", ck).strip("_") or "ref"
+                    doi_v = normalize_doi(str(r_obj.get("doi") or ""))
+                    if doi_v:
+                        return "doi_" + re.sub(r"[^A-Za-z0-9._-]+", "_", doi_v).strip("_")[:90]
+                    arx_v = extract_arxiv_id(str(r_obj.get("arxiv_id") or ""))
+                    if arx_v:
+                        return "arxiv_" + re.sub(r"[^A-Za-z0-9._-]+", "_", arx_v).strip("_")[:48]
+                    f_auth = (r_obj.get("authors") or [""])[0]
+                    return _slugify_stem(make_paper_slug(f_auth, r_obj.get("year") or "", r_obj.get("title") or rid))
+
+                def _with_source_frontmatter(r_obj: dict[str, Any], kind: str, body: str, *, truncated: bool = False) -> str:
+                    canon_obj = r_obj.get("canonical") or {}
+                    meta: dict[str, Any] = {
+                        "title": str(canon_obj.get("title") or r_obj.get("title") or ""),
+                        "doi": normalize_doi(str(canon_obj.get("doi") or r_obj.get("doi") or "")),
+                        "arxiv_id": extract_arxiv_id(str(canon_obj.get("arxiv_id") or r_obj.get("arxiv_id") or "")),
+                        "year": _extract_year_str(canon_obj.get("year") or r_obj.get("year")),
+                        "content_level": kind,
+                    }
+                    if truncated:
+                        meta["truncated"] = True
+                    fm_txt = yaml.safe_dump(meta, default_flow_style=False, allow_unicode=True, sort_keys=False).rstrip()
+                    return f"---\n{fm_txt}\n---\n\n{body}"
+
                 online_abs = str(online_res.get("abstract") or "").strip()
                 if online_abs and ref["metadata_status"] in {"verified", "needs_correction"}:
                     abs_texts.append(("online_abstract", online_abs))
                     if write_local:
-                        fetched_texts_to_save.append((rid, "abstract", online_abs))
+                        fetched_texts_to_save.append(
+                            (_stable_source_stem(ref), "abstract", _with_source_frontmatter(ref, "abstract", online_abs))
+                        )
                 if (
                     fetch_oa
                     and not ft_texts
@@ -3350,9 +3395,13 @@ def verify_manuscript_citations(
                     )
                     if oa_status.startswith("ok") and oa_text:
                         ft_texts.append(oa_text)
-                        ref["oa_fulltext_status"] = "fetched" if oa_status == "ok" else oa_status
+                        is_partial = oa_status == "ok_partial"
+                        ref["oa_fulltext_partial"] = is_partial
+                        ref["oa_fulltext_status"] = "fetched_partial" if is_partial else ("fetched" if oa_status == "ok" else oa_status)
                         if write_local:
-                            fetched_texts_to_save.append((rid, "fulltext", oa_text))
+                            fetched_texts_to_save.append(
+                                (_stable_source_stem(ref), "fulltext", _with_source_frontmatter(ref, "fulltext", oa_text, truncated=is_partial))
+                            )
                     else:
                         ref["oa_fulltext_status"] = oa_status
             else:
@@ -3458,7 +3507,15 @@ def verify_manuscript_citations(
                             quote_verified, quote_source = True, alabel
                             break
                 if quote_verified is None:
-                    if ft_list or note_list:
+                    if ft_list and ref.get("oa_fulltext_partial"):
+                        quote_warnings += 1
+                        warnings.append(
+                            f"OA PDF for {ref['ref_id']} ({occ['occurrence_id']}) was truncated at the extraction limit; "
+                            "cannot conclusively dispute quote without full PDF"
+                        )
+                        if verdict == "supported":
+                            verdict = "unverified_no_fulltext"
+                    elif ft_list or note_list:
                         quote_verified = False
                         quote_warnings += 1
                         warn_msg = (

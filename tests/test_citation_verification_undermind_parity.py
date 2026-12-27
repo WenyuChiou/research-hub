@@ -382,6 +382,11 @@ def test_analysis_verifier_catches_dict_key_numbers_source_results_and_claim_mis
 def test_p0_1_fetch_oa_fulltext_blocks_ssrf_redirects_and_streaming_oversize(monkeypatch):
     from research_hub import verify as vmod
 
+    monkeypatch.setattr(
+        "research_hub.source_fetch._resolve_host_addresses",
+        lambda host: ("93.184.216.34",) if host in {"example.org", "www.ebi.ac.uk"} else ("127.0.0.1",),
+    )
+
     # 1. Literal private / loopback IP blocked before any HTTP call
     mock_sess = MagicMock()
     txt, reason = vmod.fetch_oa_fulltext("http://127.0.0.1/secret.pdf", session=mock_sess)
@@ -415,8 +420,13 @@ def test_p0_1_fetch_oa_fulltext_blocks_ssrf_redirects_and_streaming_oversize(mon
     assert reason == "exceeds_max_pdf_bytes"
 
 
-def test_p0_1_fetch_oa_fulltext_europepmc_xml_fallback():
+def test_p0_1_fetch_oa_fulltext_europepmc_xml_fallback(monkeypatch):
     from research_hub.verify import fetch_oa_fulltext
+
+    monkeypatch.setattr(
+        "research_hub.source_fetch._resolve_host_addresses",
+        lambda host: ("93.184.216.34",),
+    )
 
     long_para = "Hydrological reservoir calibration across large-scale river basins requires consistent storage and outflow evaluation over multi-decadal observations. " * 10
     epmc_xml = (
@@ -842,3 +852,277 @@ def test_arxiv_atom_outage_falls_back_to_datacite_doi_and_catches_hijack(monkeyp
     assert r_hj.ok is False
     assert r_hj.status == "hijacked_arxiv"
     assert "POCS" in r_hj.reason
+
+
+# ---------------------------------------------------------------------------
+# Option B / Greptile Issue 1-10 regression tests
+# ---------------------------------------------------------------------------
+
+def test_greptile_1_wrong_authors_with_exact_title_fails_verification(monkeypatch):
+    def fake_http(method, url, client=None, **kw):
+        if "api.crossref.org/works/10.1000%2fexact" in url.lower():
+            return _mock_resp(200, json_data={
+                "message": {
+                    "DOI": "10.1000/exact",
+                    "title": ["Exact Hydrological Model Title Here"],
+                    "author": [{"family": "Smith", "given": "Jane"}],
+                    "issued": {"date-parts": [[2025]]},
+                    "container-title": ["Water Resources Research"],
+                }
+            }, url=url)
+        return _mock_resp(404, url=url)
+
+    monkeypatch.setattr("research_hub.verify.http_request", fake_http)
+    res = verify_reference_metadata(
+        title="Exact Hydrological Model Title Here",
+        authors=["Wrongauthor, X."],
+        year=2025,
+        doi="10.1000/exact",
+    )
+    assert res.ok is False
+    assert res.status == "needs_correction"
+    assert "authors" in res.field_mismatches
+
+
+def test_greptile_2_conflicting_doi_and_explicit_arxiv_id_rejected(monkeypatch):
+    atom_other = """<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <id>http://arxiv.org/abs/2305.00001v1</id>
+        <published>2023-05-01T00:00:00Z</published>
+        <title>Unrelated POCS Clustering Paper</title>
+        <summary>Clustering embeddings with projections onto convex sets across synthetic datasets for evaluation.</summary>
+        <author><name>Alice Example</name></author>
+      </entry>
+    </feed>"""
+
+    def fake_http(method, url, client=None, **kw):
+        if "api.crossref.org/works/10.1000%2frealpub" in url.lower():
+            return _mock_resp(200, json_data={
+                "message": {
+                    "DOI": "10.1000/realpub",
+                    "title": ["Hydrological Reservoir Optimization Study"],
+                    "author": [{"family": "Smith", "given": "Jane"}],
+                    "issued": {"date-parts": [[2025]]},
+                    "container-title": ["Water Resources Research"],
+                }
+            }, url=url)
+        if "export.arxiv.org/api/query" in url:
+            return _mock_resp(200, text=atom_other, url=url)
+        return _mock_resp(404, url=url)
+
+    monkeypatch.setattr("research_hub.verify.http_request", fake_http)
+    res = verify_reference_metadata(
+        title="Hydrological Reservoir Optimization Study",
+        authors=["Smith, J."],
+        year=2025,
+        doi="10.1000/realpub",
+        arxiv_id="2305.00001",
+    )
+    assert res.ok is False
+    assert res.status == "hijacked_arxiv"
+    assert "Conflicting identifiers" in res.reason
+
+    # Explicit conflicting arXiv DOI vs arXiv ID also rejected before network call
+    res2 = verify_reference_metadata(
+        title="Paper A",
+        doi="10.48550/arXiv.2401.00001",
+        arxiv_id="2401.00002",
+    )
+    assert res2.ok is False
+    assert res2.status == "hijacked_arxiv"
+
+
+def test_greptile_3_arxiv_explicit_version_preserved_and_nonexistent_rejected(monkeypatch):
+    def _atom(vid: str) -> str:
+        return f"""<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>http://arxiv.org/abs/2401.12345{vid}</id>
+            <published>2024-01-10T00:00:00Z</published>
+            <title>Versioned Preprint Paper</title>
+            <summary>Detailed evaluation of versioned scientific preprint behavior across multiple hydrological benchmark basins and years.</summary>
+            <author><name>Jane Smith</name></author>
+          </entry>
+        </feed>"""
+
+    seen_queries: list[str] = []
+
+    def fake_http(method, url, client=None, **kw):
+        if "export.arxiv.org/api/query" in url:
+            q = (kw.get("params") or {}).get("id_list", "")
+            seen_queries.append(q)
+            if q == "2401.12345v1":
+                return _mock_resp(200, text=_atom("v1"), url=url)
+            return _mock_resp(200, text=_atom("v2"), url=url)
+        return _mock_resp(404, url=url)
+
+    monkeypatch.setattr("research_hub.verify.http_request", fake_http)
+    r_v1 = verify_reference_metadata(title="Versioned Preprint Paper", authors=["Smith, J."], year=2024, arxiv_id="2401.12345v1")
+    assert r_v1.ok is True
+    assert r_v1.oa_pdf_url == "https://arxiv.org/pdf/2401.12345v1.pdf"
+    assert "2401.12345v1" in seen_queries
+
+    r_v99 = verify_reference_metadata(title="Versioned Preprint Paper", authors=["Smith, J."], year=2024, arxiv_id="2401.12345v99")
+    assert r_v99.ok is False
+    assert r_v99.status == "not_found"
+
+
+def test_greptile_4_cjk_titles_preserved_in_similarity():
+    assert _title_similarity("深層学習を用いた洪水予測モデル", "深層学習を用いた洪水予測モデル") == 100.0
+    assert _title_similarity("基於大型語言模型的水庫調度", "蛋白質折疊預測模型") < 65.0
+    # Japanese dakuten must not collapse voiced/unvoiced kana
+    assert _title_similarity("洪水予測モデル", "洪水予測モテル") < 100.0
+
+
+def test_greptile_5_7_9_session_adapter_send_stream_error_and_dns(monkeypatch):
+    import requests
+    from research_hub import verify as vmod
+
+    # DNS check MUST run even when caller supplies a session
+    monkeypatch.setattr("research_hub.source_fetch._resolve_host_addresses", lambda host: ("10.0.0.5",))
+    txt, reason = vmod.fetch_oa_fulltext("https://internal.example.org/paper.pdf", session=requests.Session())
+    assert txt == ""
+    assert reason == "blocked_unsafe_url"
+
+    # Real requests.Session MUST use adapter.send (never Session.resolve_redirects) on 3xx
+    monkeypatch.setattr("research_hub.source_fetch._resolve_host_addresses", lambda host: ("93.184.216.34",))
+    sess = requests.Session()
+    monkeypatch.setattr(sess, "resolve_redirects", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("resolve_redirects must not be called")))
+
+    class _FakeResp:
+        def __init__(self, status, headers=None, chunks=None, exc=None):
+            self.status_code = status
+            self.headers = headers or {}
+            self._chunks = chunks or []
+            self._exc = exc
+
+        def iter_content(self, chunk_size=65536):
+            for c in self._chunks:
+                yield c
+            if self._exc is not None:
+                raise self._exc
+
+        def close(self):
+            pass
+
+    class _FakeAdapter:
+        def __init__(self):
+            self.calls = 0
+
+        def send(self, prep, **kw):
+            self.calls += 1
+            if "redir.example.org" in prep.url:
+                return _FakeResp(302, headers={"Location": "https://bad.example.org/timeout.pdf"})
+            if "bad.example.org" in prep.url:
+                return _FakeResp(200, exc=requests.exceptions.ReadTimeout("dropped mid-stream"))
+            return _FakeResp(200, chunks=[b"%PDF-1.4\n" + b"x" * 200])
+
+    adapter = _FakeAdapter()
+    sess.mount("https://", adapter)
+    monkeypatch.setattr(vmod, "extract_pdf_bytes_text_with_meta", lambda raw, **_kw: ("word " * 100, False))
+    txt2, status2 = vmod.fetch_oa_fulltext(
+        "https://redir.example.org/start.pdf",
+        fallback_urls=["https://good.example.org/ok.pdf"],
+        session=sess,
+    )
+    assert status2 == "ok"
+    assert len(txt2.split()) == 100
+    assert adapter.calls == 3
+
+
+def test_greptile_6_scientific_notation_in_analysis_verifier(tmp_path):
+    (tmp_path / ".paper").mkdir()
+    (tmp_path / "results").mkdir()
+    (tmp_path / "results" / "metrics.json").write_text(json.dumps({"median_kge": 0.68}), encoding="utf-8")
+    (tmp_path / ".paper" / "claims.yml").write_text(
+        "schema_version: '1.0'\nclaims:\n"
+        "  - id: C_SCI\n"
+        "    text: 'Model achieved median KGE = 6.8e-1.'\n"
+        "    evidence_type: dataset_output\n    status: supported\n    evidence_artifacts: ['results/metrics.json']\n"
+        "  - id: C_BAD_DOT\n"
+        "    text: 'Model achieved median KGE = 0.12.'\n"
+        "    evidence_type: dataset_output\n    status: supported\n    evidence_artifacts: ['results/metrics.json']\n"
+        "  - id: C_BAD_SCI\n"
+        "    text: 'Model achieved median KGE = 1.2e-1.'\n"
+        "    evidence_type: dataset_output\n    status: supported\n    evidence_artifacts: ['results/metrics.json']\n",
+        encoding="utf-8",
+    )
+    report = verify_analysis(tmp_path)
+    mm = [f for f in report["findings"] if f["code"] == "RUNS.CLAIM_METRIC_MISMATCH"]
+    assert len(mm) == 2
+    msgs = " ".join(f["message"] for f in mm)
+    assert "C_BAD_DOT" in msgs
+    assert "C_BAD_SCI" in msgs
+    assert "C_SCI" not in msgs
+
+
+def test_greptile_8_source_texts_reorder_immunity(tmp_path):
+    proj = tmp_path / "reorder_proj"
+    st_dir = proj / ".paper" / "source_texts"
+    st_dir.mkdir(parents=True)
+    # Leftover file with positional name ref-1 belonging to Paper A (DOI 10.1000/aaa)
+    (st_dir / "ref-1.fulltext.txt").write_text(
+        "---\ntitle: Paper A\ndoi: 10.1000/aaa\ncontent_level: fulltext\n---\n\nText strictly from Paper A only.\n",
+        encoding="utf-8",
+    )
+    # Manuscript now has Paper B at position ref-1
+    ms = proj / "paper.md"
+    ms.write_text(
+        "# Intro\n\nSee Beta (2025).\n\n## References\n\n"
+        "Beta, B. (2025). Completely Different Paper B. Journal. https://doi.org/10.1000/bbb\n",
+        encoding="utf-8",
+    )
+    res = verify_manuscript_citations(proj, manuscript=ms, zotero_mode="off", obsidian_mode="off")
+    assert res["ok"] is True
+    assert res["references"][0]["evidence_level"] == "none"
+    assert res["references"][0]["has_local_fulltext"] is False
+
+
+def test_greptile_10_partial_pdf_does_not_falsely_dispute_unread_quote(monkeypatch, tmp_path):
+    proj = tmp_path / "partial_proj"
+    proj.mkdir()
+    ms = proj / "paper.md"
+    ms.write_text(
+        "# Results\n\nSee Smith (2025).\n\n## References\n\n"
+        "Smith, J. (2025). Long Monograph Paper. Journal. https://doi.org/10.1000/long\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "research_hub.verify.fetch_oa_fulltext",
+        lambda *_a, **_kw: ("Only the first thirty-five pages were extracted here. " * 20, "ok_partial"),
+    )
+    enr = {
+        "assessments": [{
+            "occurrence_id": "occ-1",
+            "verdict": "supported",
+            "pdf_page": 42,
+            "evidence_quote": "Quote located on page 42 beyond extraction cap.",
+        }]
+    }
+    res = verify_manuscript_citations(
+        proj, manuscript=ms, enrichment=enr, zotero_mode="off", obsidian_mode="off",
+        verify_online=True, fetch_oa=True, write_local=True,
+        verify_fn=lambda **_kw: {
+            "ok": True, "status": "verified", "source": "openalex",
+            "oa_pdf_url": "https://example.org/long.pdf",
+        },
+    )
+    occ = res["occurrences"][0]
+    assert res["references"][0]["oa_fulltext_partial"] is True
+    assert occ["quote_verified"] is None
+    assert occ["verdict"] == "unverified_no_fulltext"
+    assert "[DISPUTED QUOTE" not in occ["claim_gap"]
+    assert "page/character limit" in occ["scope_nuance"]
+
+    # Subsequent offline reload of saved truncated .fulltext.txt preserves partial flag & string pdf_page safety
+    res2 = verify_manuscript_citations(
+        proj, manuscript=ms, zotero_mode="off", obsidian_mode="off",
+        enrichment={"assessments": [{
+            "occurrence_id": "occ-1", "verdict": "supported", "pdf_page": "15",
+            "evidence_quote": "Quote on page 15 after character truncation.",
+        }]},
+    )
+    assert res2["references"][0]["oa_fulltext_partial"] is True
+    assert res2["occurrences"][0]["quote_verified"] is None
+    assert res2["occurrences"][0]["verdict"] == "unverified_no_fulltext"

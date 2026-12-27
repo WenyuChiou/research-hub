@@ -3205,7 +3205,7 @@ def _check_runs_gate(
                                 if len(parts) >= 2 and all(re.search(rf"\b{re.escape(p)}\b", cl_low) for p in parts):
                                     ordered_toks = r"([^.;\n]{0,35}?)".join(rf"\b{re.escape(p)}\b" for p in parts)
                                     pat = re.compile(
-                                        rf"(?:{ordered_toks})\)?\s*(?:(?:\([^)]{{0,15}}\)\s*)?(?:=|:|\b(?:of|is|was|reached|equals?)\b))\s*([-+]?\d+(?:\.\d+)?)\b",
+                                        rf"(?:{ordered_toks})\)?\s*(?:(?:\([^)]{{0,15}}\)\s*)?(?:=|:|\b(?:of|is|was|reached|equals?)\b))\s*([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)(?![a-z0-9_-]|\.\d)",
                                         re.IGNORECASE,
                                     )
                                     for pm in pat.finditer(cl_low):
@@ -3226,7 +3226,10 @@ def _check_runs_gate(
                                         raw_num = pm.groups()[-1]
                                         fv = _parse_float(raw_num)
                                         if fv is not None:
-                                            dec_places = len(raw_num.split(".", 1)[1]) if "." in raw_num else 0
+                                            if "e" in raw_num.lower():
+                                                dec_places = None
+                                            else:
+                                                dec_places = len(raw_num.split(".", 1)[1]) if "." in raw_num else 0
                                             cl_pairs.append((mk, fv, dec_places))
                             seen_pair: set[tuple[str, float]] = set()
                             for item_p in cl_pairs:

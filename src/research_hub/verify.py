@@ -461,9 +461,35 @@ def _fold_umlauts_and_accents(text: str) -> str:
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
 
 
+def _fold_diacritics_preserve_unicode(text: str) -> str:
+    s = (
+        (text or "").replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+        .replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue")
+        .replace("ß", "ss")
+        .replace("ø", "o").replace("Ø", "O")
+        .replace("ł", "l").replace("Ł", "L")
+        .replace("æ", "ae").replace("Æ", "AE")
+        .replace("œ", "oe").replace("Œ", "OE")
+        .replace("đ", "d").replace("Đ", "D")
+        .replace("ð", "d").replace("Ð", "D")
+        .replace("þ", "th").replace("Þ", "TH")
+        .replace("ı", "i")
+    )
+    # Strip combining diacritics only from Latin characters so Japanese dakuten/handakuten,
+    # Cyrillic й/ё, and Thai tone marks are preserved intact.
+    out_chars: list[str] = []
+    for ch in unicodedata.normalize("NFC", s):
+        if ord(ch) < 0x0250:
+            dec = unicodedata.normalize("NFKD", ch)
+            out_chars.append("".join(c for c in dec if unicodedata.category(c) != "Mn"))
+        else:
+            out_chars.append(ch)
+    return unicodedata.normalize("NFKC", "".join(out_chars))
+
+
 def _normalize_title_strict(title: str) -> str:
-    folded = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode("ascii")
-    norm = re.sub(r"[^a-z0-9]+", " ", folded.lower()).strip()
+    folded = _fold_diacritics_preserve_unicode(title or "")
+    norm = re.sub(r"[^\w]+", " ", folded.lower(), flags=re.UNICODE).replace("_", " ").strip()
     return re.sub(r"\s+", " ", norm)
 
 
@@ -1070,7 +1096,10 @@ def _fetch_arxiv_atom(arxiv_id: str, client: requests.Session) -> tuple[Canonica
     clean_id = _normalize_arxiv_id(arxiv_id)
     if not clean_id:
         return None, False
+    m_req_v = re.search(r"(v\d+)$", clean_id, re.IGNORECASE)
+    req_ver = m_req_v.group(1).lower() if m_req_v else ""
     base_id = re.sub(r"v\d+$", "", clean_id, flags=re.IGNORECASE)
+    query_id = f"{base_id}{req_ver}" if req_ver else base_id
     resp = None
     for attempt in range(2):
         try:
@@ -1078,7 +1107,7 @@ def _fetch_arxiv_atom(arxiv_id: str, client: requests.Session) -> tuple[Canonica
                 "get",
                 _ARXIV_API_URL,
                 client=client,
-                params={"id_list": base_id},
+                params={"id_list": query_id},
                 timeout=_META_TIMEOUT,
                 headers={"User-Agent": user_agent(None)},
             )
@@ -1108,7 +1137,10 @@ def _fetch_arxiv_atom(arxiv_id: str, client: requests.Session) -> tuple[Canonica
     if not m_id:
         return None, True
     obs_base = m_id.group(1)
+    obs_ver = (m_id.group(2) or "").lower()
     if obs_base.lower() != base_id.lower():
+        return None, True
+    if req_ver and obs_ver and obs_ver != req_ver:
         return None, True
 
     title = re.sub(r"\s+", " ", (entry.findtext(f"{_ATOM_NS}title") or "").strip()).strip()
@@ -1135,6 +1167,7 @@ def _fetch_arxiv_atom(arxiv_id: str, client: requests.Session) -> tuple[Canonica
     adoi = _normalize_doi((entry.findtext(f"{_ARXIV_NS}doi") or "").strip())
     if not adoi:
         adoi = f"10.48550/arxiv.{obs_base}".lower()
+    pdf_id = f"{obs_base}{obs_ver}" if (req_ver and obs_ver) else obs_base
 
     return CanonicalWork(
         title=title,
@@ -1144,10 +1177,10 @@ def _fetch_arxiv_atom(arxiv_id: str, client: requests.Session) -> tuple[Canonica
         venue=jref or "arXiv",
         short_venues=["arXiv"] if jref else [],
         doi=adoi,
-        arxiv_id=obs_base,
-        url=f"https://arxiv.org/abs/{obs_base}",
-        oa_pdf_url=f"https://arxiv.org/pdf/{obs_base}.pdf",
-        oa_pdf_urls=[f"https://arxiv.org/pdf/{obs_base}.pdf"],
+        arxiv_id=pdf_id,
+        url=f"https://arxiv.org/abs/{pdf_id}",
+        oa_pdf_url=f"https://arxiv.org/pdf/{pdf_id}.pdf",
+        oa_pdf_urls=[f"https://arxiv.org/pdf/{pdf_id}.pdf"],
         abstract=summary,
         abstract_source="arxiv" if summary else "",
         source="arxiv",
@@ -1467,6 +1500,27 @@ def verify_reference_metadata(
     any_catalog_ok = False
     id_not_found_label = ""
 
+    # 0. Detect explicit conflicting arXiv DOI vs explicit arXiv ID up front
+    if norm_doi and "10.48550/arxiv." in norm_doi and arxiv_id:
+        doi_aid = _normalize_arxiv_id(norm_doi.split("10.48550/arxiv.", 1)[1])
+        doi_base = re.sub(r"v\d+$", "", doi_aid, flags=re.IGNORECASE).lower()
+        exp_base = re.sub(r"v\d+$", "", norm_arxiv, flags=re.IGNORECASE).lower()
+        m_dv = re.search(r"(v\d+)$", doi_aid, re.IGNORECASE)
+        m_ev = re.search(r"(v\d+)$", norm_arxiv, re.IGNORECASE)
+        if doi_base != exp_base or (m_dv and m_ev and m_dv.group(1).lower() != m_ev.group(1).lower()):
+            conflict_res = ReferenceMetadataResult(
+                ok=False,
+                status="hijacked_arxiv",
+                source="arxiv",
+                identifier_ok=False,
+                work_found=False,
+                reason=f"Conflicting arXiv identifiers: DOI {norm_doi} vs arXiv:{norm_arxiv}",
+                field_mismatches={"identifier": {"doi": norm_doi, "arxiv_id": norm_arxiv}},
+            )
+            if cache is not None:
+                cache.put_raw(ckey, conflict_res.to_dict())
+            return conflict_res
+
     # 1. Explicit arXiv ID via arXiv Atom API (with DataCite/OpenAlex/CrossRef 10.48550/arxiv.<id> fallback on transient outage)
     if norm_arxiv and (not norm_doi or "10.48550/arxiv." in norm_doi):
         arx_work, arx_responded = _fetch_arxiv_atom(norm_arxiv, client)
@@ -1524,6 +1578,57 @@ def verify_reference_metadata(
         doi_work, doi_responded = _fetch_doi_metadata(norm_doi, client)
         any_catalog_ok = any_catalog_ok or doi_responded
         if doi_work is not None:
+            # Cross-check explicit arXiv ID when supplied alongside a publication DOI
+            if norm_arxiv:
+                arx_chk, arx_chk_resp = _fetch_arxiv_atom(norm_arxiv, client)
+                if arx_chk is None and not arx_chk_resp:
+                    base_aid = re.sub(r"v\d+$", "", norm_arxiv, flags=re.IGNORECASE)
+                    arx_chk, arx_chk_resp = _fetch_doi_metadata(f"10.48550/arxiv.{base_aid}".lower(), client)
+                if arx_chk is None and arx_chk_resp:
+                    mm_res = ReferenceMetadataResult(
+                        ok=False,
+                        status="needs_correction",
+                        source=doi_work.source or "crossref+openalex",
+                        identifier_ok=False,
+                        work_found=True,
+                        resolved_url=doi_work.url,
+                        reason=f"DOI {norm_doi} resolved, but explicit arXiv:{norm_arxiv} was not found.",
+                        field_mismatches={"arxiv_id": {"cited": norm_arxiv, "canonical": doi_work.arxiv_id or ""}},
+                        canonical=doi_work.to_dict(),
+                        corrected_citation=_format_corrected_citation(doi_work),
+                    )
+                    if cache is not None:
+                        cache.put_raw(ckey, mm_res.to_dict())
+                    return mm_res
+                if arx_chk is not None:
+                    if _title_similarity(doi_work.title, arx_chk.title) < 80.0:
+                        cf_res = ReferenceMetadataResult(
+                            ok=False,
+                            status="hijacked_arxiv",
+                            source="arxiv+doi",
+                            identifier_ok=False,
+                            work_found=True,
+                            resolved_url=doi_work.url,
+                            reason=(
+                                f"Conflicting identifiers: DOI {norm_doi} resolves to '{doi_work.title}', "
+                                f"whereas arXiv:{norm_arxiv} resolves to '{arx_chk.title}'"
+                            ),
+                            field_mismatches={
+                                "identifier": {
+                                    "doi": norm_doi,
+                                    "doi_title": doi_work.title,
+                                    "arxiv_id": norm_arxiv,
+                                    "arxiv_title": arx_chk.title,
+                                }
+                            },
+                            canonical=doi_work.to_dict(),
+                            resolved_record=arx_chk.to_dict(),
+                            corrected_citation=_format_corrected_citation(doi_work),
+                        )
+                        if cache is not None:
+                            cache.put_raw(ckey, cf_res.to_dict())
+                        return cf_res
+                    doi_work = _merge_canonical_works(doi_work, arx_chk)
             res = _evaluate_identifier_match(
                 work=doi_work,
                 id_kind="doi",
@@ -1778,7 +1883,7 @@ def _build_matched_work_result(
     if cited_venue and not _venues_compatible(cited_venue, work):
         mismatches["venue"] = {"cited": cited_venue, "canonical": work.venue}
 
-    if auth_status == "partial":
+    if auth_status in {"partial", "conflict"}:
         mismatches["authors"] = {"cited": cited_authors, "canonical": work.authors}
     elif auth_status == "match" and len(work.authors) > len(cited_authors) and cited_authors:
         author_note = f"Cited {len(cited_authors)} of {len(work.authors)} registry authors."
@@ -1863,23 +1968,30 @@ def _build_matched_work_result(
     )
 
 
-def extract_pdf_bytes_text(pdf_bytes: bytes, *, max_pages: int = 40, max_chars: int = _OA_MAX_TEXT_CHARS) -> str:
-    """Extract page-indexed text from PDF bytes using pypdf, fitz, or pdfplumber (bounded & skips encrypted)."""
+def extract_pdf_bytes_text_with_meta(
+    pdf_bytes: bytes,
+    *,
+    max_pages: int = 40,
+    max_chars: int = _OA_MAX_TEXT_CHARS,
+) -> tuple[str, bool]:
+    """Extract page-indexed text and a truncation flag from PDF bytes (bounded & skips encrypted)."""
     if not pdf_bytes or not pdf_bytes.lstrip().startswith(b"%PDF-"):
-        return ""
+        return "", False
     pages_out: list[str] = []
 
-    def _join_capped(chunks: list[str]) -> str:
+    def _join_capped(chunks: list[str], hit_limit: bool) -> tuple[str, bool]:
         joined = "\n\n".join(chunks)
-        return joined[:max_chars]
+        return joined[:max_chars], (hit_limit or len(joined) > max_chars)
 
     try:
         import pypdf  # type: ignore
 
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
         if getattr(reader, "is_encrypted", False):
-            return ""
+            return "", False
+        page_count = len(reader.pages)
         total = 0
+        hit_limit = page_count > max_pages
         for idx, page in enumerate(reader.pages[:max_pages], start=1):
             txt = (page.extract_text() or "").strip()
             if txt:
@@ -1887,9 +1999,10 @@ def extract_pdf_bytes_text(pdf_bytes: bytes, *, max_pages: int = 40, max_chars: 
                 pages_out.append(chunk)
                 total += len(chunk)
                 if total >= max_chars:
+                    hit_limit = True
                     break
         if total >= 400:
-            return _join_capped(pages_out)
+            return _join_capped(pages_out, hit_limit)
     except Exception:
         pages_out = []
 
@@ -1899,20 +2012,23 @@ def extract_pdf_bytes_text(pdf_bytes: bytes, *, max_pages: int = 40, max_chars: 
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
         try:
             if getattr(doc, "is_encrypted", False):
-                return ""
+                return "", False
+            page_count = len(doc)
             total = 0
-            for idx in range(min(len(doc), max_pages)):
+            hit_limit = page_count > max_pages
+            for idx in range(min(page_count, max_pages)):
                 txt = (doc[idx].get_text("text") or "").strip()
                 if txt:
                     chunk = f"[Page {idx + 1}]\n{txt}"
                     pages_out.append(chunk)
                     total += len(chunk)
                     if total >= max_chars:
+                        hit_limit = True
                         break
         finally:
             doc.close()
         if sum(len(p) for p in pages_out) >= 400:
-            return _join_capped(pages_out)
+            return _join_capped(pages_out, hit_limit)
     except Exception:
         pages_out = []
 
@@ -1920,7 +2036,9 @@ def extract_pdf_bytes_text(pdf_bytes: bytes, *, max_pages: int = 40, max_chars: 
         import pdfplumber  # type: ignore
 
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            page_count = len(pdf.pages)
             total = 0
+            hit_limit = page_count > max_pages
             for idx, page in enumerate(pdf.pages[:max_pages], start=1):
                 txt = (page.extract_text() or "").strip()
                 if txt:
@@ -1928,13 +2046,20 @@ def extract_pdf_bytes_text(pdf_bytes: bytes, *, max_pages: int = 40, max_chars: 
                     pages_out.append(chunk)
                     total += len(chunk)
                     if total >= max_chars:
+                        hit_limit = True
                         break
         if pages_out:
-            return _join_capped(pages_out)
+            return _join_capped(pages_out, hit_limit)
     except Exception:
         pass
 
-    return ""
+    return "", False
+
+
+def extract_pdf_bytes_text(pdf_bytes: bytes, *, max_pages: int = 40, max_chars: int = _OA_MAX_TEXT_CHARS) -> str:
+    """Extract page-indexed text from PDF bytes using pypdf, fitz, or pdfplumber (bounded & skips encrypted)."""
+    text, _truncated = extract_pdf_bytes_text_with_meta(pdf_bytes, max_pages=max_pages, max_chars=max_chars)
+    return text
 
 
 def _download_public_bytes_bounded(
@@ -1951,17 +2076,32 @@ def _download_public_bytes_bounded(
     current = (url or "").strip()
     try:
         for _hop in range(max_redirects + 1):
-            if not _is_public_url(current, resolve_dns=own_session):
+            if not _is_public_url(current, resolve_dns=True):
                 return b"", "blocked_unsafe_url"
             try:
-                resp = client.get(
-                    current,
-                    stream=True,
-                    allow_redirects=False,
-                    timeout=timeout,
-                    headers={"User-Agent": user_agent(None)},
-                )
-            except requests.exceptions.RequestException as exc:
+                if isinstance(client, requests.Session):
+                    if own_session:
+                        client.cookies.clear()
+                    req = requests.Request(
+                        "GET",
+                        current,
+                        headers={"User-Agent": user_agent(None)},
+                    )
+                    prep = client.prepare_request(req)
+                    settings = client.merge_environment_settings(prep.url, {}, True, None, None)
+                    adapter = client.get_adapter(url=prep.url)
+                    # Call adapter.send directly so requests 2.34+ never invokes
+                    # Session.resolve_redirects() and buffers 3xx response bodies.
+                    resp = adapter.send(prep, timeout=timeout, **settings)
+                else:
+                    resp = client.get(
+                        current,
+                        stream=True,
+                        allow_redirects=False,
+                        timeout=timeout,
+                        headers={"User-Agent": user_agent(None)},
+                    )
+            except (requests.exceptions.RequestException, OSError) as exc:
                 return b"", f"download_failed:{exc.__class__.__name__}"
 
             try:
@@ -1978,12 +2118,15 @@ def _download_public_bytes_bounded(
                 if cl_raw.isdigit() and int(cl_raw) > max_bytes:
                     return b"", "exceeds_max_pdf_bytes"
                 buf = bytearray()
-                for chunk in resp.iter_content(chunk_size=_OA_CHUNK_BYTES):
-                    if not chunk:
-                        continue
-                    buf.extend(chunk)
-                    if len(buf) > max_bytes:
-                        return b"", "exceeds_max_pdf_bytes"
+                try:
+                    for chunk in resp.iter_content(chunk_size=_OA_CHUNK_BYTES):
+                        if not chunk:
+                            continue
+                        buf.extend(chunk)
+                        if len(buf) > max_bytes:
+                            return b"", "exceeds_max_pdf_bytes"
+                except (requests.exceptions.RequestException, OSError) as exc:
+                    return b"", f"download_failed:{exc.__class__.__name__}"
                 return bytes(buf), "ok"
             finally:
                 close_fn = getattr(resp, "close", None)
@@ -2087,11 +2230,11 @@ def fetch_oa_fulltext(
         if not raw.lstrip().startswith(b"%PDF-"):
             last_reason = "not_pdf_payload"
             continue
-        text = extract_pdf_bytes_text(raw, max_pages=max_pages, max_chars=_OA_MAX_TEXT_CHARS)
+        text, truncated = extract_pdf_bytes_text_with_meta(raw, max_pages=max_pages, max_chars=_OA_MAX_TEXT_CHARS)
         if len(text.split()) < 80:
             last_reason = "insufficient_extracted_text"
             continue
-        return text, "ok"
+        return text, ("ok_partial" if truncated else "ok")
 
     # Fallback: EuropePMC JATS fullTextXML for open-access DOI articles blocked by publisher WAF/403
     if doi and last_reason in {"no_oa_pdf_url", "http_403", "http_503", "http_404", "not_pdf_payload", "insufficient_extracted_text"}:
