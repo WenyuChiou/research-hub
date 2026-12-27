@@ -94,16 +94,21 @@ types `accept <exact-action-hash>` at a local TTY.
 
 Run one block unchanged at the project root. Enter values at the prompts,
 without shell quoting. Use the reviewed state file (normally
-`.research/workflow_state.yml`) and its full `pending_action.action_hash`.
+`.research/workflow_state.yml`) and its full `pending_action.action_hash`
+(64 lowercase hexadecimal characters).
+
+Enter your stable researcher ID (for example, `lee-42`). Use 1 to 194 characters
+with no whitespace. Omit the `human:` prefix because the command adds it.
+Do not enter a display name. Give a nonempty rationale of up to 2000 characters.
 
 **Bash**
 
 ```bash
 IFS= read -r -p 'State path: ' state &&
-IFS= read -r -p 'Your name: ' name &&
-IFS= read -r -p 'Rationale: ' reason &&
+IFS= read -r -p 'Researcher ID (no whitespace or prefix): ' researcherId &&
+IFS= read -r -p 'Rationale (1-2000 characters): ' reason &&
 IFS= read -r -p 'Full action hash: ' actionHash &&
-research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash"
+research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$researcherId" --rationale="$reason" --action-hash="$actionHash"
 ```
 
 **PowerShell 7.3+**
@@ -111,10 +116,10 @@ research-hub workflow decide --interactive --state="$state" --outcome accept --a
 ```powershell
 & {
     $state = Read-Host 'State path'
-    $name = Read-Host 'Your name'
-    $reason = Read-Host 'Rationale'
+    $researcherId = Read-Host 'Researcher ID (no whitespace or prefix)'
+    $reason = Read-Host 'Rationale (1-2000 characters)'
     $actionHash = Read-Host 'Full action hash'
-    research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash"
+    research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$researcherId" --rationale="$reason" --action-hash="$actionHash"
 }
 ```
 
