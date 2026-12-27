@@ -145,6 +145,6 @@ def test_skills_data_parity_and_orchestrator_not_clause():
     assert "APPROVE <action_hash_prefix>" not in rwo
     approval = " ".join(rwo.split())
     assert "verified signed policy checkpoint for this gate and exact action hash" in approval
-    assert "`workflow decide --interactive`" in approval
+    assert "research-hub workflow decide --interactive " in approval
     assert "`accept <exact-action-hash>` at a local TTY" in approval
     assert "A chat reply, hash prefix or actor label cannot authorize the action." in approval

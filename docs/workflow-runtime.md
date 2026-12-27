@@ -10,9 +10,6 @@ Zotero, NotebookLM, GitHub, or other external writes.
 research-hub workflow init --project-root . --json
 research-hub workflow status --state .research/workflow_state.yml --json
 research-hub workflow validate --state .research/workflow_state.yml --json
-research-hub workflow decide --state .research/workflow_state.yml \
-  --outcome accept --actor human:researcher --rationale "Approved exact preview" \
-  --action-hash <sha256> --interactive --json
 research-hub workflow resume --state .research/workflow_state.yml --json
 research-hub workflow migrate --state .research/workflow_state.yml --json
 research-hub workflow migrate --state .research/workflow_state.yml --apply --json
@@ -20,6 +17,37 @@ research-hub workflow migrate --state .research/workflow_state.yml --apply --jso
 
 Migration is dry-run by default. Apply creates a byte-for-byte backup, validates
 the 1.1 candidate, and atomically replaces the original.
+
+### Interactive acceptance
+
+Review the pending action before accepting it. At the final local TTY prompt,
+the researcher must type `accept <exact-action-hash>` with that same full hash.
+
+Run one block unchanged at the project root. Enter values at the prompts,
+without shell quoting. Use the reviewed state file (normally
+`.research/workflow_state.yml`) and its full `pending_action.action_hash`.
+
+**Bash**
+
+```bash
+IFS= read -r -p 'State path: ' state &&
+IFS= read -r -p 'Your name: ' name &&
+IFS= read -r -p 'Rationale: ' reason &&
+IFS= read -r -p 'Full action hash: ' actionHash &&
+research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash" --json
+```
+
+**PowerShell 7.3+**
+
+```powershell
+& {
+    $state = Read-Host 'State path'
+    $name = Read-Host 'Your name'
+    $reason = Read-Host 'Rationale'
+    $actionHash = Read-Host 'Full action hash'
+    research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash" --json
+}
+```
 
 ## Optional public harness
 

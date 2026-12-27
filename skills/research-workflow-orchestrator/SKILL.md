@@ -112,10 +112,36 @@ Options: accept / decline / revise / cancel
 - `cancel`: record cancellation and stop the workflow cleanly.
 
 Record `accept` only from a verified signed policy checkpoint for this gate
-and exact action hash, or through `workflow decide --interactive` when the
-researcher types `accept <exact-action-hash>` at a local TTY. A chat reply,
-hash prefix or actor label cannot authorize the action. Keep the gate pending
-until a supported confirmation is available.
+and exact action hash, or when the researcher runs one block below and
+types `accept <exact-action-hash>` at a local TTY. A chat reply, hash prefix
+or actor label cannot authorize the action. Keep the gate pending until a
+supported confirmation is available.
+
+Run one block unchanged at the project root. Enter values at the prompts,
+without shell quoting. Use the reviewed state file (normally
+`.research/workflow_state.yml`) and its full `pending_action.action_hash`.
+
+**Bash**
+
+```bash
+IFS= read -r -p 'State path: ' state &&
+IFS= read -r -p 'Your name: ' name &&
+IFS= read -r -p 'Rationale: ' reason &&
+IFS= read -r -p 'Full action hash: ' actionHash &&
+research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash"
+```
+
+**PowerShell 7.3+**
+
+```powershell
+& {
+    $state = Read-Host 'State path'
+    $name = Read-Host 'Your name'
+    $reason = Read-Host 'Rationale'
+    $actionHash = Read-Host 'Full action hash'
+    research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash"
+}
+```
 
 Approval is scoped to the described action. A later public, destructive, more
 expensive, or semantically different action needs a new decision.

@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import shlex
 from pathlib import Path
+from string import Template
 
+import pytest
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -218,10 +222,54 @@ def test_fallback_prompts_keep_acceptance_gated():
         assert "Chat and MCP prompts collect the choice" in guidance
         assert "For `accept`, keep the gate pending" in guidance
         assert "verified signed policy checkpoint for this gate and exact action hash" in guidance
-        assert "`workflow decide --interactive`" in guidance
+        assert "research-hub workflow decide --interactive " in guidance
         assert "types `accept <exact-action-hash>` at a local TTY" in guidance
         for outcome in ("decline", "revise", "cancel"):
             assert f"`{outcome}`" in guidance
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        SKILL / "SKILL.md",
+        SKILL / "references" / "tool-adapters.md",
+        SKILL / "references" / "workflow-contract.md",
+        ROOT / "docs" / "workflow-runtime.md",
+    ],
+    ids=["skill", "adapters", "contract", "runtime"],
+)
+def test_interactive_accept_example_parses(path):
+    from research_hub.cli import build_parser
+
+    text = path.read_text(encoding="utf-8")
+    values = {
+        "state": "Trial & QA (2)/.research/workflow_state.yml",
+        "name": "Lee O'Neil",
+        "reason": "Reviewed $20 estimate & O'Neil's notes",
+        "actionHash": "ab" * 32,
+    }
+    parser = build_parser()
+    for shell in ("bash", "powershell"):
+        blocks = re.findall(rf"```{shell}\n(.*?)\n```", text, re.DOTALL)
+        block, = [b for b in blocks if "workflow decide" in b]
+        command, = [s.strip() for s in block.splitlines() if "workflow decide" in s]
+        assert command.startswith("research-hub workflow decide ")
+        for key in values:
+            if shell == "bash":
+                assert re.search(rf"IFS= read -r -p '[^']+' {key} &&", block)
+            else:
+                assert f"${key} = Read-Host " in block
+            prefix = "human:" if key == "name" else ""
+            assert f'"{prefix}${key}"' in command
+
+        # Bind values after tokenization. Never execute Markdown or dispatch a decision.
+        argv = [Template(token).substitute(values) for token in shlex.split(command)[1:]]
+        args = parser.parse_args(argv)
+        assert args.workflow_command == "decide" and args.interactive
+        assert args.state == values["state"] and args.outcome == "accept"
+        assert args.actor == "human:" + values["name"]
+        assert args.rationale == values["reason"]
+        assert args.action_hash == values["actionHash"]
 
 
 def test_skill_and_installer_mirror_are_byte_identical():

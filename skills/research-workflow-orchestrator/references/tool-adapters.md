@@ -30,8 +30,34 @@ An adapter being installed does not authorize its write operations.
 
 Chat and MCP prompts collect the choice. For `accept`, keep the gate pending
 until a verified signed policy checkpoint for this gate and exact action hash
-confirms approval or the researcher runs `workflow decide --interactive` and
+confirms approval or the researcher runs one block below and
 types `accept <exact-action-hash>` at a local TTY.
+
+Run one block unchanged at the project root. Enter values at the prompts,
+without shell quoting. Use the reviewed state file (normally
+`.research/workflow_state.yml`) and its full `pending_action.action_hash`.
+
+**Bash**
+
+```bash
+IFS= read -r -p 'State path: ' state &&
+IFS= read -r -p 'Your name: ' name &&
+IFS= read -r -p 'Rationale: ' reason &&
+IFS= read -r -p 'Full action hash: ' actionHash &&
+research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash"
+```
+
+**PowerShell 7.3+**
+
+```powershell
+& {
+    $state = Read-Host 'State path'
+    $name = Read-Host 'Your name'
+    $reason = Read-Host 'Rationale'
+    $actionHash = Read-Host 'Full action hash'
+    research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$name" --rationale="$reason" --action-hash="$actionHash"
+}
+```
 
 ## Adapter fallbacks
 
