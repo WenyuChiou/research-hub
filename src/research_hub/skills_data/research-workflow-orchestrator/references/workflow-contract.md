@@ -99,7 +99,9 @@ without shell quoting. Use the reviewed state file (normally
 
 Enter your stable researcher ID (for example, `lee-42`). Use 1 to 194 characters
 with no whitespace. Omit the `human:` prefix because the command adds it.
-Do not enter a display name. Give a nonempty rationale of up to 2000 characters.
+Do not enter a display name. The schema requires a nonempty rationale of up
+to 2000 characters. For portability, use 1 to 1000 characters with PowerShell
+`Read-Host`. Use Bash for longer rationales up to 2000 characters.
 
 **Bash**
 
@@ -117,7 +119,7 @@ research-hub workflow decide --interactive --state="$state" --outcome accept --a
 & {
     $state = Read-Host 'State path'
     $researcherId = Read-Host 'Researcher ID (no whitespace or prefix)'
-    $reason = Read-Host 'Rationale (1-2000 characters)'
+    $reason = Read-Host 'Rationale (1-1000 characters)'
     $actionHash = Read-Host 'Full action hash'
     research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$researcherId" --rationale="$reason" --action-hash="$actionHash"
 }
