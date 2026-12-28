@@ -12,7 +12,7 @@
 
 ## [Unreleased]
 
-## [1.17.0] - 2026-12-25
+## [1.17.0] - 2026-12-28
 
 ### Added
 - Multi-registry bibliographic & identifier verification (`verify_reference_metadata` in `src/research_hub/verify.py`): cross-checks DOIs, arXiv IDs, titles, authors, years, and venues across **arXiv Atom, CrossRef, OpenAlex, DataCite, and Semantic Scholar**, detecting `hijacked_doi`, `hijacked_arxiv`, and `needs_correction` with canonical citation recovery, `±1` yr online-first tolerance, and non-blocking `minor_field_mismatches` / `bib_note` volume/issue/page advisories.
@@ -22,7 +22,7 @@
 - Added `verify_online` and `fetch_oa` parameters to MCP `sync_manuscript_citations`, plus `tests/test_citation_verification_undermind_parity.py` (22 tests).
 
 ### Changed
-- Bumped Python package version to `1.17.0` and plugin cache version to `0.5.71`.
+- Bumped Python package version to `1.17.0` and plugin cache version to `0.5.72`.
 - **Epistemic contract:** unassessed heuristic `auto_signals` no longer mutate `verdict` away from `unverified_no_fulltext` (only hard `hijacked_doi`/`hijacked_arxiv` identity failures do); failed quote checks downgrade `supported -> nuance_needed` without regex escalation to `contradicted`.
 - Hardened `_parse_in_doc_references` for Nature trailing `(YYYY)` (including `&` and hyphenated initials), Vancouver comma-author lists, APA splitting, and URL/DOI stripping prior to title extraction; expanded `.tex` command support + `project_root` `.bib` fallback; brace-depth-0 BibTeX corporate authors, Nordic/Polish/Spanish double-surname folding, and UTF-8-SIG BOM reads.
 - Improved `analysis_verifier.py` claim-to-metric cross-checking (`=:` outside `\b`, refiner-token guard, rounding tolerance, count/baseline exclusions) and ensured `[DISPUTED QUOTE — NOT IN SOURCE]` propagates across `.paper/citation_audit.md`, `raw/*.md`, `00_citation_map.md`, and Zotero notes.
