@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import shlex
 from pathlib import Path
+from string import Template
 
+import pytest
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -203,6 +207,105 @@ def test_tool_adapters_cover_each_stage_and_capability_fallback():
     assert "elicitation" in adapters.lower()
     assert "chat/CLI fallback" in adapters
     assert "Never put credentials" in adapters
+    row = next(line for line in adapters.splitlines() if line.startswith("| Human decision |"))
+    assert "acceptance lacks exact-action authorization" in row
+
+
+def test_fallback_prompts_keep_acceptance_gated():
+    for filename, heading in (
+        ("tool-adapters.md", "MCP interaction contract"),
+        ("workflow-contract.md", "Degraded operation"),
+    ):
+        text = (SKILL / "references" / filename).read_text(encoding="utf-8")
+        section = text.split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+        guidance = " ".join(section.split())
+        assert "Chat and MCP prompts collect the choice" in guidance
+        assert "For `accept`, keep the gate pending" in guidance
+        assert "verified signed policy checkpoint for this gate and exact action hash" in guidance
+        assert "research-hub workflow decide --interactive " in guidance
+        assert "types `accept <exact-action-hash>` at a local TTY" in guidance
+        for outcome in ("decline", "revise", "cancel"):
+            assert f"`{outcome}`" in guidance
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        SKILL / "SKILL.md",
+        SKILL / "references" / "tool-adapters.md",
+        SKILL / "references" / "workflow-contract.md",
+        ROOT / "docs" / "workflow-runtime.md",
+    ],
+    ids=["skill", "adapters", "contract", "runtime"],
+)
+def test_interactive_accept_example_parses(path):
+    from research_hub.cli import build_parser
+
+    text = path.read_text(encoding="utf-8")
+    guidance = " ".join(text.split())
+    assert "stable researcher ID" in guidance and "`lee-42`" in guidance
+    assert "1 to 194 characters with no whitespace" in guidance
+    assert "Omit the `human:` prefix" in guidance
+    assert "nonempty rationale of up to 2000 characters" in guidance
+    assert "one line of 1 to 200 characters" in guidance
+    assert "decision or evidence record" in guidance
+    values = {
+        "state": "Trial & QA (2)/.research/workflow_state.yml",
+        "researcherId": "lee-42",
+        "reason": "Reviewed $20 estimate & O'Neil's notes",
+        "actionHash": "ab" * 32,
+    }
+    parser = build_parser()
+    for shell in ("bash", "powershell"):
+        blocks = re.findall(rf"```{shell}\n(.*?)\n```", text, re.DOTALL)
+        block, = [b for b in blocks if "workflow decide" in b]
+        command, = [s.strip() for s in block.splitlines() if "workflow decide" in s]
+        assert command.startswith("research-hub workflow decide ")
+        assert "Researcher ID (no whitespace or prefix)" in block
+        assert "Rationale (one line, 1-200 characters)" in block
+        for key in values:
+            if shell == "bash":
+                assert re.search(rf"IFS= read -r -p '[^']+' {key} &&", block)
+            else:
+                assert f"${key} = Read-Host " in block
+            prefix = "human:" if key == "researcherId" else ""
+            assert f'"{prefix}${key}"' in command
+
+        # Bind values after tokenization. Never execute Markdown or dispatch a decision.
+        argv = [Template(token).substitute(values) for token in shlex.split(command)[1:]]
+        args = parser.parse_args(argv)
+        assert args.workflow_command == "decide" and args.interactive
+        assert args.state == values["state"] and args.outcome == "accept"
+        assert args.actor == "human:" + values["researcherId"]
+        assert args.rationale == values["reason"]
+        assert args.action_hash == values["actionHash"]
+        state = _fixture()
+        state["decisions"][0].update(decided_by=args.actor, rationale=args.rationale)
+        _validator().validate(state)
+
+
+@pytest.mark.parametrize(
+    "field,value,valid",
+    [
+        ("decided_by", "human:x", True),
+        ("decided_by", "human:" + "x" * 194, True),
+        ("decided_by", "human:" + "x" * 195, False),
+        ("decided_by", "human:", False),
+        ("decided_by", "human:Lee O'Neil", False),
+        ("decided_by", "human:lee\t42", False),
+        ("rationale", "", False),
+        ("rationale", "x", True),
+        ("rationale", "x" * 2000, True),
+        ("rationale", "x" * 2001, False),
+    ],
+    ids=["short-id", "max-id", "long-id", "empty-id", "display-name", "tab",
+         "empty-reason", "short-reason", "max-reason", "long-reason"],
+)
+def test_decision_input_limits(field, value, valid):
+    state = _fixture()
+    state["decisions"][0][field] = value
+    errors = list(_validator().iter_errors(state))
+    assert [list(error.path) for error in errors] == ([] if valid else [["decisions", 0, field]])
 
 
 def test_skill_and_installer_mirror_are_byte_identical():

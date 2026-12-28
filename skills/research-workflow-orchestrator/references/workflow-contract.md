@@ -85,10 +85,50 @@ unavailable, never the credential value.
 
 ## Degraded operation
 
-If structured MCP elicitation is unavailable, ask the same decision in chat or
-CLI and record the outcome. If a source/tool is unavailable, use a predeclared
-adapter fallback only when it preserves the research scope and validation; else
-set `blocked` with the missing capability and recovery condition.
+If structured MCP elicitation is unavailable, present the same decision packet
+in chat or the CLI. Chat and MCP prompts collect the choice. Record `decline`,
+`revise` or `cancel` for the pending action. For `accept`, keep the gate pending
+until a verified signed policy checkpoint for this gate and exact action hash
+confirms approval or the researcher runs one block below and
+types `accept <exact-action-hash>` at a local TTY.
+
+Run one block unchanged at the project root. Enter values at the prompts,
+without shell quoting. Use the reviewed state file (normally
+`.research/workflow_state.yml`) and its full `pending_action.action_hash`
+(64 lowercase hexadecimal characters).
+
+Enter your stable researcher ID (for example, `lee-42`). Use 1 to 194 characters
+with no whitespace. Omit the `human:` prefix because the command adds it.
+Do not enter a display name. The schema requires a nonempty rationale of up
+to 2000 characters. In either shell, keep the rationale concise to avoid
+terminal truncation. Use one line of 1 to 200 characters. For more detail,
+refer to the decision or evidence record.
+
+**Bash**
+
+```bash
+IFS= read -r -p 'State path: ' state &&
+IFS= read -r -p 'Researcher ID (no whitespace or prefix): ' researcherId &&
+IFS= read -r -p 'Rationale (one line, 1-200 characters): ' reason &&
+IFS= read -r -p 'Full action hash: ' actionHash &&
+research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$researcherId" --rationale="$reason" --action-hash="$actionHash"
+```
+
+**PowerShell 7.3+**
+
+```powershell
+& {
+    $state = Read-Host 'State path'
+    $researcherId = Read-Host 'Researcher ID (no whitespace or prefix)'
+    $reason = Read-Host 'Rationale (one line, 1-200 characters)'
+    $actionHash = Read-Host 'Full action hash'
+    research-hub workflow decide --interactive --state="$state" --outcome accept --actor="human:$researcherId" --rationale="$reason" --action-hash="$actionHash"
+}
+```
+
+If a source or tool is unavailable, use a predeclared fallback only when it
+preserves research scope and validation. Otherwise set `blocked` with the
+missing capability and recovery condition.
 
 ## Executable state-manager invariants
 
